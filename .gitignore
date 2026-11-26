@@ -4,3 +4,4 @@ data
 .env.local
 *.tmp
 tsconfig.tsbuildinfo
+next-env.d.ts
