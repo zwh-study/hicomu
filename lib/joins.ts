@@ -4,7 +4,8 @@ import { addMember, getCommunityById, getMembership } from './communities'
 import { findUser } from './users'
 import { shortCode } from './ids'
 import { appendCommunityAudit, appendSiteAudit } from './audit'
-import type { Community, CommunityManifest, InviteCode, User } from './types'
+import { joinPluginId as resolveJoinPluginId, loadCommunityManifest } from './plugins/host'
+import type { Community, InviteCode, User } from './types'
 
 type InvitesFile = { invites: InviteCode[] }
 
@@ -70,16 +71,12 @@ export async function attemptJoin(input: {
   if (existing) throw new Error('already_member')
   const user = await findUser(input.username)
   if (!user) throw new Error('user_not_found')
-  // Task 7 replaces this direct read with `loadCommunityManifest` from ./plugins/host.
-  const manifest = await readJson<CommunityManifest>(p.communityManifest(community.id), {
-    plugins: [],
-    layout: [],
-    visibility: community.visibility,
-    theme: community.theme,
-  })
-  const joinId = manifest.plugins.find((item) => item.enabled && joinPlugins[item.id])?.id
-  if (!joinId) throw new Error('no_join_plugin')
+  // Host owns "which plugin handles joining" (enabled install with a `join` surface).
+  // This module only knows how to evaluate the plugins it has handlers for.
+  const manifest = await loadCommunityManifest(community.id)
+  const joinId = resolveJoinPluginId(manifest)
   const plugin = joinPlugins[joinId]
+  if (!plugin) throw new Error('no_join_plugin')
   const decision = await plugin.evaluate({ community, user, input: input.input })
   if (decision.action === 'deny') throw new Error(decision.reason)
   if (decision.action === 'pending') throw new Error('pending_not_supported')
