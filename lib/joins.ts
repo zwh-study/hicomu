@@ -75,6 +75,7 @@ export async function attemptJoin(input: {
   // This module only knows how to evaluate the plugins it has handlers for.
   const manifest = await loadCommunityManifest(community.id)
   const joinId = resolveJoinPluginId(manifest)
+  // A join-surface plugin with no evaluator in this map surfaces as `no_join_plugin`.
   const plugin = joinPlugins[joinId]
   if (!plugin) throw new Error('no_join_plugin')
   const decision = await plugin.evaluate({ community, user, input: input.input })

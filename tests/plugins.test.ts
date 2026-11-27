@@ -12,7 +12,9 @@ import {
   installPlugin,
   joinPluginId,
   loadCommunityManifest,
+  saveCommunityManifest,
   setPluginEnabled,
+  updatePluginConfig,
 } from '../lib/plugins/host'
 
 describe('official plugins', () => {
@@ -86,5 +88,50 @@ describe('plugin host', () => {
       ['feed', true],
     ])
     await expect(setPluginEnabled(community.id, 'nope', true)).rejects.toThrow('unknown_plugin')
+  })
+
+  it('does not lose updates when plugin toggles race on the same manifest', async () => {
+    const community = await createCommunity({ owner: 'alice', name: 'Race', slug: 'race-test' })
+    await installPlugin(community.id, 'feed')
+    await Promise.all([
+      setPluginEnabled(community.id, 'invite-code', false),
+      setPluginEnabled(community.id, 'chat', true),
+      setPluginEnabled(community.id, 'feed', false),
+      installPlugin(community.id, 'feed'),
+      setPluginEnabled(community.id, 'feed', true),
+      setPluginEnabled(community.id, 'invite-code', true),
+    ])
+    const manifest = await loadCommunityManifest(community.id)
+    expect(manifest.plugins.map((install) => [install.id, install.enabled])).toEqual([
+      ['invite-code', true],
+      ['chat', true],
+      ['feed', true],
+    ])
+    expect(manifest.layout).toEqual(['chat', 'feed'])
+  })
+
+  it('skips registry-orphaned installs when resolving the join plugin', async () => {
+    const community = await createCommunity({ owner: 'alice', name: 'Ghost', slug: 'ghost-test' })
+    const manifest = await loadCommunityManifest(community.id)
+    manifest.plugins.unshift({ id: 'ghost', version: '1.0.0', enabled: true, config: {} })
+    await saveCommunityManifest(community.id, manifest)
+    expect(joinPluginId(await loadCommunityManifest(community.id))).toBe('invite-code')
+    expect(() => joinPluginId({ ...manifest, plugins: manifest.plugins.filter((item) => item.id === 'ghost') })).toThrow(
+      'no_join_plugin',
+    )
+  })
+
+  it('repairs a missing layout entry and rejects config writes for unknown plugins', async () => {
+    const community = await createCommunity({ owner: 'alice', name: 'Repair', slug: 'repair-test' })
+    const manifest = await loadCommunityManifest(community.id)
+    manifest.layout = manifest.layout.filter((id) => id !== 'feed')
+    await saveCommunityManifest(community.id, manifest)
+    await installPlugin(community.id, 'feed')
+    expect((await loadCommunityManifest(community.id)).layout).toContain('feed')
+    await expect(updatePluginConfig(community.id, 'nope', {})).rejects.toThrow('unknown_plugin')
+    await updatePluginConfig(community.id, 'feed', { title: 'hi' })
+    expect((await loadCommunityManifest(community.id)).plugins.find((item) => item.id === 'feed')?.config).toEqual({
+      title: 'hi',
+    })
   })
 })

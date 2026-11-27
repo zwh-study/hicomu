@@ -1,7 +1,7 @@
 import { DEFAULT_THEME } from '../communities'
 import { p } from '../paths'
-import { readJson, writeJsonAtomic } from '../store'
-import { getPlugin } from './registry'
+import { readJson, withLock, writeJsonAtomic } from '../store'
+import { getPlugin, officialPlugins } from './registry'
 import type { CommunityManifest, PluginInstall, PluginManifest } from '../types'
 
 export async function loadCommunityManifest(communityId: string): Promise<CommunityManifest> {
@@ -18,9 +18,12 @@ export async function saveCommunityManifest(communityId: string, manifest: Commu
 }
 
 export function joinPluginId(manifest: CommunityManifest): string {
-  const install = manifest.plugins.find(
-    (item) => item.enabled && getPlugin(item.id).surfaces.some((surface) => surface.type === 'join'),
-  )
+  const install = manifest.plugins.find((item) => {
+    // Skip installs that no longer exist in the registry: an orphaned id must not
+    // shadow a working join plugin (or turn `no_join_plugin` into `unknown_plugin`).
+    const plugin = officialPlugins[item.id]
+    return item.enabled && !!plugin && plugin.surfaces.some((surface) => surface.type === 'join')
+  })
   if (!install) throw new Error('no_join_plugin')
   return install.id
 }
@@ -49,22 +52,33 @@ export async function assertPluginEnabled(communityId: string, pluginId: string)
 
 export async function installPlugin(communityId: string, pluginId: string): Promise<void> {
   const plugin = getPlugin(pluginId)
-  const manifest = await loadCommunityManifest(communityId)
-  if (manifest.plugins.some((item) => item.id === pluginId)) return
-  const install: PluginInstall = { id: pluginId, version: plugin.version, enabled: true, config: {} }
-  manifest.plugins.push(install)
-  if (!manifest.layout.includes(pluginId)) manifest.layout.push(pluginId)
-  await saveCommunityManifest(communityId, manifest)
+  await withLock(p.communityManifest(communityId), async () => {
+    const manifest = await loadCommunityManifest(communityId)
+    let changed = false
+    if (!manifest.plugins.some((item) => item.id === pluginId)) {
+      const install: PluginInstall = { id: pluginId, version: plugin.version, enabled: true, config: {} }
+      manifest.plugins.push(install)
+      changed = true
+    }
+    // Repair path: an install that exists but lost its layout entry still gets restored.
+    if (!manifest.layout.includes(pluginId)) {
+      manifest.layout.push(pluginId)
+      changed = true
+    }
+    if (changed) await saveCommunityManifest(communityId, manifest)
+  })
 }
 
 export async function setPluginEnabled(communityId: string, pluginId: string, enabled: boolean): Promise<void> {
   const plugin = getPlugin(pluginId)
   if (plugin.core && !enabled) throw new Error('core_plugin')
-  const manifest = await loadCommunityManifest(communityId)
-  const install = manifest.plugins.find((item) => item.id === pluginId)
-  if (!install) throw new Error('plugin_not_installed')
-  install.enabled = enabled
-  await saveCommunityManifest(communityId, manifest)
+  await withLock(p.communityManifest(communityId), async () => {
+    const manifest = await loadCommunityManifest(communityId)
+    const install = manifest.plugins.find((item) => item.id === pluginId)
+    if (!install) throw new Error('plugin_not_installed')
+    install.enabled = enabled
+    await saveCommunityManifest(communityId, manifest)
+  })
 }
 
 export async function updatePluginConfig(
@@ -72,9 +86,12 @@ export async function updatePluginConfig(
   pluginId: string,
   config: Record<string, unknown>,
 ): Promise<void> {
-  const manifest = await loadCommunityManifest(communityId)
-  const install = manifest.plugins.find((item) => item.id === pluginId)
-  if (!install) throw new Error('plugin_not_installed')
-  install.config = config
-  await saveCommunityManifest(communityId, manifest)
+  getPlugin(pluginId)
+  await withLock(p.communityManifest(communityId), async () => {
+    const manifest = await loadCommunityManifest(communityId)
+    const install = manifest.plugins.find((item) => item.id === pluginId)
+    if (!install) throw new Error('plugin_not_installed')
+    install.config = config
+    await saveCommunityManifest(communityId, manifest)
+  })
 }
