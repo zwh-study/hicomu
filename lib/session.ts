@@ -1,0 +1,52 @@
+import { cookies } from 'next/headers'
+import { redirect } from 'next/navigation'
+import { verifySession, signSession } from './auth'
+import { findUser, touchLastSeen } from './users'
+import type { User } from './types'
+
+export const COOKIE_NAME = 'hicomu_session'
+
+export function parseCookie(header: string | null): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (!header) return out
+  for (const part of header.split(';')) {
+    const index = part.indexOf('=')
+    if (index === -1) continue
+    out[part.slice(0, index).trim()] = decodeURIComponent(part.slice(index + 1).trim())
+  }
+  return out
+}
+
+export async function userFromRequest(request: Request): Promise<User | null> {
+  const token = parseCookie(request.headers.get('cookie'))[COOKIE_NAME]
+  if (!token) return null
+  const username = verifySession(token)
+  if (!username) return null
+  const user = await findUser(username)
+  if (user) await touchLastSeen(user.username)
+  return user
+}
+
+export async function requireUserFromRequest(request: Request): Promise<User> {
+  const user = await userFromRequest(request)
+  if (!user) throw new Error('unauthorized')
+  return user
+}
+
+export async function requireUser(): Promise<User> {
+  const store = await cookies()
+  const token = store.get(COOKIE_NAME)?.value
+  const username = token ? verifySession(token) : null
+  const user = username ? await findUser(username) : null
+  if (!user) redirect('/login')
+  return user
+}
+
+export function sessionCookie(username: string): string {
+  const maxAge = 30 * 24 * 60 * 60
+  return `${COOKIE_NAME}=${encodeURIComponent(signSession(username))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`
+}
+
+export function clearSessionCookie(): string {
+  return `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`
+}
