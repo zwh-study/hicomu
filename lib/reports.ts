@@ -1,4 +1,5 @@
 import { appendCommunityAudit } from './audit'
+import { getCommunityById } from './communities'
 import { id } from './ids'
 import { p } from './paths'
 import { readJson, withLock, writeJsonAtomic } from './store'
@@ -34,6 +35,10 @@ export async function createReport(input: {
   const contentId = requireText(input.contentId, 'content_id')
   const reporter = requireText(input.reporter, 'reporter')
   const reason = requireText(input.reason, 'reason').slice(0, MAX_REASON_LENGTH)
+
+  // Hidden communities are treated as gone: nothing should be reportable in one.
+  const community = await getCommunityById(communityId)
+  if (!community || community.hiddenAt !== null) throw new Error('community_not_found')
 
   return withLock(p.reports(), async () => {
     const data = await load()

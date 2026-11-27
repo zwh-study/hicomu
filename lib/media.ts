@@ -38,7 +38,19 @@ export const COMMUNITY_MEDIA_QUOTA_BYTES = COMMUNITY_QUOTA_BYTES
  * so a renamed `.html`/`.svg` cannot be stored and served as an image.
  */
 function sniff(bytes: Buffer): string | null {
-  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+  // Full 8-byte PNG signature: checking only the 4-byte magic prefix would let a file
+  // that begins `89 50 4E 47` and continues as HTML slip through.
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
     return 'image/png'
   }
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
@@ -51,8 +63,10 @@ function sniff(bytes: Buffer): string | null {
   ) {
     return 'image/webp'
   }
-  if (bytes.length >= 6 && bytes.toString('ascii', 0, 3) === 'GIF') {
-    return 'image/gif'
+  // Only the two real GIF versions; a bare `GIF` prefix is not a GIF header.
+  if (bytes.length >= 6) {
+    const header = bytes.toString('ascii', 0, 6)
+    if (header === 'GIF87a' || header === 'GIF89a') return 'image/gif'
   }
   return null
 }
@@ -94,13 +108,22 @@ export async function saveMedia(input: {
     return name
   })
 
-  await appendCommunityAudit(input.communityId, {
-    actor: input.uploader,
-    action: 'media.upload',
-    targetType: 'media',
-    targetId: file,
-    meta: { mime: input.mime, bytes: input.bytes.length },
-  })
+  // Audit failure must not fail the upload: the file is already on disk and counts toward
+  // quota, so reporting an error here would make the caller think nothing was stored and
+  // invite a retry that double-counts. We deliberately do not roll the file back — an
+  // orphaned-but-recorded file is worse than a missing audit row, and the file's existence
+  // is the source of truth for quota.
+  try {
+    await appendCommunityAudit(input.communityId, {
+      actor: input.uploader,
+      action: 'media.upload',
+      targetType: 'media',
+      targetId: file,
+      meta: { mime: input.mime, bytes: input.bytes.length },
+    })
+  } catch (error) {
+    console.warn('[media] upload audit failed:', error)
+  }
 
   return { url: `/api/media/${input.communityId}/${file}`, bytes: input.bytes.length }
 }

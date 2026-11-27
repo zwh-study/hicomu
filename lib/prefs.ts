@@ -8,6 +8,10 @@ const THEMES: PrefTheme[] = ['system', 'light', 'dark']
 const DENSITIES: PrefDensity[] = ['comfortable', 'compact']
 const DEFAULT: Prefs = { theme: 'system', density: 'comfortable', perCommunity: {} }
 
+const MAX_PER_COMMUNITY = 200
+const MAX_HIDDEN_MODULES = 50
+const MAX_PER_COMMUNITY_BYTES = 32 * 1024
+
 export type PrefsPatch = Partial<Pick<Prefs, 'theme' | 'density'>> & {
   perCommunity?: Prefs['perCommunity']
 }
@@ -40,6 +44,19 @@ function validatePatch(patch: PrefsPatch): void {
   }
 }
 
+function assertWithinCaps(perCommunity: Prefs['perCommunity']): void {
+  const ids = Object.keys(perCommunity)
+  if (ids.length > MAX_PER_COMMUNITY) throw new Error('prefs_too_large')
+  for (const entry of Object.values(perCommunity)) {
+    if (entry.hiddenModules !== undefined && entry.hiddenModules.length > MAX_HIDDEN_MODULES) {
+      throw new Error('prefs_too_large')
+    }
+  }
+  if (Buffer.byteLength(JSON.stringify(perCommunity), 'utf8') > MAX_PER_COMMUNITY_BYTES) {
+    throw new Error('prefs_too_large')
+  }
+}
+
 export async function getPrefs(username: string): Promise<Prefs> {
   return (await load()).prefs[username] ?? freshDefault()
 }
@@ -49,10 +66,16 @@ export async function updatePrefs(username: string, patch: PrefsPatch): Promise<
   return withLock(p.prefs(), async () => {
     const data = await load()
     const current = data.prefs[username] ?? freshDefault()
+    // Shallow-merge per community id: patching community A must not drop community B's entry.
+    const perCommunity: Prefs['perCommunity'] = { ...current.perCommunity }
+    for (const [communityId, entry] of Object.entries(patch.perCommunity ?? {})) {
+      perCommunity[communityId] = { ...perCommunity[communityId], ...entry }
+    }
+    assertWithinCaps(perCommunity)
     const next: Prefs = {
       theme: patch.theme ?? current.theme,
       density: patch.density ?? current.density,
-      perCommunity: patch.perCommunity ?? current.perCommunity,
+      perCommunity,
     }
     data.prefs[username] = next
     await writeJsonAtomic(p.prefs(), data)
