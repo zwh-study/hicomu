@@ -5,6 +5,14 @@ import { assertPluginEnabled } from '../../../../../../lib/plugins/host'
 import { createContent, listContentView } from '../../../../../../lib/content'
 import type { Community } from '../../../../../../lib/types'
 
+// `plugin` comes from a URL segment and feeds a filesystem path join; reject anything
+// outside the id shape before any handler gets near `loadContent`.
+const PLUGIN_ID_RE = /^[a-z0-9-]{1,32}$/
+
+// Uploaded media is always local: `/api/media/<uuid>/<uuid>.<ext>`. Anything else
+// (a foreign community's id, an external URL) would smuggle a reference we cannot gate.
+const MEDIA_URL_RE = /^\/api\/media\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/[a-f0-9-]+\.(png|jpg|webp|gif)$/
+
 /**
  * Non-members see a private community as non-existent (404) but a non-private one as
  * merely not-a-member (403), matching the existing invite routes.
@@ -25,6 +33,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
 
   try {
     const { id, plugin } = await context.params
+    if (!PLUGIN_ID_RE.test(plugin)) return apiError('not_found', '社区不存在', 404)
     const community = await getCommunityById(id)
     if (!community || community.hiddenAt) return apiError('not_found', '社区不存在', 404)
     const membership = await getMembership(id, user.username)
@@ -32,13 +41,18 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     await assertPluginEnabled(id, plugin)
     const url = new URL(request.url)
     const before = url.searchParams.get('before')
+    // A negative or non-finite `before` would silently empty the first page; treat it as
+    // absent rather than erroring.
     const parsedBefore = before ? Number(before) : undefined
     const items = await listContentView({
       community,
       pluginId: plugin,
       viewer: user,
       membership,
-      before: parsedBefore !== undefined && Number.isFinite(parsedBefore) ? parsedBefore : undefined,
+      before:
+        parsedBefore !== undefined && Number.isFinite(parsedBefore) && parsedBefore >= 0
+          ? parsedBefore
+          : undefined,
     })
     return json({ items })
   } catch (error) {
@@ -74,12 +88,24 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
 
   try {
     const { id, plugin } = await context.params
+    if (!PLUGIN_ID_RE.test(plugin)) return apiError('not_found', '社区不存在', 404)
     const community = await getCommunityById(id)
     if (!community || community.hiddenAt) return apiError('not_found', '社区不存在', 404)
     const membership = await getMembership(id, user.username)
     if (!membership) return nonMemberError(community)
     const manifest = await assertPluginEnabled(id, plugin)
     if (typeof body.body !== 'string' || !body.body.trim()) return apiError('invalid_input', '内容为空', 400)
+    if (body.media !== undefined) {
+      if (!Array.isArray(body.media)) return apiError('invalid_media', '附件不合规', 400)
+      for (const entry of body.media) {
+        const match = typeof entry === 'string' ? MEDIA_URL_RE.exec(entry) : null
+        // The media must belong to *this* community — a valid URL shape from another
+        // community would reference bytes the reader may not be allowed to fetch.
+        if (!match || match[1].toLowerCase() !== id.toLowerCase()) {
+          return apiError('invalid_media', '附件不合规', 400)
+        }
+      }
+    }
     const item = await createContent({
       community,
       plugin: manifest,

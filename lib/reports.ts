@@ -71,6 +71,18 @@ export async function listReports(communityId: string, limit = DEFAULT_LIST_LIMI
     .map((entry) => entry.report)
 }
 
+/**
+ * Unbounded lookup for a single report. `listReports` is capped (it feeds a moderation
+ * view), so using it as an ownership check would make a report older than the cap
+ * impossible to resolve. This scans the whole file and never caps.
+ */
+export async function getReportById(communityId: string, reportId: string): Promise<Report | null> {
+  const data = await load()
+  return (
+    data.reports.find((report) => report.communityId === communityId && report.id === reportId) ?? null
+  )
+}
+
 /** Resolving an already-resolved report is a no-op, not an error. */
 export async function resolveReport(reportId: string, actor: string): Promise<void> {
   await withLock(p.reports(), async () => {

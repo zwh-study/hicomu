@@ -612,6 +612,118 @@ describe('content, chat, dm, media APIs', () => {
     expect(audit.some((event) => event.action === 'content.unmask' && event.actor === 'root18' && event.targetId === item.id)).toBe(true)
   })
 
+  it('rejects traversal-shaped plugin ids and disabled plugins on content routes', async () => {
+    const { community, ownerCookie, memberCookie } = await makeCommunityWithMember('alice20', 'bob20', 'traversal-route')
+    const postRes = await createFeedPost(
+      req(`/api/communities/${community.id}/content/feed`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: memberCookie },
+        body: JSON.stringify({ body: 'target' }),
+      }),
+      contentCtx(community.id, 'feed'),
+    )
+    const item = (await postRes.json()).item
+    const traversal = '../../etc'
+    const ctxT = contentCtx(community.id, traversal)
+    const itemCtxT = itemCtx(community.id, traversal, item.id)
+    expect((await listFeed(req('/x', { headers: { cookie: memberCookie } }), ctxT)).status).toBe(404)
+    expect(
+      (
+        await createFeedPost(
+          req('/x', { method: 'POST', headers: { 'content-type': 'application/json', cookie: memberCookie }, body: JSON.stringify({ body: 'x' }) }),
+          ctxT,
+        )
+      ).status,
+    ).toBe(404)
+    expect(
+      (
+        await patchContent(
+          req('/x', { method: 'PATCH', headers: { 'content-type': 'application/json', cookie: memberCookie }, body: JSON.stringify({ body: 'x' }) }),
+          itemCtxT,
+        )
+      ).status,
+    ).toBe(404)
+    const delTraversal = await deleteContent(req('/x', { method: 'DELETE', headers: { cookie: memberCookie } }), itemCtxT)
+    expect(delTraversal.status).toBe(404)
+
+    // An installed-but-disabled plugin is also 404 on the item routes.
+    await patchPlugins(
+      req('/x', { method: 'PATCH', headers: { 'content-type': 'application/json', cookie: ownerCookie }, body: JSON.stringify({ pluginId: 'feed', enabled: false }) }),
+      ctx(community.id),
+    )
+    const disabledGet = await listFeed(req('/x', { headers: { cookie: memberCookie } }), contentCtx(community.id, 'feed'))
+    expect(disabledGet.status).toBe(404)
+    const disabledPatch = await patchContent(
+      req('/x', { method: 'PATCH', headers: { 'content-type': 'application/json', cookie: memberCookie }, body: JSON.stringify({ body: 'x' }) }),
+      itemCtx(community.id, 'feed', item.id),
+    )
+    expect(disabledPatch.status).toBe(404)
+    const disabledDelete = await deleteContent(req('/x', { method: 'DELETE', headers: { cookie: memberCookie } }), itemCtx(community.id, 'feed', item.id))
+    expect(disabledDelete.status).toBe(404)
+  })
+
+  it('rejects reports that point at a missing plugin or content', async () => {
+    const { community, memberCookie } = await makeCommunityWithMember('alice21', 'bob21', 'report-targets-route')
+    const ghost = await createReportRoute(
+      req('/x', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: memberCookie },
+        body: JSON.stringify({ pluginId: 'ghost', contentId: 'c1', reason: 'spam' }),
+      }),
+      ctx(community.id),
+    )
+    expect(ghost.status).toBe(404)
+    const missing = await createReportRoute(
+      req('/x', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: memberCookie },
+        body: JSON.stringify({ pluginId: 'feed', contentId: 'nope', reason: 'spam' }),
+      }),
+      ctx(community.id),
+    )
+    expect(missing.status).toBe(404)
+    expect((await missing.json()).error).toBe('content_not_found')
+  })
+
+  it('rejects foreign-community and external media URLs on a post', async () => {
+    const { community, memberCookie } = await makeCommunityWithMember('alice22', 'bob22', 'media-url-route')
+    const other = await createCommunity({ owner: 'alice22', name: 'Other', slug: 'media-url-other' })
+    const foreign = await createFeedPost(
+      req('/x', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: memberCookie },
+        body: JSON.stringify({ body: 'x', media: [`/api/media/${other.id}/abc123.png`] }),
+      }),
+      contentCtx(community.id, 'feed'),
+    )
+    expect(foreign.status).toBe(400)
+    expect((await foreign.json()).error).toBe('invalid_media')
+    const external = await createFeedPost(
+      req('/x', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: memberCookie },
+        body: JSON.stringify({ body: 'x', media: ['https://evil.example/a.png'] }),
+      }),
+      contentCtx(community.id, 'feed'),
+    )
+    expect(external.status).toBe(400)
+  })
+
+  it('ignores a negative before cursor instead of returning an empty page', async () => {
+    const { community, memberCookie } = await makeCommunityWithMember('alice23', 'bob23', 'before-route')
+    await createFeedPost(
+      req('/x', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: memberCookie },
+        body: JSON.stringify({ body: 'visible' }),
+      }),
+      contentCtx(community.id, 'feed'),
+    )
+    const res = await listFeed(req('/x?before=-5', { headers: { cookie: memberCookie } }), contentCtx(community.id, 'feed'))
+    const body = await res.json()
+    expect(body.items[0].body).toBe('visible')
+  })
+
   it('sends a DM into an existing thread via POST /api/dm/[threadId]', async () => {
     const { community, ownerCookie, memberCookie } = await makeCommunityWithMember('alice19', 'bob19', 'thread-route')
     await sendDirect(

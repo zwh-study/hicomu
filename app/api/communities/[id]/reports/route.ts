@@ -1,7 +1,9 @@
 import { apiError, assertSameOrigin, json } from '../../../../../lib/http'
 import { requireUserFromRequest } from '../../../../../lib/session'
 import { getCommunityById, getMembership } from '../../../../../lib/communities'
-import { createReport, listReports, resolveReport } from '../../../../../lib/reports'
+import { createReport, getReportById, listReports, resolveReport } from '../../../../../lib/reports'
+import { assertPluginEnabled } from '../../../../../lib/plugins/host'
+import { loadContent } from '../../../../../lib/content'
 
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   let user
@@ -71,6 +73,12 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     ) {
       return apiError('invalid_input', '缺少字段', 400)
     }
+    // The report must point at something that actually exists in this community, or the
+    // moderation queue fills with reports nobody can act on.
+    await assertPluginEnabled(id, body.pluginId)
+    if (!(await loadContent(id, body.pluginId)).some((item) => item.id === body.contentId)) {
+      return apiError('content_not_found', '内容不存在', 404)
+    }
     const report = await createReport({
       communityId: id,
       pluginId: body.pluginId,
@@ -81,6 +89,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     return json({ report }, { status: 201 })
   } catch (error) {
     const code = (error as Error).message
+    if (code === 'plugin_disabled') return apiError('not_found', '插件未启用', 404)
     if (code === 'community_not_found' || code === 'invalid_community_id') {
       return apiError('not_found', '社区不存在', 404)
     }
@@ -126,10 +135,9 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     }
     if (typeof body.reportId !== 'string' || !body.reportId) return apiError('invalid_input', '缺少举报 id', 400)
     // Only resolve reports that belong to this community — a report id from elsewhere is
-    // reported as missing rather than letting this route touch it.
-    if (!(await listReports(id)).some((report) => report.id === body.reportId)) {
-      return apiError('not_found', '举报不存在', 404)
-    }
+    // reported as missing rather than letting this route touch it. `getReportById` scans
+    // uncapped, so reports older than the list page stay resolvable.
+    if (!(await getReportById(id, body.reportId))) return apiError('not_found', '举报不存在', 404)
     await resolveReport(body.reportId, user.username)
     return json({ ok: true })
   } catch (error) {

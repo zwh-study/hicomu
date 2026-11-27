@@ -6,7 +6,7 @@ import { createUser } from '../lib/users'
 import { createCommunity } from '../lib/communities'
 import { getPrefs, updatePrefs } from '../lib/prefs'
 import { readMedia, saveMedia } from '../lib/media'
-import { createReport, listReports, resolveReport } from '../lib/reports'
+import { createReport, getReportById, listReports, resolveReport } from '../lib/reports'
 
 let dir: string
 
@@ -215,5 +215,32 @@ describe('support services', () => {
     await resolveReport(all[0].id, 'alice')
     expect((await listReports(community.id, 1))[0].status).toBe('resolved')
     await expect(resolveReport('missing', 'alice')).rejects.toThrow('report_not_found')
+  })
+
+  it('resolves a report older than the list cap via the uncapped lookup', async () => {
+    const community = await createCommunity({ owner: 'alice', name: 'Many', slug: 'reports-many' })
+    const oldest = await createReport({
+      communityId: community.id,
+      pluginId: 'feed',
+      contentId: 'oldest',
+      reporter: 'bob',
+      reason: 'oldest',
+    })
+    // One past the default list cap, so `listReports` can no longer see `oldest`.
+    for (let i = 0; i < 105; i++) {
+      await createReport({
+        communityId: community.id,
+        pluginId: 'feed',
+        contentId: `filler-${i}`,
+        reporter: 'bob',
+        reason: `filler ${i}`,
+      })
+    }
+    expect((await listReports(community.id)).some((item) => item.id === oldest.id)).toBe(false)
+    expect(await getReportById(community.id, oldest.id)).not.toBeNull()
+    // A report id from another community must not resolve through this community's lookup.
+    expect(await getReportById('00000000-0000-4000-8000-000000000000', oldest.id)).toBeNull()
+    await resolveReport(oldest.id, 'alice')
+    expect((await getReportById(community.id, oldest.id))?.status).toBe('resolved')
   })
 })
