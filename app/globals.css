@@ -167,3 +167,208 @@ body:has(.hc-app[data-theme="light"]) { background: #f5f7fb; }
 .hc-app[data-theme="dark"] .hc-community-row-active { background: rgba(255, 255, 255, .1); }
 .hc-app[data-theme="dark"] .hc-topbar { border-bottom-color: rgba(255, 255, 255, .1); }
 .hc-app[data-theme="dark"] .hc-tabs { border-top-color: rgba(255, 255, 255, .1); }
+
+/* ---- Community portal + feed (task 13) ---- */
+/* Every surface below reads the shell tokens; inside a community they are that
+   community's colours, outside one they are the personal palette. */
+.hc-card,
+.hc-pinned,
+.hc-module,
+.hc-post {
+  background: var(--hc-surface, #fff);
+  border-radius: var(--hc-radius, 16px);
+  padding: 16px;
+  margin-bottom: 12px;
+}
+.hc-card { display: block; }
+
+.hc-hero {
+  border-radius: calc(var(--hc-radius, 16px) + 4px);
+  padding: 24px 20px;
+  color: #fff;
+  margin-bottom: 16px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, .12);
+}
+.hc-hero h1 { margin: 0 0 8px; font-size: 28px; line-height: 1.2; }
+.hc-hero p { margin: 0 0 12px; opacity: .92; white-space: pre-wrap; }
+.hc-member-count { font-size: 13px; opacity: .8; }
+
+/* Pinned group-chat entry. */
+.hc-pinned {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 600;
+  border: 1px solid rgba(15, 23, 42, .06);
+}
+.hc-pinned-icon {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: var(--hc-primary, #3b82f6);
+  color: #fff;
+  font-size: 18px;
+}
+.hc-pinned-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hc-pinned-sub { font-size: 12px; font-weight: 400; opacity: .6; }
+.hc-pinned-arrow,
+.hc-module-arrow { margin-left: auto; opacity: .4; flex: none; }
+
+/* Owner-ordered plugin modules. */
+.hc-module { display: flex; flex-direction: column; gap: 4px; position: relative; }
+.hc-module:hover,
+.hc-pinned:hover { border-color: var(--hc-primary, #3b82f6); }
+.hc-module-title { font-weight: 600; }
+.hc-module-desc { font-size: 13px; opacity: .6; }
+.hc-module-arrow { position: absolute; top: 16px; right: 16px; margin: 0; }
+
+.hc-admin-link {
+  display: inline-block;
+  margin-top: 4px;
+  color: var(--hc-primary, #3b82f6);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+/* 我的视图 (per-community). */
+.hc-view-settings summary {
+  cursor: pointer;
+  font-weight: 600;
+  list-style: none;
+}
+.hc-view-settings summary::-webkit-details-marker { display: none; }
+.hc-view-settings summary::after { content: ' ▾'; opacity: .4; }
+.hc-view-settings[open] summary::after { content: ' ▴'; }
+.hc-view-option { display: flex; margin: 10px 0; }
+
+/* Join card. */
+.hc-join h1 { margin: 0 0 6px; font-size: 22px; }
+.hc-join-intro { margin: 0 0 12px; opacity: .75; white-space: pre-wrap; }
+.hc-join-form { display: flex; gap: 8px; margin-top: 12px; }
+.hc-join-form .hc-input { flex: 1; min-width: 0; }
+.hc-join-form .hc-button { border: 0; cursor: pointer; flex: none; }
+
+/* Second-level plugin page head (breadcrumb, then title). */
+.hc-page-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.hc-back { font-size: 14px; opacity: .7; font-weight: 600; }
+.hc-back:hover { opacity: 1; }
+.hc-page-title { margin: 0 0 16px; font-size: 22px; }
+
+/* Inputs. */
+.hc-textarea,
+.hc-input {
+  width: 100%;
+  border: 1px solid rgba(15, 23, 42, .12);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+.hc-textarea:focus,
+.hc-input:focus { outline: 2px solid var(--hc-primary, #3b82f6); outline-offset: -1px; }
+
+.hc-composer-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  gap: 12px;
+}
+.hc-composer-row .hc-button { border: 0; cursor: pointer; }
+.hc-composer-row .hc-button:disabled { opacity: .5; cursor: default; }
+.hc-checkbox { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.hc-file-label {
+  border: 1px solid rgba(15, 23, 42, .12);
+  border-radius: 999px;
+  padding: 6px 12px;
+  cursor: pointer;
+  font-size: 13px;
+}
+/* The native file control is invisible but still focusable/keyboard-operable. */
+.hc-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+}
+.hc-file-label:focus-within { outline: 2px solid var(--hc-primary, #3b82f6); outline-offset: 2px; }
+.hc-hint { font-size: 12px; opacity: .6; margin: 8px 0 0; }
+.hc-error { color: #dc2626; font-size: 13px; margin: 8px 0 0; }
+
+/* Media. */
+.hc-post-media { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.hc-media-chip { position: relative; display: inline-flex; }
+.hc-post-image {
+  max-width: 100%;
+  max-height: 320px;
+  border-radius: 12px;
+  object-fit: cover;
+  display: block;
+}
+.hc-media-remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, .65);
+  color: #fff;
+  cursor: pointer;
+  line-height: 1;
+}
+
+/* Feed posts. */
+.hc-post-hidden { opacity: .55; }
+.hc-post-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+.hc-post-author { font-weight: 600; }
+.hc-post-anon { opacity: .7; font-style: italic; }
+.hc-post-time { opacity: .5; flex: none; }
+.hc-post-body {
+  margin: 0 0 8px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.6;
+}
+.hc-post-foot { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.hc-badge {
+  font-size: 12px;
+  background: rgba(15, 23, 42, .08);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+.hc-text-button {
+  background: none;
+  border: 0;
+  color: var(--hc-primary, #3b82f6);
+  cursor: pointer;
+  padding: 0;
+  font-size: 13px;
+}
+.hc-text-button:disabled { opacity: .5; cursor: default; }
+.hc-empty-line { opacity: .5; text-align: center; padding: 24px; }
+
+/* Dark: hairline borders and badges need the inverted ink. */
+.hc-app[data-theme="dark"] .hc-pinned,
+.hc-app[data-theme="dark"] .hc-textarea,
+.hc-app[data-theme="dark"] .hc-input,
+.hc-app[data-theme="dark"] .hc-file-label { border-color: rgba(255, 255, 255, .12); }
+.hc-app[data-theme="dark"] .hc-badge { background: rgba(255, 255, 255, .12); }
+.hc-app[data-theme="dark"] .hc-hero { box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
+.hc-hint-strong { opacity: .8; }

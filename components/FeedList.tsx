@@ -1,0 +1,101 @@
+'use client'
+
+import { useState } from 'react'
+import { useRouter } from 'next/navigation'
+import type { ContentView } from '@/lib/types'
+import { isLocalMedia } from './FeedComposer'
+
+/**
+ * Author line. The read projection nulls `authorUsername` for anyone who must not learn
+ * the author of an anonymous post, so `null` means exactly "匿名" — never an id fallback.
+ */
+function authorLabel(item: ContentView): string {
+  if (item.authorUsername === null) return '匿名'
+  return item.mine ? `${item.authorUsername}（我）` : item.authorUsername
+}
+
+function publishedAt(ts: number): string {
+  // `toLocaleString` depends on the reader's timezone/locale; the server render can differ
+  // from the first client render. `suppressHydrationWarning` on the <time> covers that.
+  return new Date(ts).toLocaleString()
+}
+
+export function FeedList({
+  communityId,
+  items,
+  canModerate,
+}: {
+  communityId: string
+  items: ContentView[]
+  canModerate: boolean
+}) {
+  const router = useRouter()
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [error, setError] = useState('')
+
+  async function hide(contentId: string) {
+    if (busyId) return
+    setError('')
+    setBusyId(contentId)
+    try {
+      const res = await fetch(`/api/communities/${communityId}/content/feed/${contentId}`, {
+        method: 'DELETE',
+      })
+      if (!res.ok) {
+        setError('操作失败，请稍后再试')
+        return
+      }
+      router.refresh()
+    } catch {
+      setError('操作失败，请稍后再试')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  if (items.length === 0) {
+    return <p className="hc-empty-line">还没有动态。</p>
+  }
+
+  return (
+    <div className="hc-feed">
+      {error ? <p className="hc-error">{error}</p> : null}
+      {items.map((item) => {
+        const images = item.media.filter(isLocalMedia)
+        return (
+          <article key={item.id} className={item.hiddenAt ? 'hc-post hc-post-hidden' : 'hc-post'}>
+            <header className="hc-post-head">
+              <span className={item.authorUsername === null ? 'hc-post-author hc-post-anon' : 'hc-post-author'}>
+                {authorLabel(item)}
+              </span>
+              <time className="hc-post-time" dateTime={new Date(item.createdAt).toISOString()} suppressHydrationWarning>
+                {publishedAt(item.createdAt)}
+              </time>
+            </header>
+            <p className="hc-post-body">{item.body}</p>
+            {images.length > 0 ? (
+              <div className="hc-post-media">
+                {images.map((url) => (
+                  <img key={url} src={url} alt="" className="hc-post-image" loading="lazy" />
+                ))}
+              </div>
+            ) : null}
+            <footer className="hc-post-foot">
+              {item.hiddenAt ? <span className="hc-badge">已隐藏</span> : null}
+              {!item.hiddenAt && (item.mine || canModerate) ? (
+                <button
+                  type="button"
+                  className="hc-text-button"
+                  disabled={busyId === item.id}
+                  onClick={() => hide(item.id)}
+                >
+                  {item.mine ? '删除' : '隐藏'}
+                </button>
+              ) : null}
+            </footer>
+          </article>
+        )
+      })}
+    </div>
+  )
+}
