@@ -1,0 +1,462 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import type { Community, CommunityRole, InviteCode, Membership, PluginManifest, Report } from '@/lib/types'
+
+type Member = Membership & { displayName: string }
+
+/** The API answers `{error, message}`; `message` is already user-facing Chinese. */
+async function errorText(res: Response, fallback: string): Promise<string> {
+  try {
+    const data = (await res.json()) as { message?: unknown }
+    if (typeof data.message === 'string' && data.message) return data.message
+  } catch {
+    // Non-JSON body — keep the fallback.
+  }
+  return fallback
+}
+
+function roleLabel(role: CommunityRole): string {
+  if (role === 'owner') return '站长'
+  if (role === 'admin') return '管理员'
+  if (role === 'builder') return '共建'
+  return '成员'
+}
+
+/** UTC date, formatted by hand: `toLocaleDateString` differs server- vs client-side and
+ *  would hydrate-mismatch. A settings table only needs the day, not the exact moment. */
+function shortDate(ts: number): string {
+  const date = new Date(ts)
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0')
+  const day = String(date.getUTCDate()).padStart(2, '0')
+  return `${date.getUTCFullYear()}-${month}-${day}`
+}
+
+/**
+ * Two-step destructive button. The first click only arms it ("再点一次确认…"); the second
+ * performs the action. It disarms itself after a few seconds so an abandoned confirm does
+ * not linger, and never uses `window.confirm`.
+ */
+function ConfirmButton({
+  label,
+  confirmLabel,
+  onConfirm,
+  busy = false,
+}: {
+  label: string
+  confirmLabel: string
+  onConfirm: () => void
+  busy?: boolean
+}) {
+  const [armed, setArmed] = useState(false)
+
+  useEffect(() => {
+    if (!armed) return
+    const timer = window.setTimeout(() => setArmed(false), 5000)
+    return () => window.clearTimeout(timer)
+  }, [armed])
+
+  return (
+    <button
+      type="button"
+      className={armed ? 'hc-text-button hc-text-button-confirm' : 'hc-text-button'}
+      disabled={busy}
+      aria-live={armed ? 'polite' : undefined}
+      onClick={() => {
+        if (busy) return
+        if (armed) {
+          setArmed(false)
+          onConfirm()
+        } else {
+          setArmed(true)
+        }
+      }}
+    >
+      {busy ? '处理中…' : armed ? confirmLabel : label}
+    </button>
+  )
+}
+
+/**
+ * Community 管理后台. The page that mounts this is already owner/admin-only (anyone else
+ * 404s), so invite codes never reach a member's browser. Site-level powers (unmask) are
+ * deliberately absent — they live in the site API only.
+ */
+export function CommunitySettings({
+  community,
+  role,
+  inviteCodes,
+  members,
+  plugins,
+  reports,
+}: {
+  community: Community
+  role: CommunityRole
+  inviteCodes: InviteCode[]
+  members: Member[]
+  plugins: { plugin: PluginManifest; enabled: boolean }[]
+  reports: Report[]
+}) {
+  const [name, setName] = useState(community.name)
+  const [intro, setIntro] = useState(community.intro)
+  const [primary, setPrimary] = useState(community.theme.primary)
+  const [invites, setInvites] = useState(inviteCodes)
+  const [pluginStates, setPluginStates] = useState(plugins)
+  const [minted, setMinted] = useState('')
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState('')
+  const [pendingPlugin, setPendingPlugin] = useState<string | null>(null)
+  const router = useRouter()
+
+  const isOwner = role === 'owner'
+
+  function clearStatus() {
+    setMessage('')
+    setError('')
+  }
+
+  async function patch(url: string, body: unknown, okText: string): Promise<boolean> {
+    clearStatus()
+    try {
+      const res = await fetch(url, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      if (!res.ok) {
+        setError(await errorText(res, '操作失败，请稍后再试'))
+        return false
+      }
+      setMessage(okText)
+      return true
+    } catch {
+      setError('网络异常，请稍后再试')
+      return false
+    }
+  }
+
+  async function saveInfo() {
+    const ok = await patch(`/api/communities/${community.id}`, { name, intro }, '基本信息已保存')
+    if (ok) router.refresh()
+  }
+
+  async function saveTheme() {
+    const ok = await patch(`/api/communities/${community.id}`, { primary }, '主题色已保存')
+    if (ok) router.refresh()
+  }
+
+  async function mint() {
+    clearStatus()
+    try {
+      const res = await fetch(`/api/communities/${community.id}/invites`, { method: 'POST' })
+      if (!res.ok) {
+        setError(await errorText(res, '生成邀请码失败'))
+        return
+      }
+      const data = (await res.json()) as { code?: unknown }
+      if (typeof data.code !== 'string') {
+        setError('生成邀请码失败')
+        return
+      }
+      setMinted(data.code)
+      setMessage('邀请码已生成')
+      // Local state was seeded from props; a refresh alone would not re-seed it. Read the
+      // owner/admin list back so the new code appears immediately in the table.
+      const listRes = await fetch(`/api/communities/${community.id}/invites`)
+      if (listRes.ok) {
+        const list = (await listRes.json()) as { invites?: InviteCode[] }
+        if (Array.isArray(list.invites)) setInvites(list.invites)
+      }
+      router.refresh()
+    } catch {
+      setError('网络异常，请稍后再试')
+    }
+  }
+
+  async function revoke(code: string) {
+    clearStatus()
+    setBusy(`invite:${code}`)
+    try {
+      const res = await fetch(`/api/communities/${community.id}/invites`, {
+        method: 'DELETE',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ code }),
+      })
+      if (!res.ok) {
+        setError(await errorText(res, '撤销失败，请稍后再试'))
+        return
+      }
+      setInvites((current) => current.filter((invite) => invite.code !== code))
+      if (minted === code) setMinted('')
+      setMessage('邀请码已撤销')
+      router.refresh()
+    } catch {
+      setError('网络异常，请稍后再试')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function setPlugin(pluginId: string, enabled: boolean) {
+    clearStatus()
+    setPendingPlugin(null)
+    setBusy(`plugin:${pluginId}`)
+    try {
+      const res = await fetch(`/api/communities/${community.id}/plugins`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ pluginId, enabled }),
+      })
+      if (!res.ok) {
+        setError(await errorText(res, '插件修改失败'))
+        return
+      }
+      setPluginStates((current) =>
+        current.map((state) => (state.plugin.id === pluginId ? { ...state, enabled } : state)),
+      )
+      setMessage(enabled ? '插件已启用' : '插件已停用')
+      router.refresh()
+    } catch {
+      setError('网络异常，请稍后再试')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function changeRole(username: string, nextRole: string) {
+    const ok = await patch(
+      `/api/communities/${community.id}/members/${encodeURIComponent(username)}`,
+      { role: nextRole },
+      '角色已更新',
+    )
+    if (ok) router.refresh()
+  }
+
+  async function transferTo(username: string) {
+    const ok = await patch(
+      `/api/communities/${community.id}/members/${encodeURIComponent(username)}`,
+      { transfer: true },
+      `站长已转让给 ${username}`,
+    )
+    if (ok) router.refresh()
+  }
+
+  async function resolve(reportId: string) {
+    const ok = await patch(
+      `/api/communities/${community.id}/reports`,
+      { reportId },
+      '举报已处理',
+    )
+    if (ok) router.refresh()
+  }
+
+  const openReports = reports.filter((report) => report.status === 'open')
+  const resolvedReports = reports.filter((report) => report.status !== 'open')
+
+  return (
+    <div className="hc-settings">
+      <section className="hc-card">
+        <h2 className="hc-section-title">基本信息</h2>
+        <label className="hc-field">
+          社区名称
+          <input
+            className="hc-input"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="社区名称"
+            maxLength={40}
+          />
+        </label>
+        <label className="hc-field">
+          简介
+          <textarea
+            className="hc-textarea"
+            value={intro}
+            onChange={(event) => setIntro(event.target.value)}
+            placeholder="一两句话介绍这个社区"
+            rows={3}
+            maxLength={300}
+          />
+        </label>
+        <button className="hc-button" type="button" onClick={saveInfo} disabled={busy !== ''}>
+          保存
+        </button>
+        <p className="hc-hint">社区地址 /c/{community.slug} 创建后不可修改。</p>
+      </section>
+
+      <section className="hc-card">
+        <h2 className="hc-section-title">主题</h2>
+        <label className="hc-field">
+          主题色
+          <span className="hc-color-row">
+            <input
+              className="hc-color-input"
+              type="color"
+              value={primary}
+              onChange={(event) => setPrimary(event.target.value)}
+              aria-label="主题色"
+            />
+            <span className="hc-color-value">{primary}</span>
+          </span>
+        </label>
+        <div
+          className="hc-theme-preview"
+          style={{ background: `linear-gradient(135deg, ${primary}, ${primary}99)` }}
+        >
+          预览
+        </div>
+        <button className="hc-button" type="button" onClick={saveTheme} disabled={busy !== ''}>
+          保存主题色
+        </button>
+      </section>
+
+      <section className="hc-card">
+        <h2 className="hc-section-title">邀请码</h2>
+        <p className="hc-hint">成员凭邀请码加入。每个邀请码有有效期与使用次数上限。</p>
+        <button className="hc-button" type="button" onClick={mint}>
+          生成邀请码
+        </button>
+        {minted ? <p className="hc-code">{minted}</p> : null}
+        {invites.length === 0 ? (
+          <p className="hc-hint">还没有邀请码。</p>
+        ) : (
+          <ul className="hc-plain-list">
+            {invites.map((invite) => (
+              <li key={invite.code} className="hc-invite-row">
+                <span className="hc-invite-code">{invite.code}</span>
+                <span className="hc-invite-meta">
+                  {invite.uses}/{invite.maxUses} 次 · {shortDate(invite.expiresAt)} 到期
+                </span>
+                <ConfirmButton
+                  label="撤销"
+                  confirmLabel="再点一次确认撤销"
+                  busy={busy === `invite:${invite.code}`}
+                  onConfirm={() => revoke(invite.code)}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="hc-card">
+        <h2 className="hc-section-title">插件</h2>
+        <p className="hc-hint">停用插件会把它从社区主页与成员导航中隐藏；核心插件不能停用。</p>
+        {pluginStates.map(({ plugin, enabled }) => (
+          <div key={plugin.id} className="hc-plugin-row">
+            <label className="hc-checkbox hc-plugin-label">
+              <input
+                type="checkbox"
+                checked={enabled}
+                disabled={plugin.core || busy === `plugin:${plugin.id}`}
+                onChange={(event) => {
+                  if (event.target.checked) {
+                    void setPlugin(plugin.id, true)
+                  } else {
+                    // Disabling is destructive: arm a confirm instead of applying now.
+                    setPendingPlugin(plugin.id)
+                  }
+                }}
+              />
+              {plugin.name}
+              {plugin.core ? '（核心）' : ''}
+            </label>
+            {pendingPlugin === plugin.id ? (
+              <span className="hc-inline-confirm">
+                <span className="hc-hint">停用「{plugin.name}」？</span>
+                <ConfirmButton
+                  label="停用"
+                  confirmLabel="再点一次确认停用"
+                  busy={busy === `plugin:${plugin.id}`}
+                  onConfirm={() => setPlugin(plugin.id, false)}
+                />
+                <button className="hc-text-button" type="button" onClick={() => setPendingPlugin(null)}>
+                  取消
+                </button>
+              </span>
+            ) : null}
+          </div>
+        ))}
+      </section>
+
+      <section className="hc-card">
+        <h2 className="hc-section-title">成员</h2>
+        <ul className="hc-plain-list">
+          {members.map((member) => {
+            return (
+              <li key={member.username} className="hc-member-row">
+                <span className="hc-member-identity">
+                  <span className="hc-member-name">{member.displayName}</span>
+                  <span className="hc-member-username">@{member.username}</span>
+                </span>
+                <span className="hc-member-role">{roleLabel(member.role)}</span>
+                {member.role === 'owner' ? null : (
+                  <>
+                    <select
+                      className="hc-input hc-role-select"
+                      value={member.role}
+                      aria-label={`修改 ${member.username} 的角色`}
+                      onChange={(event) => changeRole(member.username, event.target.value)}
+                    >
+                      <option value="admin">管理员</option>
+                      <option value="builder">共建</option>
+                      <option value="member">成员</option>
+                    </select>
+                    {isOwner ? (
+                      <ConfirmButton
+                        label="转让站长"
+                        confirmLabel="再点一次确认转让"
+                        onConfirm={() => transferTo(member.username)}
+                      />
+                    ) : null}
+                  </>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+        {isOwner ? (
+          <p className="hc-hint">转让站长是不可撤销的操作：你会变为管理员，对方成为站长。</p>
+        ) : null}
+      </section>
+
+      <section className="hc-card">
+        <h2 className="hc-section-title">举报</h2>
+        {openReports.length === 0 ? <p className="hc-hint">没有待处理举报。</p> : null}
+        {openReports.length > 0 ? (
+          <ul className="hc-plain-list">
+            {openReports.map((report) => (
+              <li key={report.id} className="hc-report-row">
+                <span className="hc-report-reason">{report.reason}</span>
+                <span className="hc-report-meta">
+                  {report.pluginId} · {shortDate(report.createdAt)}
+                </span>
+                <ConfirmButton
+                  label="标记已处理"
+                  confirmLabel="再点一次确认"
+                  onConfirm={() => resolve(report.id)}
+                />
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {resolvedReports.length > 0 ? (
+          <p className="hc-hint">已处理 {resolvedReports.length} 条。</p>
+        ) : null}
+      </section>
+
+      {message ? (
+        <p className="hc-hint" role="status">
+          {message}
+        </p>
+      ) : null}
+      {error ? (
+        <p className="hc-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  )
+}

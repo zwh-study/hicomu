@@ -1,0 +1,128 @@
+'use client'
+
+import { useState, type FormEvent } from 'react'
+import { useRouter } from 'next/navigation'
+
+const SLUG_RE = /^[a-z0-9-]{3,32}$/
+
+async function errorText(res: Response, fallback: string): Promise<string> {
+  try {
+    const data = (await res.json()) as { message?: unknown }
+    if (typeof data.message === 'string' && data.message) return data.message
+  } catch {
+    // Non-JSON body — keep the fallback.
+  }
+  return fallback
+}
+
+/**
+ * Create a community. The API answers `{error, message}` for both `slug_taken` and
+ * `invalid_slug`, so failures land as the server's own sentence rather than a guess.
+ * On success it remembers the new community as "current" (best effort) and navigates in.
+ */
+export function CreateCommunityForm() {
+  const [name, setName] = useState('')
+  const [slug, setSlug] = useState('')
+  const [intro, setIntro] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const router = useRouter()
+
+  const filled = name.trim() !== '' && slug.trim() !== ''
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (busy || !filled) return
+    if (!SLUG_RE.test(slug.trim())) {
+      setError('社区地址需为 3-32 位小写字母、数字或连字符')
+      return
+    }
+    setError('')
+    setBusy(true)
+    try {
+      const res = await fetch('/api/communities', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: name.trim(), slug: slug.trim(), intro: intro.trim() }),
+      })
+      if (!res.ok) {
+        setError(await errorText(res, '创建失败，请稍后再试'))
+        return
+      }
+      const data = (await res.json()) as { community?: { id?: unknown; slug?: unknown } }
+      const created = data.community
+      if (!created || typeof created.id !== 'string' || typeof created.slug !== 'string') {
+        setError('创建失败：响应异常')
+        return
+      }
+      // Remember it as the current community; a failure here must not block entry.
+      try {
+        await fetch('/api/prefs/current-community', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ communityId: created.id }),
+        })
+      } catch {
+        // The cookie is a convenience only.
+      }
+      router.push(`/c/${created.slug}`)
+      router.refresh()
+    } catch {
+      setError('网络异常，请稍后再试')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="hc-card">
+      <form className="hc-form" onSubmit={submit}>
+        <label className="hc-field">
+          社区名称
+          <input
+            className="hc-input"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="例如：深蓝小站"
+            maxLength={40}
+          />
+        </label>
+        <label className="hc-field">
+          社区地址
+          <span className="hc-slug-row">
+            <span className="hc-slug-prefix">/c/</span>
+            <input
+              className="hc-input"
+              value={slug}
+              onChange={(event) => setSlug(event.target.value.toLowerCase())}
+              placeholder="my-community"
+              maxLength={32}
+              autoCapitalize="none"
+              spellCheck={false}
+            />
+          </span>
+        </label>
+        <label className="hc-field">
+          一句介绍
+          <textarea
+            className="hc-textarea"
+            value={intro}
+            onChange={(event) => setIntro(event.target.value)}
+            placeholder="这个社区是做什么的？（可留空）"
+            rows={3}
+            maxLength={300}
+          />
+        </label>
+        {error ? (
+          <p className="hc-error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <button className="hc-button" type="submit" disabled={busy || !filled}>
+          {busy ? '创建中…' : '创建'}
+        </button>
+        <p className="hc-hint">地址创建后不可修改；加入别人的社区请从邀请链接或社区页进入。</p>
+      </form>
+    </section>
+  )
+}
