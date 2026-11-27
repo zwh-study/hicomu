@@ -4,3 +4,159 @@ html, body { margin: 0; padding: 0; font-family: system-ui, -apple-system, "Ping
 body { background: #f5f7fb; color: #1f2937; }
 a { color: inherit; text-decoration: none; }
 button, input, textarea, select { font: inherit; }
+
+/* ---- App shell (task 12) ---- */
+/* The shell writes --hc-bg/-surface/-text/-primary/-radius on .hc-app; body follows it
+   so there is never a white strip under the scroll area. */
+body { background: var(--hc-bg, #f5f7fb); color: var(--hc-text, #1f2937); }
+
+.hc-app {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--hc-bg, #f5f7fb);
+  color: var(--hc-text, #1f2937);
+}
+.hc-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  background: var(--hc-surface, #fff);
+  border-bottom: 1px solid rgba(15, 23, 42, .08);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+.hc-brand { font-weight: 700; letter-spacing: .02em; }
+.hc-user { font-size: 13px; opacity: .7; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.hc-switcher {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  color: inherit;
+  border-radius: 10px;
+}
+.hc-switcher:focus-visible { outline: 2px solid var(--hc-primary, #3b82f6); outline-offset: 2px; }
+.hc-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: calc(var(--hc-radius, 16px) * .62);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-weight: 700;
+  flex: none;
+  font-size: 15px;
+}
+.hc-switcher-name { font-weight: 600; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hc-switcher-caret { opacity: .5; }
+
+.hc-main {
+  flex: 1;
+  padding: 16px;
+  max-width: 720px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+/* Bottom tabs are always on screen — sticky within the flex column, above content. */
+.hc-tabs {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  background: var(--hc-surface, #fff);
+  border-top: 1px solid rgba(15, 23, 42, .08);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.hc-tab { flex: 1; text-align: center; padding: 12px 0; font-size: 14px; opacity: .6; }
+.hc-tab:hover { opacity: .85; }
+.hc-tab-active { opacity: 1; color: var(--hc-primary, #3b82f6); font-weight: 600; }
+.hc-tab:focus-visible { outline: 2px solid var(--hc-primary, #3b82f6); outline-offset: -2px; }
+
+/* Community switcher sheet */
+.hc-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, .35);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 64px 16px 16px;
+  z-index: 50;
+}
+.hc-sheet {
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100dvh - 96px);
+  overflow: auto;
+  background: var(--hc-surface, #fff);
+  color: var(--hc-text, #1f2937);
+  border-radius: calc(var(--hc-radius, 16px) + 2px);
+  padding: 10px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .28);
+}
+.hc-community-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 0;
+  background: none;
+  border-radius: 14px;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+.hc-community-row:hover { background: rgba(15, 23, 42, .05); }
+.hc-community-row-active { background: rgba(15, 23, 42, .08); }
+.hc-community-meta { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.hc-community-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hc-community-tags { font-size: 12px; opacity: .55; }
+.hc-check { color: var(--hc-primary, #3b82f6); font-weight: 700; }
+.hc-sheet-action {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 12px 8px;
+  font-weight: 600;
+  color: var(--hc-primary, #3b82f6);
+}
+
+/* Empty / landing states */
+.hc-empty { text-align: center; padding: 64px 16px; }
+.hc-empty h1 { font-size: 20px; margin: 0 0 8px; }
+.hc-empty p { margin: 0 0 20px; opacity: .7; font-size: 14px; }
+.hc-button {
+  display: inline-block;
+  background: var(--hc-primary, #3b82f6);
+  color: #fff;
+  border-radius: 999px;
+  padding: 10px 18px;
+  font-weight: 600;
+}
+.hc-button:hover { filter: brightness(1.05); }
+
+/* Density: compact visibly trims the padding the shell controls. */
+.hc-app[data-density="compact"] .hc-topbar { padding: 6px 12px; }
+.hc-app[data-density="compact"] .hc-main { padding: 10px 12px; }
+.hc-app[data-density="compact"] .hc-tab { padding: 8px 0; font-size: 13px; }
+.hc-app[data-density="compact"] .hc-community-row { padding: 8px 10px; }
+.hc-app[data-density="compact"] .hc-empty { padding: 40px 12px; }
+
+/* Dark mode: the shell only swaps tokens, but sheet hover/backdrop need a nudge. */
+.hc-app[data-theme="dark"] .hc-sheet-backdrop { background: rgba(0, 0, 0, .55); }
+.hc-app[data-theme="dark"] .hc-community-row:hover { background: rgba(255, 255, 255, .06); }
+.hc-app[data-theme="dark"] .hc-community-row-active { background: rgba(255, 255, 255, .1); }
+.hc-app[data-theme="dark"] .hc-topbar { border-bottom-color: rgba(255, 255, 255, .1); }
+.hc-app[data-theme="dark"] .hc-tabs { border-top-color: rgba(255, 255, 255, .1); }
