@@ -372,3 +372,81 @@ body:has(.hc-app[data-theme="light"]) { background: #f5f7fb; }
 .hc-app[data-theme="dark"] .hc-badge { background: rgba(255, 255, 255, .12); }
 .hc-app[data-theme="dark"] .hc-hero { box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
 .hc-hint-strong { opacity: .8; }
+
+/* ---- Chat & messages (task 14) ---- */
+/* A conversation is the one place the document must not scroll: the message list scrolls,
+   the composer stays pinned directly above the tabs. Scoped with :has so every other page
+   keeps the normal document scroll. The two chat pages export `interactiveWidget:
+   resizes-content`, so a phone soft keyboard shrinks the layout viewport and this 100dvh
+   box with it — no fixed pixel heights to fight it. */
+.hc-app:has(.hc-chat) { height: 100dvh; }
+.hc-app:has(.hc-chat) .hc-topbar { flex: none; }
+.hc-app:has(.hc-chat) .hc-main { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.hc-app:has(.hc-chat) .hc-main > section { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+/* The page head and title inside a chat page stay at their natural height. */
+.hc-app:has(.hc-chat) .hc-main > section > .hc-page-head,
+.hc-app:has(.hc-chat) .hc-main > section > .hc-page-title { flex: none; }
+
+.hc-chat { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+
+.hc-messages {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 0;
+}
+/* Fallback for a document-scrolled layout (older engines without :has). */
+@supports not selector(:has(*)) {
+  .hc-messages { min-height: 40vh; max-height: calc(100dvh - 260px); }
+}
+
+.hc-message {
+  background: var(--hc-surface, #fff);
+  border-radius: 12px;
+  padding: 8px 12px;
+  align-self: flex-start;
+  max-width: 85%;
+}
+.hc-message-mine {
+  align-self: flex-end;
+  background: color-mix(in srgb, var(--hc-primary, #3b82f6) 16%, var(--hc-surface, #fff));
+}
+.hc-message-from { font-size: 11px; opacity: .5; }
+.hc-message p { margin: 2px 0 0; white-space: pre-wrap; word-break: break-word; }
+
+.hc-chat-composer {
+  flex: none;
+  background: var(--hc-bg, #f5f7fb);
+  padding: 8px 0 calc(4px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid rgba(15, 23, 42, .08);
+}
+.hc-chat-composer-row { display: flex; gap: 8px; align-items: center; }
+.hc-chat-composer-row .hc-input { flex: 1; min-width: 0; }
+.hc-chat-composer-row .hc-button { border: 0; cursor: pointer; flex: none; }
+.hc-chat-composer-row .hc-button:disabled { opacity: .5; cursor: default; }
+
+/* Personal message list. */
+.hc-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.hc-list-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--hc-surface, #fff);
+  border-radius: 12px;
+  padding: 12px;
+}
+.hc-list-row:hover { filter: brightness(.98); }
+.hc-list-main { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hc-list-arrow { opacity: .4; flex: none; }
+/* DM peers have no avatar colour in the payload; a neutral chip keeps the row shape. */
+.hc-avatar-soft { background: #64748b; }
+
+.hc-section-title { margin: 0 0 12px; font-size: 18px; }
+.hc-newdm { display: flex; flex-direction: column; gap: 8px; }
+
+.hc-app[data-theme="dark"] .hc-chat-composer { border-top-color: rgba(255, 255, 255, .1); }
+.hc-app[data-theme="dark"] .hc-list-row:hover { filter: brightness(1.15); }
