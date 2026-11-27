@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import type { Community, CommunityRole } from '@/lib/types'
@@ -34,14 +34,44 @@ export function CommunitySwitcher({
 }) {
   const [open, setOpen] = useState(false)
   const router = useRouter()
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const sheetRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!open) return
+
+    // Move focus into the sheet, remember where it came from, and stop the page behind
+    // the sheet from scrolling while it is up.
+    const previous = document.activeElement as HTMLElement | null
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const focusables = () => sheetRef.current?.querySelectorAll<HTMLElement>('button, a[href]')
+    focusables()?.[0]?.focus()
+
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false)
+      if (event.key === 'Escape') {
+        setOpen(false)
+        return
+      }
+      if (event.key !== 'Tab') return
+      const items = focusables()
+      if (!items || items.length === 0) return
+      const first = items[0]
+      const last = items[items.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
     }
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      document.body.style.overflow = previousOverflow
+      ;(previous ?? triggerRef.current)?.focus()
+    }
   }, [open])
 
   async function switchTo(community: Community) {
@@ -66,6 +96,7 @@ export function CommunitySwitcher({
   return (
     <>
       <button
+        ref={triggerRef}
         type="button"
         className="hc-switcher"
         onClick={() => setOpen(true)}
@@ -83,6 +114,7 @@ export function CommunitySwitcher({
       {open && (
         <div className="hc-sheet-backdrop" onClick={() => setOpen(false)}>
           <div
+            ref={sheetRef}
             className="hc-sheet"
             role="dialog"
             aria-modal="true"

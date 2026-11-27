@@ -6,9 +6,16 @@ a { color: inherit; text-decoration: none; }
 button, input, textarea, select { font: inherit; }
 
 /* ---- App shell (task 12) ---- */
-/* The shell writes --hc-bg/-surface/-text/-primary/-radius on .hc-app; body follows it
-   so there is never a white strip under the scroll area. */
-body { background: var(--hc-bg, #f5f7fb); color: var(--hc-text, #1f2937); }
+/* The shell writes --hc-bg/-surface/-text/-primary/-radius on .hc-app. Custom properties
+   only inherit downward, so body cannot read them — the rules below mirror the resolved
+   light/dark background up to body (overscroll / rubber-band area). */
+body:has(.hc-app[data-theme="dark"]) { background: #0f172a; }
+body:has(.hc-app[data-theme="light"]) { background: #f5f7fb; }
+
+/* Native controls and scrollbars follow the forced personal theme, not the OS. `:root`
+   keeps the OS default for pages rendered outside the shell (login, error pages). */
+.hc-app[data-theme="light"] { color-scheme: light; }
+.hc-app[data-theme="dark"] { color-scheme: dark; }
 
 .hc-app {
   min-height: 100dvh;

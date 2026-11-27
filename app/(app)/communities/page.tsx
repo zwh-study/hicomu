@@ -16,7 +16,8 @@ export default async function CommunitiesPage({
 }: {
   searchParams: Promise<{ create?: string | string[] }>
 }) {
-  const { create } = await searchParams
+  const { create: rawCreate } = await searchParams
+  const create = Array.isArray(rawCreate) ? rawCreate[0] : rawCreate
   if (create === '1') redirect('/communities/new')
 
   const user = await requireUser()
