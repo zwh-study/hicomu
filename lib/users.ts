@@ -6,6 +6,8 @@ import type { PublicUser, SiteRole, User } from './types'
 type UsersFile = { users: User[] }
 
 const USERNAME_RE = /^[a-z0-9_]{3,24}$/
+const AVATAR_COLOR_RE = /^#[0-9a-f]{6}$/i
+const DISPLAY_NAME_MAX = 32
 
 export function publicUser(user: User): PublicUser {
   return {
@@ -28,15 +30,17 @@ export async function findUser(username: string): Promise<User | null> {
   return (await loadUsers()).find((user) => user.username === username) ?? null
 }
 
-export async function createUser(input: {
+type CreateUserInput = {
   username: string
   password: string
   displayName: string
   avatarColor: string
-  siteRole?: SiteRole
-}): Promise<User> {
+}
+
+async function insertUser(input: CreateUserInput, siteRole: SiteRole): Promise<User> {
   if (!USERNAME_RE.test(input.username)) throw new Error('invalid_username')
   if (input.password.length < 8) throw new Error('weak_password')
+  if (!AVATAR_COLOR_RE.test(input.avatarColor)) throw new Error('invalid_avatar_color')
   return withLock(p.users(), async () => {
     const users = await loadUsers()
     if (users.some((user) => user.username === input.username)) throw new Error('username_taken')
@@ -44,11 +48,11 @@ export async function createUser(input: {
     const now = Date.now()
     const user: User = {
       username: input.username,
-      displayName: input.displayName.trim() || input.username,
+      displayName: input.displayName.trim().slice(0, DISPLAY_NAME_MAX) || input.username,
       avatarColor: input.avatarColor,
       passwordHash: hash,
       passwordSalt: salt,
-      siteRole: input.siteRole ?? 'user',
+      siteRole,
       createdAt: now,
       lastSeenAt: now,
     }
@@ -56,6 +60,14 @@ export async function createUser(input: {
     await saveUsers(users)
     return user
   })
+}
+
+export async function createUser(input: CreateUserInput): Promise<User> {
+  return insertUser(input, 'user')
+}
+
+export async function createAdminUser(input: CreateUserInput): Promise<User> {
+  return insertUser(input, 'admin')
 }
 
 export async function authenticate(username: string, password: string): Promise<User | null> {

@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createUser, findUser, publicUser } from '../lib/users'
+import { createAdminUser, createUser, findUser, publicUser } from '../lib/users'
 import { consumeSiteInvite, mintSiteInvite } from '../lib/site-invites'
 
 let dir: string
@@ -22,9 +22,54 @@ describe('users', () => {
     const user = await createUser({ username: 'alice', password: 'password123', displayName: 'Alice', avatarColor: '#3b82f6' })
     expect(user.username).toBe('alice')
     expect(publicUser(user)).not.toHaveProperty('passwordHash')
+    expect(publicUser(user)).not.toHaveProperty('passwordSalt')
     await expect(
       createUser({ username: 'alice', password: 'password123', displayName: 'Alice 2', avatarColor: '#ef4444' }),
     ).rejects.toThrow('username_taken')
+  })
+
+  it('rejects an avatar color that is not a hex color', async () => {
+    await expect(
+      createUser({
+        username: 'eve',
+        password: 'password123',
+        displayName: 'Eve',
+        avatarColor: 'red;background:url(x)',
+      }),
+    ).rejects.toThrow('invalid_avatar_color')
+    expect(await findUser('eve')).toBeNull()
+  })
+
+  it('never creates an admin through the public path', async () => {
+    const sneaky = {
+      username: 'sneaky',
+      password: 'password123',
+      displayName: 'Sneaky',
+      avatarColor: '#3b82f6',
+      siteRole: 'admin',
+    }
+    const user = await createUser(sneaky as never)
+    expect(user.siteRole).toBe('user')
+  })
+
+  it('creates an admin only through createAdminUser', async () => {
+    const admin = await createAdminUser({
+      username: 'root',
+      password: 'password123',
+      displayName: 'Root',
+      avatarColor: '#111111',
+    })
+    expect(admin.siteRole).toBe('admin')
+  })
+
+  it('caps display names at 32 characters', async () => {
+    const user = await createUser({
+      username: 'longname',
+      password: 'password123',
+      displayName: 'x'.repeat(50),
+      avatarColor: '#3b82f6',
+    })
+    expect(user.displayName).toBe('x'.repeat(32))
   })
 
   it('consumes a site invite exactly once', async () => {

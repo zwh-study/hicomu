@@ -35,8 +35,8 @@ export function verifySession(token: string, now = Date.now()): string | null {
   const expected = createHmac('sha256', sessionSecret()).update(payload).digest('base64url')
   if (sig.length !== expected.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null
   try {
-    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { u: string; exp: number }
-    return data.exp > now ? data.u : null
+    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { u?: string; exp: number }
+    return data.exp > now ? (data.u ?? null) : null
   } catch {
     return null
   }

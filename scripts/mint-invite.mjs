@@ -7,11 +7,29 @@ const file = path.join(dataDir, 'site-invites.json')
 const code = randomBytes(6).toString('hex').toUpperCase()
 
 let data = { invites: [] }
+let raw
 try {
-  data = JSON.parse(await fs.readFile(file, 'utf8'))
-} catch {
-  // first run
+  raw = await fs.readFile(file, 'utf8')
+} catch (err) {
+  if (err.code !== 'ENOENT') {
+    console.error(`cannot read ${file}: ${err.message}`)
+    process.exit(1)
+  }
 }
+
+if (raw !== undefined) {
+  try {
+    data = JSON.parse(raw)
+  } catch (err) {
+    console.error(`refusing to overwrite corrupt ${file}: ${err.message}`)
+    process.exit(1)
+  }
+  if (!Array.isArray(data?.invites)) {
+    console.error(`refusing to overwrite ${file}: expected an "invites" array`)
+    process.exit(1)
+  }
+}
+
 data.invites.push({
   code,
   createdBy: 'cli',
