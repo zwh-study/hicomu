@@ -4,8 +4,17 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createAdminUser, createUser, findUser } from '../lib/users'
 import { addMember, createCommunity, getMembership } from '../lib/communities'
-import { canModerate, createContent, hideContent, listContentView, updateContent } from '../lib/content'
+import {
+  canModerate,
+  createContent,
+  hideContent,
+  listContentView,
+  loadContent,
+  updateContent,
+} from '../lib/content'
 import { listCommunityAudit } from '../lib/audit'
+import { p } from '../lib/paths'
+import { readJsonl } from '../lib/store'
 import { officialPlugins } from '../lib/plugins/registry'
 import type { Community, User } from '../lib/types'
 
@@ -63,7 +72,7 @@ describe('content', () => {
     expect(views[0].anonymous).toBe(false)
   })
 
-  it('strips the author of anonymous posts from members, community admins, and owners', async () => {
+  it('strips the author of anonymous posts from members, community admins, owners, and site admins', async () => {
     const community = await createCommunity({ owner: 'alice', name: 'Anon', slug: 'anon-test' })
     await addMember(community.id, 'bob')
     await addMember(community.id, 'carol', 'admin')
@@ -75,8 +84,13 @@ describe('content', () => {
     expect((await listContentView({ community, pluginId: 'feed', viewer: carol }))[0].authorUsername).toBeNull()
     // The community owner gets no exception.
     expect((await listContentView({ community, pluginId: 'feed', viewer: alice }))[0].authorUsername).toBeNull()
-    // A site admin does.
-    expect((await listContentView({ community, pluginId: 'feed', viewer: root }))[0].authorUsername).toBe('bob')
+    // Neither does a SITE admin in a read projection — only the audited unmask route may reveal.
+    expect((await listContentView({ community, pluginId: 'feed', viewer: root }))[0].authorUsername).toBeNull()
+    // An outsider sees null too.
+    expect(
+      (await listContentView({ community, pluginId: 'feed', viewer: { ...carol, username: 'ghost' } }))[0]
+        .authorUsername,
+    ).toBeNull()
   })
 
   it('never reveals the author to moderators, even after they hide the anonymous post', async () => {
@@ -219,5 +233,130 @@ describe('content', () => {
     expect(canModerate(community, await getMembership(community.id, 'carol'))).toBe(true)
     expect(canModerate(community, await getMembership(community.id, 'bob'))).toBe(false)
     expect(canModerate(community, null)).toBe(false)
+  })
+
+  it('refuses moderation rights from a membership of another community', async () => {
+    const community = await createCommunity({ owner: 'alice', name: 'Foreign', slug: 'foreign-mod' })
+    const other = await createCommunity({ owner: 'bob', name: 'Other', slug: 'foreign-other' })
+    // `bob` is owner of `other`, a plain member-free party in `community`.
+    const foreignMembership = (await getMembership(other.id, 'bob'))!
+    expect(foreignMembership.role).toBe('owner')
+    expect(foreignMembership.communityId).toBe(other.id)
+    expect(canModerate(community, foreignMembership)).toBe(false)
+
+    // A forged owner membership carrying this community's id despite a foreign role is fine,
+    // but a mismatched communityId must never unlock hidden content.
+    const item = await post(community, alice, '藏起来的')
+    await hideContent({ community, item, actor: alice, membership: await getMembership(community.id, 'alice') })
+    const bobView = await listContentView({
+      community,
+      pluginId: 'feed',
+      viewer: bob,
+      membership: foreignMembership,
+    })
+    expect(bobView).toHaveLength(0)
+  })
+
+  it('never stores public visibility for anonymous content', async () => {
+    const community = await createCommunity({ owner: 'alice', name: 'AnonVis', slug: 'anon-vis' })
+    const publicCommunity: Community = { ...community, visibility: 'public' }
+    const openPlugin = {
+      ...officialPlugins.feed,
+      visibility: { default: 'members', max: 'public' } as const,
+    }
+    const item = await createContent({
+      community: publicCommunity,
+      plugin: openPlugin,
+      author: bob,
+      body: '匿名但要公开？',
+      media: [],
+      anonymous: true,
+      visibility: 'public',
+    })
+    expect(item.visibility).toBe('members')
+    const views = await listContentView({ community: publicCommunity, pluginId: 'feed', viewer: bob })
+    expect(views[0].visibility).toBe('members')
+  })
+
+  it('leaves no author trace when the author self-hides an anonymous post', async () => {
+    const community = await createCommunity({ owner: 'alice', name: 'AnonSelfHide', slug: 'anon-self-hide' })
+    await addMember(community.id, 'bob')
+    const item = await post(community, bob, '自己删匿名', true)
+    const bobMembership = (await getMembership(community.id, 'bob'))!
+    await hideContent({ community, item, actor: bob, membership: bobMembership })
+
+    // No community audit row may name the author.
+    const audit = await listCommunityAudit(community.id)
+    expect(audit.some((event) => event.actor === 'bob')).toBe(false)
+    expect(audit).toHaveLength(0)
+
+    // The raw event carries no `by`.
+    const events = await readJsonl<{ type: string; by?: string | null }>(
+      p.communityContent(community.id, 'feed'),
+    )
+    const hide = events.find((event) => event.type === 'hide')!
+    expect(hide.by).toBeNull()
+
+    // Still hidden for other members.
+    await addMember(community.id, 'carol')
+    expect(await listContentView({ community, pluginId: 'feed', viewer: carol })).toHaveLength(0)
+  })
+
+  it('names the moderator, never the author, when hiding an anonymous post', async () => {
+    const community = await createCommunity({ owner: 'alice', name: 'AnonModHide', slug: 'anon-mod-hide' })
+    await addMember(community.id, 'bob')
+    const item = await post(community, bob, '被告了', true)
+    const aliceMembership = (await getMembership(community.id, 'alice'))!
+    await hideContent({ community, item, actor: alice, membership: aliceMembership })
+
+    const audit = await listCommunityAudit(community.id)
+    expect(audit).toHaveLength(1)
+    expect(audit[0].actor).toBe('alice')
+    expect(audit[0].action).toBe('content.hide')
+    expect(audit[0].targetId).toBe(item.id)
+    // The audit row must not mention the author.
+    expect(JSON.stringify(audit)).not.toContain('bob')
+
+    const events = await readJsonl<{ type: string; by?: string | null }>(
+      p.communityContent(community.id, 'feed'),
+    )
+    expect(events.find((event) => event.type === 'hide')!.by).toBeNull()
+  })
+
+  it('does not append a second hide event or audit row when already hidden', async () => {
+    const community = await createCommunity({ owner: 'alice', name: 'Idem', slug: 'idem-test' })
+    await addMember(community.id, 'bob')
+    const item = await post(community, bob, '删两次')
+    const aliceMembership = (await getMembership(community.id, 'alice'))!
+    // Hide once as the author (via a fresh copy so `item.hiddenAt` starts null).
+    await hideContent({ community, item, actor: bob, membership: await getMembership(community.id, 'bob') })
+    // Fetch the now-hidden record and hide again as a moderator.
+    const [hidden] = await loadContent(community.id, 'feed')
+    expect(hidden.hiddenAt).not.toBeNull()
+    await hideContent({ community, item: hidden, actor: alice, membership: aliceMembership })
+
+    const events = await readJsonl<{ type: string }>(p.communityContent(community.id, 'feed'))
+    expect(events.filter((event) => event.type === 'hide')).toHaveLength(1)
+    expect(await listCommunityAudit(community.id)).toHaveLength(1)
+  })
+
+  it('measures the body cap in UTF-8 bytes and validates media', async () => {
+    const community = await createCommunity({ owner: 'alice', name: 'Bytes', slug: 'bytes-test' })
+    // 40_000 CJK glyphs = 120 000 UTF-8 bytes but only 40 000 UTF-16 units.
+    await expect(post(community, alice, '中'.repeat(40_000))).rejects.toThrow('content_too_long')
+    // 30 000 CJK glyphs = 90 000 bytes, under the cap.
+    await expect(post(community, alice, '中'.repeat(30_000))).resolves.toBeTruthy()
+    // Non-string media is rejected, not silently counted.
+    await expect(
+      createContent({
+        community,
+        plugin: officialPlugins.feed,
+        author: alice,
+        body: 'bad media',
+        media: [1 as unknown as string],
+        anonymous: false,
+        visibility: 'members',
+      }),
+    ).rejects.toThrow('invalid_media')
   })
 })

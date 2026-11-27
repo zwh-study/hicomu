@@ -17,7 +17,9 @@ import type {
 type ContentEvent =
   | { type: 'create'; item: Content }
   | { type: 'update'; id: string; body?: string; at: number }
-  | { type: 'hide'; id: string; at: number; by: string }
+  // `by` is never read by the reducer. It is nulled whenever recording the hider would
+  // narrow down the author of an anonymous post (see hideContent).
+  | { type: 'hide'; id: string; at: number; by: string | null }
 
 const MAX_BODY_LENGTH = 100_000
 const MAX_MEDIA = 9
@@ -52,7 +54,11 @@ export async function loadContent(communityId: string, pluginId: string): Promis
 }
 
 export function canModerate(community: Community, membership: Membership | null): boolean {
-  return membership?.role === 'owner' || membership?.role === 'admin'
+  return (
+    membership !== null &&
+    membership.communityId === community.id &&
+    (membership.role === 'owner' || membership.role === 'admin')
+  )
 }
 
 export async function createContent(input: {
@@ -66,10 +72,15 @@ export async function createContent(input: {
 }): Promise<Content> {
   const body = input.body.trim()
   if (!body) throw new Error('empty_content')
-  if (body.length > MAX_BODY_LENGTH) throw new Error('content_too_long')
+  if (Buffer.byteLength(body, 'utf8') > MAX_BODY_LENGTH) throw new Error('content_too_long')
   if (input.anonymous && !input.plugin.supportsAnonymous) throw new Error('anonymous_not_supported')
+  if (!Array.isArray(input.media) || input.media.some((entry) => typeof entry !== 'string')) {
+    throw new Error('invalid_media')
+  }
   if (input.media.length > MAX_MEDIA) throw new Error('too_many_media')
-  const visibility = clampContentVisibility(input.community, input.plugin, input.visibility)
+  const clamped = clampContentVisibility(input.community, input.plugin, input.visibility)
+  // Anonymous content never goes public, even when the community and plugin both allow it.
+  const visibility: ContentVisibility = input.anonymous && clamped === 'public' ? 'members' : clamped
   const item: Content = {
     id: id(),
     communityId: input.community.id,
@@ -98,7 +109,7 @@ export async function updateContent(input: {
   if (input.item.authorUsername !== input.actor.username) throw new Error('forbidden')
   const body = input.body.trim()
   if (!body) throw new Error('empty_content')
-  if (body.length > MAX_BODY_LENGTH) throw new Error('content_too_long')
+  if (Buffer.byteLength(body, 'utf8') > MAX_BODY_LENGTH) throw new Error('content_too_long')
   const at = Date.now()
   await appendJsonl(fileOf(input.community.id, input.item.pluginId), {
     type: 'update',
@@ -118,23 +129,37 @@ export async function hideContent(input: {
   assertSameCommunity(input.community, input.item)
   const isAuthor = input.item.authorUsername === input.actor.username
   if (!isAuthor && !canModerate(input.community, input.membership)) throw new Error('forbidden')
+  // Already hidden — no duplicate event or audit row.
+  if (input.item.hiddenAt !== null) return
+
+  // The audit channel is an anonymity leak if it records the author of an anonymous post,
+  // so a self-hide by the author is recorded as actorless. A moderator hiding someone's
+  // anonymous post is named (their identity is not the secret), but the event's `by` is still
+  // nulled so nothing reversible to the author is persisted.
+  const anonymous = input.item.anonymous
+  const by = anonymous ? null : input.actor.username
   await appendJsonl(fileOf(input.community.id, input.item.pluginId), {
     type: 'hide',
     id: input.item.id,
     at: Date.now(),
-    by: input.actor.username,
+    by,
   } satisfies ContentEvent)
-  await appendCommunityAudit(input.community.id, {
-    actor: input.actor.username,
-    action: 'content.hide',
-    targetType: 'content',
-    targetId: input.item.id,
-  })
+
+  const selfHideOfAnonymous = anonymous && isAuthor
+  if (!selfHideOfAnonymous) {
+    await appendCommunityAudit(input.community.id, {
+      actor: input.actor.username,
+      action: 'content.hide',
+      targetType: 'content',
+      targetId: input.item.id,
+    })
+  }
 }
 
 /**
  * The product's core promise: an anonymous post never carries its author back to anyone
- * except the author themselves and a site admin. Community owners/admins get no exception.
+ * but the author themselves. Site admins get no exception here either — revealing an
+ * author requires the explicit, audited unmask route (Task 11), never a read projection.
  */
 export function projectContent(
   item: Content,
@@ -143,8 +168,7 @@ export function projectContent(
   _membership: Membership | null,
 ): ContentView {
   const isAuthor = viewer.username === item.authorUsername
-  const isSiteAdmin = viewer.siteRole === 'admin'
-  const hideAuthor = item.anonymous && !isAuthor && !isSiteAdmin
+  const hideAuthor = item.anonymous && !isAuthor
   return {
     id: item.id,
     communityId: item.communityId,
