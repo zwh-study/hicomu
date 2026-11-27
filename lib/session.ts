@@ -12,7 +12,15 @@ export function parseCookie(header: string | null): Record<string, string> {
   for (const part of header.split(';')) {
     const index = part.indexOf('=')
     if (index === -1) continue
-    out[part.slice(0, index).trim()] = decodeURIComponent(part.slice(index + 1).trim())
+    const raw = part.slice(index + 1).trim()
+    let value: string
+    try {
+      value = decodeURIComponent(raw)
+    } catch {
+      // A crafted header (e.g. `%ZZ`) must look like an absent cookie, not a 500.
+      continue
+    }
+    out[part.slice(0, index).trim()] = value
   }
   return out
 }
@@ -39,14 +47,23 @@ export async function requireUser(): Promise<User> {
   const username = token ? verifySession(token) : null
   const user = username ? await findUser(username) : null
   if (!user) redirect('/login')
+  await touchLastSeen(user.username)
   return user
+}
+
+// `Secure` unless explicitly disabled for a plain-HTTP LAN deployment
+// (`HICOMU_INSECURE_COOKIES=1`); production defaults to Secure.
+function secureFlag(): string {
+  if (process.env.HICOMU_INSECURE_COOKIES === '1') return ''
+  if (process.env.NODE_ENV === 'production') return '; Secure'
+  return ''
 }
 
 export function sessionCookie(username: string): string {
   const maxAge = 30 * 24 * 60 * 60
-  return `${COOKIE_NAME}=${encodeURIComponent(signSession(username))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`
+  return `${COOKIE_NAME}=${encodeURIComponent(signSession(username))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secureFlag()}`
 }
 
 export function clearSessionCookie(): string {
-  return `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`
+  return `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureFlag()}`
 }

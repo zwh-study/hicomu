@@ -1,4 +1,4 @@
-import { createUser, publicUser } from '../../../../lib/users'
+import { createUser, findUser, isValidPassword, isValidUsername, publicUser } from '../../../../lib/users'
 import { consumeSiteInvite } from '../../../../lib/site-invites'
 import { apiError, assertSameOrigin } from '../../../../lib/http'
 import { sessionCookie } from '../../../../lib/session'
@@ -12,15 +12,34 @@ export async function POST(request: Request) {
 
   let body: { username?: string; password?: string; displayName?: string; invite?: string }
   try {
-    body = (await request.json()) as typeof body
+    const parsed = (await request.json()) as unknown
+    if (!parsed || typeof parsed !== 'object') return apiError('invalid_input', '请求格式错误', 400)
+    body = parsed as typeof body
   } catch {
     return apiError('invalid_input', '请求格式错误', 400)
   }
 
-  if (!body.username || !body.password || !body.invite) return apiError('invalid_input', '缺少字段', 400)
+  if (
+    typeof body.username !== 'string' ||
+    typeof body.password !== 'string' ||
+    typeof body.invite !== 'string' ||
+    !body.username ||
+    !body.password ||
+    !body.invite
+  ) {
+    return apiError('invalid_input', '缺少字段', 400)
+  }
+
+  // Validate everything we can BEFORE consuming the single-use invite, so a bad
+  // username/password or an already-taken name never burns the code.
+  if (!isValidUsername(body.username) || !isValidPassword(body.password)) {
+    return apiError('invalid_input', '用户名或密码不合规', 400)
+  }
+  if (await findUser(body.username)) return apiError('username_taken', '用户名已被占用', 409)
 
   // Consume the site invite BEFORE creating the user, and never read a `siteRole`
   // field from the body: signup can only ever produce a plain 'user' account.
+  // A race that slips past the pre-check above still burns the invite — acceptable.
   try {
     if (!(await consumeSiteInvite(body.invite))) return apiError('invalid_invite', '邀请码无效', 403)
     const user = await createUser({

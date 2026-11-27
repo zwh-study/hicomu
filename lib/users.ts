@@ -9,6 +9,14 @@ const USERNAME_RE = /^[a-z0-9_]{3,24}$/
 const AVATAR_COLOR_RE = /^#[0-9a-f]{6}$/i
 const DISPLAY_NAME_MAX = 32
 
+export function isValidUsername(username: string): boolean {
+  return USERNAME_RE.test(username)
+}
+
+export function isValidPassword(password: string): boolean {
+  return password.length >= 8
+}
+
 export function publicUser(user: User): PublicUser {
   return {
     username: user.username,
@@ -38,8 +46,8 @@ type CreateUserInput = {
 }
 
 async function insertUser(input: CreateUserInput, siteRole: SiteRole): Promise<User> {
-  if (!USERNAME_RE.test(input.username)) throw new Error('invalid_username')
-  if (input.password.length < 8) throw new Error('weak_password')
+  if (!isValidUsername(input.username)) throw new Error('invalid_username')
+  if (!isValidPassword(input.password)) throw new Error('weak_password')
   if (!AVATAR_COLOR_RE.test(input.avatarColor)) throw new Error('invalid_avatar_color')
   return withLock(p.users(), async () => {
     const users = await loadUsers()

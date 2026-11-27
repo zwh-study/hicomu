@@ -11,7 +11,9 @@ export async function POST(request: Request) {
 
   let body: { username?: string; password?: string }
   try {
-    body = (await request.json()) as typeof body
+    const parsed = (await request.json()) as unknown
+    if (!parsed || typeof parsed !== 'object') return apiError('invalid_input', '请求格式错误', 400)
+    body = parsed as typeof body
   } catch {
     return apiError('invalid_input', '请求格式错误', 400)
   }

@@ -12,6 +12,8 @@ export function apiError(code: string, message: string, status = 400): Response 
 export function assertSameOrigin(request: Request): void {
   if (process.env.NODE_ENV === 'test') return
   const origin = request.headers.get('origin')
+  // A missing Origin is allowed: same-origin form posts and some clients omit it, and the
+  // SameSite=Lax cookie is the backstop. Scheme is intentionally not compared.
   if (!origin) return
   const host = request.headers.get('host')
   if (!host) throw new Error('forbidden_origin')

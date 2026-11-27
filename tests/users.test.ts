@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createAdminUser, createUser, findUser, publicUser } from '../lib/users'
+import { createAdminUser, createUser, findUser, isValidPassword, isValidUsername, publicUser } from '../lib/users'
 import { consumeSiteInvite, mintSiteInvite } from '../lib/site-invites'
 
 let dir: string
@@ -82,5 +82,13 @@ describe('users', () => {
     await createUser({ username: 'bob', password: 'password123', displayName: 'Bob', avatarColor: '#22c55e' })
     expect((await findUser('bob'))?.username).toBe('bob')
     expect(await findUser('nobody')).toBeNull()
+  })
+
+  it('exposes username and password validation matching create rules', () => {
+    expect(isValidUsername('alice')).toBe(true)
+    expect(isValidUsername('ab')).toBe(false)
+    expect(isValidUsername('BAD NAME')).toBe(false)
+    expect(isValidPassword('password')).toBe(true)
+    expect(isValidPassword('short')).toBe(false)
   })
 })
