@@ -42,6 +42,14 @@ export async function POST(request: Request) {
     return apiError('invalid_input', '缺少字段', 400)
   }
 
+  // Shape checks before any filesystem access: a crafted communityId/pluginId must
+  // never reach `path.join` inside `loadContent` (path traversal).
+  const COMMUNITY_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+  const PLUGIN_ID_RE = /^[a-z0-9-]{1,32}$/
+  if (!COMMUNITY_ID_RE.test(body.communityId) || !PLUGIN_ID_RE.test(body.pluginId)) {
+    return apiError('not_found', '内容不存在', 404)
+  }
+
   try {
     const item = (await loadContent(body.communityId, body.pluginId)).find(
       (content) => content.id === body.contentId,

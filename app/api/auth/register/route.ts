@@ -30,6 +30,12 @@ export async function POST(request: Request) {
     return apiError('invalid_input', '缺少字段', 400)
   }
 
+  // `displayName` is optional but must be a string when present, checked BEFORE the
+  // invite is consumed — a non-string would 500 after burning the single-use code.
+  if (body.displayName !== undefined && typeof body.displayName !== 'string') {
+    return apiError('invalid_input', '缺少字段', 400)
+  }
+
   // Validate everything we can BEFORE consuming the single-use invite, so a bad
   // username/password or an already-taken name never burns the code.
   if (!isValidUsername(body.username) || !isValidPassword(body.password)) {

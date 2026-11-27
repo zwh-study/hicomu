@@ -137,6 +137,25 @@ describe('route hardening', () => {
     expect(ok.status).toBe(201)
   })
 
+  it('does not burn the invite on a non-string displayName', async () => {
+    const code = await mintSiteInvite({ createdBy: 'cli', maxUses: 1 })
+    const bad = await register(post('/api/auth/register', JSON.stringify({ username: 'bob', password: 'password123', displayName: 123, invite: code })))
+    expect(bad.status).toBe(400)
+    expect((await bad.json()).error).toBe('invalid_input')
+    // The single-use invite is still usable after the rejection.
+    const ok = await register(post('/api/auth/register', JSON.stringify({ username: 'bob', password: 'password123', invite: code })))
+    expect(ok.status).toBe(201)
+  })
+
+  it('rejects a non-string community name without writing anything', async () => {
+    const cookie = await registerAndLogin('carol')
+    const bad = await createCommunityRoute(
+      post('/api/communities', JSON.stringify({ name: {}, slug: 'bad-name-route' }), cookie),
+    )
+    expect(bad.status).toBe(400)
+    expect((await bad.json()).error).toBe('invalid_input')
+  })
+
   it('treats an undecodable session cookie as unauthenticated (401, not 500)', async () => {
     const res = await me(req('/api/auth/me', { headers: { cookie: 'hicomu_session=%ZZ' } }))
     expect(res.status).toBe(401)
@@ -247,6 +266,24 @@ describe('content, chat, dm, media APIs', () => {
     )
     const list = await listRes.json()
     expect(list.items[0].authorUsername).toBeNull()
+  })
+
+  it('rejects a JSON null join body with 400 instead of 500', async () => {
+    const cookie = await registerAndLogin('dave')
+    const createRes = await createCommunityRoute(
+      req('/api/communities', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie },
+        body: JSON.stringify({ name: 'JoinNull', slug: 'join-null-route' }),
+      }),
+    )
+    const community = (await createRes.json()).community
+    const join = await (await import('../app/api/communities/[id]/join/route')).POST(
+      post(`/api/communities/${community.id}/join`, 'null', cookie),
+      ctx(community.id),
+    )
+    expect(join.status).toBe(400)
+    expect((await join.json()).error).toBe('invalid_input')
   })
 
   it('sends and lists chat and DMs for members', async () => {
@@ -610,6 +647,29 @@ describe('content, chat, dm, media APIs', () => {
     expect((await asAdmin.json()).authorUsername).toBe('bob18')
     const audit = await listSiteAudit(10)
     expect(audit.some((event) => event.action === 'content.unmask' && event.actor === 'root18' && event.targetId === item.id)).toBe(true)
+  })
+
+  it('unmask rejects traversal-shaped plugin ids and non-UUID community ids with 404', async () => {
+    await createAdminUser({ username: 'root21', password: 'password123', displayName: 'R', avatarColor: '#3b82f6' })
+    const cookie = cookieFor('root21')
+    const traversal = await unmask(
+      req('/x', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie },
+        body: JSON.stringify({ communityId: '00000000-0000-0000-0000-000000000000', pluginId: '../../foo', contentId: 'x' }),
+      }),
+    )
+    expect(traversal.status).toBe(404)
+    expect((await traversal.json()).error).toBe('not_found')
+    const badCommunity = await unmask(
+      req('/x', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie },
+        body: JSON.stringify({ communityId: '../../../etc', pluginId: 'feed', contentId: 'x' }),
+      }),
+    )
+    expect(badCommunity.status).toBe(404)
+    expect((await badCommunity.json()).error).toBe('not_found')
   })
 
   it('rejects traversal-shaped plugin ids and disabled plugins on content routes', async () => {

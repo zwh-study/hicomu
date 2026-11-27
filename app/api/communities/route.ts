@@ -35,7 +35,10 @@ export async function POST(request: Request) {
     return apiError('invalid_input', '请求格式错误', 400)
   }
 
-  if (!body.name || !body.slug) return apiError('invalid_input', '缺少字段', 400)
+  if (typeof body.name !== 'string' || !body.name || !body.slug) {
+    return apiError('invalid_input', '缺少字段', 400)
+  }
+  if (typeof body.slug !== 'string') return apiError('invalid_input', '缺少字段', 400)
 
   try {
     const community = await createCommunity({

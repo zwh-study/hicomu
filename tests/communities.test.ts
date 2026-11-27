@@ -14,7 +14,7 @@ import {
   setMemberRole,
   transferOwnership,
 } from '../lib/communities'
-import { clampContentVisibility, communityAccess } from '../lib/visibility'
+import { clampContentVisibility, communityAccess, joinAccessFor } from '../lib/visibility'
 import { officialPlugins } from '../lib/plugins/registry'
 import type { Community } from '../lib/types'
 
@@ -85,5 +85,18 @@ describe('communities', () => {
     expect(communityAccess(null, community, null)).toBe('none')
     expect(communityAccess(null, { ...community, visibility: 'unlisted' }, null)).toBe('join-page')
     expect(communityAccess(null, { ...community, visibility: 'public' }, null)).toBe('public')
+  })
+
+  it('unlocks the private join card only when an invite code is in the link', async () => {
+    const community = await createCommunity({ owner: 'alice', name: 'Invite', slug: 'invite-test' })
+    expect(joinAccessFor(community, 'CODE123')).toBe('join')
+    expect(joinAccessFor(community, ['CODE123'])).toBe('join')
+    // A bare slug (no ?invite=) stays hidden: no existence leak.
+    expect(joinAccessFor(community, undefined)).toBe('none')
+    expect(joinAccessFor(community, '')).toBe('none')
+    expect(joinAccessFor(community, '   ')).toBe('none')
+    expect(joinAccessFor(community, [])).toBe('none')
+    expect(joinAccessFor({ visibility: 'unlisted' }, undefined)).toBe('join-page')
+    expect(joinAccessFor({ visibility: 'public' }, undefined)).toBe('public')
   })
 })

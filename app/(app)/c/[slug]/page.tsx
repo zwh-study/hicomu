@@ -3,7 +3,7 @@ import { requireUser } from '@/lib/session'
 import { getCommunityBySlug, getMembership, loadMembers } from '@/lib/communities'
 import { loadCommunityManifest } from '@/lib/plugins/host'
 import { officialPlugins } from '@/lib/plugins/registry'
-import { communityAccess } from '@/lib/visibility'
+import { communityAccess, joinAccessFor } from '@/lib/visibility'
 import { getPrefs } from '@/lib/prefs'
 import { CommunityHome } from '@/components/CommunityHome'
 import { JoinCard } from '@/components/JoinCard'
@@ -30,7 +30,22 @@ export default async function CommunityPage({
   const membership = await getMembership(community.id, user.username)
   const access = communityAccess(user, community, membership)
 
-  if (access === 'none') notFound()
+  if (access === 'none') {
+    // Private + non-member: only an invite link (`?invite=` with a code) is the
+    // capability that reveals the community here — a bare slug still 404s.
+    const { invite: privateInvite } = await searchParams
+    if (joinAccessFor(community, privateInvite) !== 'join') notFound()
+    const code = Array.isArray(privateInvite) ? privateInvite[0] : privateInvite
+    return (
+      <JoinCard
+        communityId={community.id}
+        communityName={community.name}
+        intro={community.intro}
+        initialCode={typeof code === 'string' ? code.slice(0, 128) : ''}
+        hint="这个社区未公开，需要邀请码才能加入。"
+      />
+    )
+  }
 
   if (access !== 'member' || !membership) {
     const { invite: rawInvite } = await searchParams
