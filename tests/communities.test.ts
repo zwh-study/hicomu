@@ -6,9 +6,12 @@ import { createUser } from '../lib/users'
 import {
   addMember,
   createCommunity,
+  getCommunityById,
   getCommunityBySlug,
   getMembership,
   leaveCommunity,
+  loadMembers,
+  setMemberRole,
   transferOwnership,
 } from '../lib/communities'
 import { clampContentVisibility, communityAccess } from '../lib/visibility'
@@ -35,6 +38,7 @@ describe('communities', () => {
     expect(community.visibility).toBe('private')
     expect((await getMembership(community.id, 'alice'))?.role).toBe('owner')
     expect((await getCommunityBySlug('test-community'))?.id).toBe(community.id)
+    expect((await getMembership((await getCommunityBySlug('test-community'))!.id, 'alice'))?.role).toBe('owner')
   })
 
   it('rejects duplicate and reserved slugs', async () => {
@@ -51,6 +55,17 @@ describe('communities', () => {
     await leaveCommunity(community.id, 'alice')
     expect(await getMembership(community.id, 'alice')).toBeNull()
     expect((await getMembership(community.id, 'bob'))?.role).toBe('owner')
+    expect((await getCommunityById(community.id))?.ownerUsername).toBe('bob')
+  })
+
+  it('rejects member ids that are not UUIDs before touching a path', async () => {
+    await expect(loadMembers('../../etc')).rejects.toThrow('invalid_community_id')
+  })
+
+  it('refuses to promote anyone to owner via setMemberRole', async () => {
+    const community = await createCommunity({ owner: 'alice', name: 'Role', slug: 'role-test' })
+    await addMember(community.id, 'bob')
+    await expect(setMemberRole(community.id, 'bob', 'owner' as never)).rejects.toThrow('cannot_change_owner')
   })
 
   it('clamps content visibility to the community and plugin ceiling', async () => {
@@ -59,6 +74,10 @@ describe('communities', () => {
     const publicCommunity: Community = { ...community, visibility: 'public' }
     expect(clampContentVisibility(publicCommunity, officialPlugins.feed, 'public')).toBe('members')
     expect(clampContentVisibility(publicCommunity, { ...officialPlugins.feed, visibility: { default: 'members', max: 'public' } }, 'public')).toBe('public')
+    expect(clampContentVisibility(publicCommunity, officialPlugins.feed, 'garbage' as never)).toBe('members')
+    expect(
+      clampContentVisibility(publicCommunity, { ...officialPlugins.feed, visibility: { default: 'members', max: 'nope' as never } }, 'public'),
+    ).toBe('members')
   })
 
   it('maps visibility to access', async () => {

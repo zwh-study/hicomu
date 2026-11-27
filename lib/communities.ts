@@ -20,6 +20,12 @@ const RESERVED = new Set([
   'communities', 'c', 'join', 'new', 'about',
 ])
 const SLUG_RE = /^[a-z0-9-]{3,32}$/
+const COMMUNITY_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const MEMBER_ROLES = new Set<CommunityRole>(['admin', 'builder', 'member'])
+
+function assertValidCommunityId(id: string): void {
+  if (!COMMUNITY_ID_RE.test(id)) throw new Error('invalid_community_id')
+}
 
 export const DEFAULT_THEME: Theme = {
   primary: '#3b82f6',
@@ -50,10 +56,12 @@ export async function getCommunityById(id: string): Promise<Community | null> {
 }
 
 export async function loadMembers(communityId: string): Promise<Membership[]> {
+  assertValidCommunityId(communityId)
   return (await readJson<MembersFile>(p.communityMembers(communityId), { members: [] })).members
 }
 
 export async function saveMembers(communityId: string, members: Membership[]): Promise<void> {
+  assertValidCommunityId(communityId)
   await writeJsonAtomic(p.communityMembers(communityId), { members })
 }
 
@@ -99,40 +107,42 @@ export async function createCommunity(input: {
   assertValidSlug(input.slug)
   const name = input.name.trim()
   if (name.length < 2 || name.length > 40) throw new Error('invalid_name')
+  const id = randomUUID()
+  const now = Date.now()
+  const community: Community = {
+    id,
+    slug: input.slug,
+    name,
+    intro: input.intro?.trim() ?? '',
+    cover: null,
+    ownerUsername: input.owner,
+    visibility: input.visibility ?? 'private',
+    templateId: input.templateId ?? 'standard',
+    theme: DEFAULT_THEME,
+    createdAt: now,
+    hiddenAt: null,
+  }
+  const manifest: CommunityManifest = {
+    plugins: ['invite-code', 'chat', 'feed'].map((pluginId) => ({
+      id: pluginId,
+      version: officialPlugins[pluginId].version,
+      enabled: true,
+      config: {},
+    })),
+    layout: ['chat', 'feed'],
+    visibility: community.visibility,
+    theme: community.theme,
+  }
+  // Write all side files first; the slug-resolvable community index entry goes last so a
+  // partial failure never leaves an ownerless community discoverable by slug.
+  await writeJsonAtomic(p.communityManifest(id), manifest)
+  await saveMembers(id, [{ communityId: id, username: input.owner, role: 'owner', joinedAt: now }])
+  await addUserCommunity(input.owner, id)
   return withLock('communities-index', async () => {
     const communities = await loadCommunities()
-    if (communities.some((community) => community.slug === input.slug)) throw new Error('slug_taken')
-    const id = randomUUID()
-    const now = Date.now()
-    const community: Community = {
-      id,
-      slug: input.slug,
-      name,
-      intro: input.intro?.trim() ?? '',
-      cover: null,
-      ownerUsername: input.owner,
-      visibility: input.visibility ?? 'private',
-      templateId: input.templateId ?? 'standard',
-      theme: DEFAULT_THEME,
-      createdAt: now,
-      hiddenAt: null,
-    }
+    if (communities.some((existing) => existing.slug === input.slug)) throw new Error('slug_taken')
     communities.push(community)
     await saveCommunities(communities)
-    const manifest: CommunityManifest = {
-      plugins: ['invite-code', 'chat', 'feed'].map((pluginId) => ({
-        id: pluginId,
-        version: officialPlugins[pluginId].version,
-        enabled: true,
-        config: {},
-      })),
-      layout: ['chat', 'feed'],
-      visibility: community.visibility,
-      theme: community.theme,
-    }
-    await writeJsonAtomic(p.communityManifest(id), manifest)
-    await saveMembers(id, [{ communityId: id, username: input.owner, role: 'owner', joinedAt: now }])
-    await addUserCommunity(input.owner, id)
     return community
   })
 }
@@ -167,6 +177,15 @@ export async function transferOwnership(communityId: string, from: string, to: s
     const next = members.find((item) => item.username === to)
     if (!owner || owner.role !== 'owner') throw new Error('not_owner')
     if (!next) throw new Error('target_not_member')
+    // Write the community pointer first (crash leaves it ahead, not behind), then roles.
+    // `'communities-index'` is a distinct key from `p.communityMembers(...)` — no same-key nesting.
+    await withLock('communities-index', async () => {
+      const communities = await loadCommunities()
+      const community = communities.find((item) => item.id === communityId)
+      if (!community) throw new Error('unknown_community')
+      community.ownerUsername = to
+      await saveCommunities(communities)
+    })
     owner.role = 'admin'
     next.role = 'owner'
     await saveMembers(communityId, members)
@@ -174,6 +193,7 @@ export async function transferOwnership(communityId: string, from: string, to: s
 }
 
 export async function setMemberRole(communityId: string, username: string, role: Exclude<CommunityRole, 'owner'>): Promise<void> {
+  if (!MEMBER_ROLES.has(role as CommunityRole)) throw new Error('cannot_change_owner')
   await withLock(p.communityMembers(communityId), async () => {
     const members = await loadMembers(communityId)
     const member = members.find((item) => item.username === username)
