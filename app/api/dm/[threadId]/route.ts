@@ -1,0 +1,67 @@
+import { apiError, assertSameOrigin, json } from '../../../../lib/http'
+import { requireUserFromRequest } from '../../../../lib/session'
+import { listDMMessages, listThreads, sendDM } from '../../../../lib/dm'
+
+function dmError(error: unknown): Response {
+  const code = (error as Error).message
+  if (code === 'empty_message') return apiError(code, '消息为空', 400)
+  if (code === 'message_too_long') return apiError(code, '消息过长', 400)
+  if (code === 'cannot_dm_self') return apiError(code, '不能给自己发消息', 400)
+  if (code === 'dm_not_allowed') return apiError(code, '你们还不能私聊', 403)
+  if (code === 'user_not_found') return apiError(code, '用户不存在', 404)
+  return apiError('internal_error', '操作失败', 500)
+}
+
+export async function GET(request: Request, context: { params: Promise<{ threadId: string }> }) {
+  let user
+  try {
+    user = await requireUserFromRequest(request)
+  } catch {
+    return apiError('unauthorized', '未登录', 401)
+  }
+
+  try {
+    const { threadId } = await context.params
+    return json({ messages: await listDMMessages(threadId, user.username) })
+  } catch (error) {
+    if ((error as Error).message === 'forbidden') return apiError('forbidden', '无权查看', 403)
+    return apiError('internal_error', '加载失败', 500)
+  }
+}
+
+export async function POST(request: Request, context: { params: Promise<{ threadId: string }> }) {
+  try {
+    assertSameOrigin(request)
+  } catch {
+    return apiError('forbidden_origin', '来源不合法', 403)
+  }
+
+  let user
+  try {
+    user = await requireUserFromRequest(request)
+  } catch {
+    return apiError('unauthorized', '未登录', 401)
+  }
+
+  let body: { body?: string }
+  try {
+    const parsed = (await request.json()) as unknown
+    if (!parsed || typeof parsed !== 'object') return apiError('invalid_input', '请求格式错误', 400)
+    body = parsed as typeof body
+  } catch {
+    return apiError('invalid_input', '请求格式错误', 400)
+  }
+
+  try {
+    const { threadId } = await context.params
+    const threads = await listThreads(user.username)
+    const thread = threads.find((item) => item.id === threadId)
+    if (!thread) return apiError('forbidden', '无权发送', 403)
+    if (typeof body.body !== 'string' || !body.body.trim()) return apiError('empty_message', '消息为空', 400)
+    const peer = thread.a === user.username ? thread.b : thread.a
+    await sendDM({ from: user.username, to: peer, body: body.body })
+    return json({ ok: true }, { status: 201 })
+  } catch (error) {
+    return dmError(error)
+  }
+}
