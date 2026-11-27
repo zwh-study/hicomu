@@ -4,11 +4,24 @@ import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
 const MAX_MEDIA = 9
+// Mirrors `MAX_BODY_LENGTH` in lib/content.ts — the server caps UTF-8 BYTES, so a
+// character-count check (textarea maxLength) would let CJK text through and 400.
+const MAX_BODY_BYTES = 100_000
 const ANONYMITY_PROMISE = '社区成员不会看到你的名字；站点管理保留最终查看权。'
 
-/** Only media the app served itself. A foreign or data URL is never rendered. */
-export function isLocalMedia(url: unknown): url is string {
-  return typeof url === 'string' && url.startsWith('/api/media/')
+// Same shape the POST route enforces (`MEDIA_URL_RE`). The server stays the authority;
+// this only stops a foreign or hand-crafted URL from reaching an <img src>.
+const MEDIA_URL_RE = /^\/api\/media\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/[a-f0-9-]+\.(png|jpg|webp|gif)$/i
+
+/** Only media this community's own upload route served. */
+export function isLocalMedia(url: unknown, communityId: string): url is string {
+  if (typeof url !== 'string') return false
+  const match = MEDIA_URL_RE.exec(url)
+  return match !== null && match[1].toLowerCase() === communityId.toLowerCase()
+}
+
+function byteLength(value: string): number {
+  return new TextEncoder().encode(value).length
 }
 
 export function FeedComposer({
@@ -25,6 +38,9 @@ export function FeedComposer({
   const [busy, setBusy] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const router = useRouter()
+  // Measured in UTF-8 bytes, matching the server's `Buffer.byteLength` cap.
+  const bodyBytes = byteLength(body)
+  const tooLong = bodyBytes > MAX_BODY_BYTES
 
   async function upload(files: FileList | null) {
     if (!files || files.length === 0) return
@@ -43,7 +59,7 @@ export function FeedComposer({
           continue
         }
         const data = (await res.json()) as { url?: string }
-        if (isLocalMedia(data.url)) urls.push(data.url)
+        if (isLocalMedia(data.url, communityId)) urls.push(data.url)
       } catch {
         setError('图片上传失败')
       }
@@ -54,7 +70,7 @@ export function FeedComposer({
   }
 
   async function submit() {
-    if (busy || !body.trim()) return
+    if (busy || !body.trim() || tooLong) return
     setError('')
     setBusy(true)
     try {
@@ -88,7 +104,6 @@ export function FeedComposer({
         onChange={(event) => setBody(event.target.value)}
         placeholder="说点什么…"
         rows={3}
-        maxLength={100000}
       />
       {media.length > 0 ? (
         <div className="hc-post-media">
@@ -129,13 +144,14 @@ export function FeedComposer({
             匿名发布
           </label>
         ) : null}
-        <button className="hc-button" onClick={submit} disabled={busy || !body.trim()}>
+        <button className="hc-button" onClick={submit} disabled={busy || !body.trim() || tooLong}>
           {busy ? '发布中…' : '发布'}
         </button>
       </div>
       {supportsAnonymous ? (
         <p className={anonymous ? 'hc-hint hc-hint-strong' : 'hc-hint'}>{ANONYMITY_PROMISE}</p>
       ) : null}
+      {tooLong ? <p className="hc-error">内容过长（超过 100KB）</p> : null}
       {error ? <p className="hc-error">{error}</p> : null}
     </section>
   )

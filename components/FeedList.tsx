@@ -8,10 +8,17 @@ import { isLocalMedia } from './FeedComposer'
 /**
  * Author line. The read projection nulls `authorUsername` for anyone who must not learn
  * the author of an anonymous post, so `null` means exactly "匿名" — never an id fallback.
+ * An anonymous post is marked as such for everyone: the author sees 「我（匿名）」 so they
+ * can tell it apart from their named posts, without their name being shown (spec §6.2).
  */
 function authorLabel(item: ContentView): string {
+  if (item.anonymous) return item.mine ? '我（匿名）' : '匿名'
   if (item.authorUsername === null) return '匿名'
   return item.mine ? `${item.authorUsername}（我）` : item.authorUsername
+}
+
+function isAnonymousPost(item: ContentView): boolean {
+  return item.anonymous || item.authorUsername === null
 }
 
 function publishedAt(ts: number): string {
@@ -61,11 +68,11 @@ export function FeedList({
     <div className="hc-feed">
       {error ? <p className="hc-error">{error}</p> : null}
       {items.map((item) => {
-        const images = item.media.filter(isLocalMedia)
+        const images = item.media.filter((url) => isLocalMedia(url, communityId))
         return (
           <article key={item.id} className={item.hiddenAt ? 'hc-post hc-post-hidden' : 'hc-post'}>
             <header className="hc-post-head">
-              <span className={item.authorUsername === null ? 'hc-post-author hc-post-anon' : 'hc-post-author'}>
+              <span className={isAnonymousPost(item) ? 'hc-post-author hc-post-anon' : 'hc-post-author'}>
                 {authorLabel(item)}
               </span>
               <time className="hc-post-time" dateTime={new Date(item.createdAt).toISOString()} suppressHydrationWarning>
