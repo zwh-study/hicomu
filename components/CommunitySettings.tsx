@@ -2,7 +2,15 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import type { Space, CommunityRole, InviteCode, Membership, PluginManifest, Report } from '@/lib/types'
+import type {
+  Space,
+  CommunityRole,
+  InviteCode,
+  JoinRequest,
+  Membership,
+  PluginManifest,
+  Report,
+} from '@/lib/types'
 import { compressAvatarImage } from '@/lib/image-compress'
 import { isCommunityMediaUrl } from '@/lib/media-url'
 import { Avatar } from './Avatar'
@@ -90,15 +98,21 @@ export function CommunitySettings({
   community,
   role,
   inviteCodes,
+  joinPluginId,
+  joinRequests,
   members,
   plugins,
+  availablePlugins,
   reports,
 }: {
   community: Space
   role: CommunityRole
   inviteCodes: InviteCode[]
+  joinPluginId: string
+  joinRequests: (JoinRequest & { displayName: string })[]
   members: Member[]
   plugins: { plugin: PluginManifest; enabled: boolean }[]
+  availablePlugins: PluginManifest[]
   reports: Report[]
 }) {
   const [name, setName] = useState(community.name)
@@ -108,7 +122,10 @@ export function CommunitySettings({
   const [primary, setPrimary] = useState(community.theme.primary)
   const avatarRef = useRef<HTMLInputElement | null>(null)
   const [invites, setInvites] = useState(inviteCodes)
+  const [joinMode, setJoinMode] = useState(joinPluginId)
+  const [requests, setRequests] = useState(joinRequests)
   const [pluginStates, setPluginStates] = useState(plugins)
+  const [library, setLibrary] = useState(availablePlugins)
   const [minted, setMinted] = useState('')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -284,6 +301,77 @@ export function CommunitySettings({
     }
   }
 
+  async function installAvailable(plugin: PluginManifest) {
+    clearStatus()
+    setBusy(`install:${plugin.id}`)
+    try {
+      const res = await fetch(`/api/communities/${community.id}/plugins`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ pluginId: plugin.id, install: true }),
+      })
+      if (!res.ok) {
+        setError(await errorText(res, '安装插件失败'))
+        return
+      }
+      setLibrary((current) => current.filter((item) => item.id !== plugin.id))
+      setPluginStates((current) => [...current, { plugin, enabled: true }])
+      setMessage(`已安装「${plugin.name}」`)
+      router.refresh()
+    } catch {
+      setError('网络异常，请稍后再试')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function changeJoinMode(next: string) {
+    if (next === joinMode) return
+    clearStatus()
+    setBusy('join-mode')
+    try {
+      const res = await fetch(`/api/communities/${community.id}/plugins`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ joinPluginId: next }),
+      })
+      if (!res.ok) {
+        setError(await errorText(res, '加入方式修改失败'))
+        return
+      }
+      setJoinMode(next)
+      setMessage('加入方式已更新')
+      router.refresh()
+    } catch {
+      setError('网络异常，请稍后再试')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function decideRequest(requestId: string, action: 'approve' | 'reject') {
+    clearStatus()
+    setBusy(`request:${requestId}`)
+    try {
+      const res = await fetch(`/api/communities/${community.id}/join-requests`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ requestId, action }),
+      })
+      if (!res.ok) {
+        setError(await errorText(res, '处理申请失败'))
+        return
+      }
+      setRequests((current) => current.filter((request) => request.id !== requestId))
+      setMessage(action === 'approve' ? '已通过申请' : '已拒绝申请')
+      router.refresh()
+    } catch {
+      setError('网络异常，请稍后再试')
+    } finally {
+      setBusy('')
+    }
+  }
+
   async function changeRole(username: string, nextRole: string) {
     const ok = await patch(
       `/api/communities/${community.id}/members/${encodeURIComponent(username)}`,
@@ -313,6 +401,12 @@ export function CommunitySettings({
 
   const openReports = reports.filter((report) => report.status === 'open')
   const resolvedReports = reports.filter((report) => report.status !== 'open')
+  const pendingRequests = requests.filter((request) => request.status === 'pending')
+  // Join plugins are managed by the 加入方式 selector above, not by the generic
+  // enable/disable list — a disabled active join plugin would silently break joining.
+  const manageablePlugins = pluginStates.filter(
+    ({ plugin }) => !plugin.surfaces.some((surface) => surface.type === 'join'),
+  )
 
   return (
     <div className="hc-settings">
@@ -428,6 +522,89 @@ export function CommunitySettings({
       </section>
 
       <section className="hc-card">
+        <h2 className="hc-section-title">模板</h2>
+        <p className="hc-hint">
+          导出社区的结构：插件、配置、布局与主题。不含成员、内容、媒体或私聊。
+        </p>
+        <a
+          className="hc-button hc-template-export"
+          href={`/api/communities/${community.id}/template`}
+          download
+        >
+          导出结构（JSON）
+        </a>
+        <p className="hc-hint">在「创建或加入社区」页面可以导入这份 JSON 建一个新社区。</p>
+      </section>
+
+      <section className="hc-card">
+        <h2 className="hc-section-title">加入方式</h2>
+        <label className="hc-field">
+          谁可以加入
+          <select
+            className="hc-input"
+            value={joinMode}
+            disabled={busy === 'join-mode'}
+            onChange={(event) => void changeJoinMode(event.target.value)}
+          >
+            {joinMode === '' ? (
+              <option value="" disabled>
+                未设置
+              </option>
+            ) : null}
+            <option value="invite-code">邀请码</option>
+            <option value="join-request">申请审批</option>
+            <option value="open-join">开放加入</option>
+          </select>
+        </label>
+        <p className="hc-hint">
+          邀请码：凭码加入。申请审批：填写申请，站长或管理员通过后加入。开放加入：点一下就能进。
+        </p>
+        <p className="hc-hint">
+          私密社区只认带邀请参数的链接（`?invite=`），开放加入通常配合「非公开」或「公开」使用。
+        </p>
+      </section>
+
+      {joinMode === 'join-request' ? (
+        <section className="hc-card">
+          <h2 className="hc-section-title">加入申请</h2>
+          {pendingRequests.length === 0 ? <p className="hc-hint">没有待处理的申请。</p> : null}
+          {pendingRequests.length > 0 ? (
+            <ul className="hc-plain-list">
+              {pendingRequests.map((request) => (
+                <li key={request.id} className="hc-join-request-row">
+                  <span className="hc-member-identity">
+                    <span className="hc-member-name">{request.displayName}</span>
+                    <span className="hc-member-username">@{request.username}</span>
+                  </span>
+                  <span className="hc-join-request-message">
+                    {request.message || '（没有留言）'}
+                  </span>
+                  <span className="hc-invite-meta">{shortDate(request.createdAt)}</span>
+                  <span className="hc-inline-confirm">
+                    <button
+                      className="hc-text-button"
+                      type="button"
+                      disabled={busy === `request:${request.id}`}
+                      onClick={() => void decideRequest(request.id, 'approve')}
+                    >
+                      通过
+                    </button>
+                    <ConfirmButton
+                      label="拒绝"
+                      confirmLabel="再点一次确认拒绝"
+                      busy={busy === `request:${request.id}`}
+                      onConfirm={() => void decideRequest(request.id, 'reject')}
+                    />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      ) : null}
+
+      {joinMode === 'invite-code' ? (
+      <section className="hc-card">
         <h2 className="hc-section-title">邀请码</h2>
         <p className="hc-hint">成员凭邀请码加入。每个邀请码有有效期与使用次数上限。</p>
         <button className="hc-button" type="button" onClick={mint}>
@@ -455,11 +632,12 @@ export function CommunitySettings({
           </ul>
         )}
       </section>
+      ) : null}
 
       <section className="hc-card">
         <h2 className="hc-section-title">插件</h2>
         <p className="hc-hint">停用插件会把它从社区主页与成员导航中隐藏；核心插件不能停用。</p>
-        {pluginStates.map(({ plugin, enabled }) => (
+        {manageablePlugins.map(({ plugin, enabled }) => (
           <div key={plugin.id} className="hc-plugin-row">
             <label className="hc-checkbox hc-plugin-label">
               <input
@@ -494,6 +672,31 @@ export function CommunitySettings({
             ) : null}
           </div>
         ))}
+      </section>
+
+      <section className="hc-card">
+        <h2 className="hc-section-title">可安装插件</h2>
+        <p className="hc-hint">安装后会出现在社区主页与成员导航里，也可以随时停用。</p>
+        {library.length === 0 ? (
+          <p className="hc-hint">官方插件都装好了。</p>
+        ) : (
+          library.map((plugin) => (
+            <div key={plugin.id} className="hc-plugin-row">
+              <span className="hc-plugin-label">
+                {plugin.name}
+                <span className="hc-hint"> · {plugin.description}</span>
+              </span>
+              <button
+                className="hc-text-button"
+                type="button"
+                disabled={busy === `install:${plugin.id}`}
+                onClick={() => void installAvailable(plugin)}
+              >
+                {busy === `install:${plugin.id}` ? '安装中…' : '安装'}
+              </button>
+            </div>
+          ))
+        )}
       </section>
 
       <section className="hc-card">

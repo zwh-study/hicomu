@@ -18,7 +18,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
 
   const { id } = await context.params
 
-  let body: { code?: string }
+  let body: { code?: unknown; message?: unknown }
   try {
     const parsed = (await request.json()) as unknown
     if (!parsed || typeof parsed !== 'object') return apiError('invalid_input', '请求格式错误', 400)
@@ -31,7 +31,10 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const result = await attemptJoin({
       spaceId: id,
       username: user.username,
-      input: { code: body.code ?? '' },
+      input: {
+        code: typeof body.code === 'string' ? body.code : '',
+        message: typeof body.message === 'string' ? body.message : '',
+      },
     })
     return json(result)
   } catch (error) {

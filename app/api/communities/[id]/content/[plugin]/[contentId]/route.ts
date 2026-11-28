@@ -32,7 +32,7 @@ export async function PATCH(request: Request, context: { params: Promise<Params>
     return apiError('unauthorized', '未登录', 401)
   }
 
-  let body: { body?: unknown; action?: unknown }
+  let body: { body?: unknown; title?: unknown; format?: unknown; action?: unknown }
   try {
     const parsed = (await request.json()) as unknown
     if (!parsed || typeof parsed !== 'object') return apiError('invalid_input', '请求格式错误', 400)
@@ -60,13 +60,24 @@ export async function PATCH(request: Request, context: { params: Promise<Params>
       return json({ ok: true })
     }
     if (typeof body.body !== 'string' || !body.body.trim()) return apiError('invalid_input', '内容为空', 400)
-    return json({ item: await updateContent({ community, item, actor: user, body: body.body }) })
+    return json({
+      item: await updateContent({
+        community,
+        item,
+        actor: user,
+        body: body.body,
+        title: typeof body.title === 'string' ? body.title : undefined,
+        format: body.format === 'markdown' ? 'markdown' : undefined,
+      }),
+    })
   } catch (error) {
     const code = (error as Error).message
     if (code === 'forbidden') return apiError('forbidden', '没有权限', 403)
     if (code === 'plugin_disabled' || code === 'unknown_plugin') return apiError('not_found', '内容不存在', 404)
     if (code === 'content_too_long') return apiError(code, '内容过长', 400)
     if (code === 'empty_content') return apiError('invalid_input', '内容为空', 400)
+    if (code === 'empty_title') return apiError('invalid_input', '标题不能为空', 400)
+    if (code === 'title_too_long') return apiError(code, '标题过长', 400)
     if (code === 'invalid_community_id') return apiError('not_found', '内容不存在', 404)
     return apiError('internal_error', '修改失败', 500)
   }

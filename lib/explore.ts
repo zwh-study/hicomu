@@ -14,6 +14,7 @@ export interface ExploreItem {
   spaceAvatarImage: string | null
   pluginId: string
   pluginName: string
+  title?: string
   body: string
   media: string[]
   createdAt: number
@@ -53,6 +54,9 @@ export async function listPublicExplore(limit = 30): Promise<ExploreItem[]> {
         continue
       }
       for (const item of content) {
+        // A Q&A answer is public only because its question is; listing it separately
+        // would surface a reply without the question it belongs to.
+        if (item.parentId) continue
         if (item.visibility !== 'public' || item.hiddenAt !== null || item.anonymous) continue
         const author = await findUser(item.authorUsername)
         items.push({
@@ -64,6 +68,7 @@ export async function listPublicExplore(limit = 30): Promise<ExploreItem[]> {
           spaceAvatarImage: space.avatarImage ?? null,
           pluginId: plugin.id,
           pluginName: plugin.name,
+          ...(item.title ? { title: item.title } : {}),
           body: item.body,
           // Only this community's own media route; never a foreign URL.
           media: item.media.filter((url) => isCommunityMediaUrl(url, space.id)),

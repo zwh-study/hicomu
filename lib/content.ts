@@ -17,13 +17,21 @@ import type {
 
 type ContentEvent =
   | { type: 'create'; item: Content }
-  | { type: 'update'; id: string; body?: string; at: number }
+  | {
+      type: 'update'
+      id: string
+      body?: string
+      title?: string
+      format?: 'plain' | 'markdown'
+      at: number
+    }
   // `by` is never read by the reducer. It is nulled whenever recording the hider would
   // narrow down the author of an anonymous post (see hideContent).
   | { type: 'hide'; id: string; at: number; by: string | null }
   | { type: 'unhide'; id: string; at: number; by: string | null }
 
 const MAX_BODY_LENGTH = 100_000
+const MAX_TITLE_LENGTH = 120
 const MAX_MEDIA = 9
 const DEFAULT_LIST_LIMIT = 30
 
@@ -45,6 +53,8 @@ export async function loadContent(spaceId: string, pluginId: string): Promise<Co
       const item = byId.get(event.id)
       if (item) {
         if (typeof event.body === 'string') item.body = event.body
+        if (typeof event.title === 'string') item.title = event.title
+        if (event.format === 'markdown' || event.format === 'plain') item.format = event.format
         item.editedAt = event.at
       }
     } else if (event.type === 'hide') {
@@ -74,10 +84,24 @@ export async function createContent(input: {
   media: string[]
   anonymous: boolean
   visibility: ContentVisibility
+  title?: string
+  format?: 'plain' | 'markdown'
+  /** Q&A answers only; the plugin wrapper checks that the parent exists. */
+  parentId?: string | null
 }): Promise<Content> {
   const body = input.body.trim()
   if (!body) throw new Error('empty_content')
   if (Buffer.byteLength(body, 'utf8') > MAX_BODY_LENGTH) throw new Error('content_too_long')
+  let title: string | undefined
+  if (input.title !== undefined) {
+    if (typeof input.title !== 'string') throw new Error('invalid_title')
+    title = input.title.trim()
+    if (!title) throw new Error('empty_title')
+    if ([...title].length > MAX_TITLE_LENGTH) throw new Error('title_too_long')
+  }
+  const format = input.format === 'markdown' ? 'markdown' : input.format === 'plain' ? 'plain' : undefined
+  const parentId = input.parentId ?? null
+  if (parentId !== null && (typeof parentId !== 'string' || !parentId)) throw new Error('invalid_parent')
   if (input.anonymous && !input.plugin.supportsAnonymous) throw new Error('anonymous_not_supported')
   if (!Array.isArray(input.media) || input.media.some((entry) => typeof entry !== 'string')) {
     throw new Error('invalid_media')
@@ -98,6 +122,9 @@ export async function createContent(input: {
     createdAt: Date.now(),
     editedAt: null,
     hiddenAt: null,
+    ...(title ? { title } : {}),
+    ...(format ? { format } : {}),
+    ...(parentId ? { parentId } : {}),
   }
   await appendJsonl(fileOf(input.community.id, input.plugin.id), { type: 'create', item } satisfies ContentEvent)
   return item
@@ -108,6 +135,8 @@ export async function updateContent(input: {
   item: Content
   actor: User
   body: string
+  title?: string
+  format?: 'plain' | 'markdown'
 }): Promise<Content> {
   assertSameCommunity(input.community, input.item)
   // Authorship is what grants edit rights — an anonymised record still belongs to its author.
@@ -115,14 +144,29 @@ export async function updateContent(input: {
   const body = input.body.trim()
   if (!body) throw new Error('empty_content')
   if (Buffer.byteLength(body, 'utf8') > MAX_BODY_LENGTH) throw new Error('content_too_long')
+  let title: string | undefined
+  if (input.title !== undefined) {
+    title = input.title.trim()
+    if (!title) throw new Error('empty_title')
+    if ([...title].length > MAX_TITLE_LENGTH) throw new Error('title_too_long')
+  }
+  const format = input.format === 'markdown' ? 'markdown' : input.format === 'plain' ? 'plain' : undefined
   const at = Date.now()
   await appendJsonl(fileOf(input.community.id, input.item.pluginId), {
     type: 'update',
     id: input.item.id,
     body,
+    ...(title !== undefined ? { title } : {}),
+    ...(format !== undefined ? { format } : {}),
     at,
   } satisfies ContentEvent)
-  return { ...input.item, body, editedAt: at }
+  return {
+    ...input.item,
+    body,
+    ...(title !== undefined ? { title } : {}),
+    ...(format !== undefined ? { format } : {}),
+    editedAt: at,
+  }
 }
 
 export async function hideContent(input: {
@@ -225,6 +269,9 @@ export async function projectContent(
     createdAt: item.createdAt,
     editedAt: item.editedAt,
     hiddenAt: item.hiddenAt,
+    ...(item.title !== undefined ? { title: item.title } : {}),
+    ...(item.format !== undefined ? { format: item.format } : {}),
+    ...(item.parentId !== undefined ? { parentId: item.parentId } : {}),
   }
 }
 
@@ -235,6 +282,13 @@ export async function listContentView(input: {
   membership?: Membership | null
   limit?: number
   before?: number
+  /**
+   * `undefined` keeps both top-level items and replies. `null` selects top-level only
+   * (blog/Q&A lists); a string selects the replies of that item (Q&A answers).
+   */
+  parentId?: string | null
+  /** Q&A answer threads read oldest-first; every feed-style list keeps newest-first. */
+  order?: 'asc' | 'desc'
 }): Promise<ContentView[]> {
   const items = await loadContent(input.community.id, input.pluginId)
   // `undefined` means "caller did not look it up" — resolve it. An explicit `null`
@@ -250,8 +304,10 @@ export async function listContentView(input: {
     // author, "hide my own post" is the 删除 action and the row is simply gone.
     if (item.hiddenAt && !moderator) return false
     if (input.before && item.createdAt >= input.before) return false
+    if (input.parentId !== undefined && (item.parentId ?? null) !== input.parentId) return false
     return true
   })
+  if (input.order === 'asc') visible.sort((a, b) => a.createdAt - b.createdAt)
   const page = visible.slice(0, input.limit ?? DEFAULT_LIST_LIMIT)
   // Resolved sequentially on purpose: a page is at most a few dozen items and the user
   // lookup is a local file read. Promise.all here would burst a dozen reads at once.

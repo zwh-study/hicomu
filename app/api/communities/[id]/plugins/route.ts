@@ -1,7 +1,13 @@
 import { apiError, assertSameOrigin, json } from '../../../../../lib/http'
 import { requireUserFromRequest } from '../../../../../lib/session'
 import { getCommunityById, getMembership } from '../../../../../lib/communities'
-import { getInstalledPluginStates, setPluginEnabled } from '../../../../../lib/plugins/host'
+import { appendCommunityAudit } from '../../../../../lib/audit'
+import {
+  getInstalledPluginStates,
+  installPlugin,
+  setJoinPlugin,
+  setPluginEnabled,
+} from '../../../../../lib/plugins/host'
 
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   let user
@@ -40,7 +46,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     return apiError('unauthorized', '未登录', 401)
   }
 
-  let body: { pluginId?: string; enabled?: boolean }
+  let body: { pluginId?: string; enabled?: boolean; install?: boolean; joinPluginId?: string }
   try {
     const parsed = (await request.json()) as unknown
     if (!parsed || typeof parsed !== 'object') return apiError('invalid_input', '请求格式错误', 400)
@@ -61,12 +67,33 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     if (membership.role !== 'owner' && membership.role !== 'admin') {
       return apiError('forbidden', '没有权限', 403)
     }
-    if (!body.pluginId || typeof body.enabled !== 'boolean') return apiError('invalid_input', '缺少字段', 400)
+    // Two shapes on one owner/admin-gated route: switch the join mechanism, or toggle a
+    // regular plugin. They never run together.
+    if (body.joinPluginId !== undefined) {
+      if (typeof body.joinPluginId !== 'string' || !body.joinPluginId) {
+        return apiError('invalid_input', '缺少字段', 400)
+      }
+      await setJoinPlugin(id, body.joinPluginId, user.username)
+      return json({ ok: true, joinPluginId: body.joinPluginId })
+    }
+    if (!body.pluginId) return apiError('invalid_input', '缺少字段', 400)
+    if (body.install === true) {
+      await installPlugin(id, body.pluginId)
+      await appendCommunityAudit(id, {
+        actor: user.username,
+        action: 'plugin.install',
+        targetType: 'plugin',
+        targetId: body.pluginId,
+      })
+      return json({ ok: true, installed: body.pluginId })
+    }
+    if (typeof body.enabled !== 'boolean') return apiError('invalid_input', '缺少字段', 400)
     await setPluginEnabled(id, body.pluginId, body.enabled)
     return json({ ok: true })
   } catch (error) {
     const code = (error as Error).message
     if (code === 'core_plugin') return apiError(code, '核心插件不能停用', 409)
+    if (code === 'not_join_plugin') return apiError(code, '不是加入插件', 400)
     if (code === 'plugin_not_installed' || code === 'unknown_plugin') return apiError('not_found', '插件不存在', 404)
     if (code === 'invalid_community_id') return apiError('not_found', '社区不存在', 404)
     return apiError('internal_error', '修改失败', 500)

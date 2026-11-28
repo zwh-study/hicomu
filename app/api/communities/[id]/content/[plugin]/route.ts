@@ -77,7 +77,14 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     return apiError('unauthorized', '未登录', 401)
   }
 
-  let body: { body?: string; anonymous?: boolean; visibility?: 'members' | 'public'; media?: string[] }
+  let body: {
+    body?: string
+    anonymous?: boolean
+    visibility?: 'members' | 'public'
+    media?: string[]
+    title?: string
+    format?: 'plain' | 'markdown'
+  }
   try {
     const parsed = (await request.json()) as unknown
     if (!parsed || typeof parsed !== 'object') return apiError('invalid_input', '请求格式错误', 400)
@@ -114,6 +121,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       media: body.media ?? [],
       anonymous: Boolean(body.anonymous),
       visibility: body.visibility === 'public' ? 'public' : 'members',
+      title: typeof body.title === 'string' ? body.title : undefined,
+      format: body.format === 'markdown' ? 'markdown' : undefined,
     })
     return json({ item }, { status: 201 })
   } catch (error) {
@@ -124,7 +133,10 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       code === 'content_too_long' ||
       code === 'too_many_media' ||
       code === 'invalid_media' ||
-      code === 'anonymous_not_supported'
+      code === 'anonymous_not_supported' ||
+      code === 'invalid_title' ||
+      code === 'empty_title' ||
+      code === 'title_too_long'
     ) {
       return apiError(code, '发布内容不合规', 400)
     }

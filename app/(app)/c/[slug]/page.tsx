@@ -4,10 +4,18 @@ import { getCommunityBySlug, getMembership, loadMembers } from '@/lib/communitie
 import { loadCommunityManifest } from '@/lib/plugins/host'
 import { officialPlugins } from '@/lib/plugins/registry'
 import { communityAccess, joinAccessFor } from '@/lib/visibility'
+import { joinPluginForSpace } from '@/lib/joins'
 import { getPrefs } from '@/lib/prefs'
 import { CommunityHome } from '@/components/CommunityHome'
-import { JoinCard } from '@/components/JoinCard'
+import { JoinCard, type JoinMode } from '@/components/JoinCard'
 import type { PluginManifest } from '@/lib/types'
+
+/** The server knows which join plugin is active; the card only needs its UI shape. */
+function toJoinMode(pluginId: string | null): JoinMode {
+  return pluginId === 'invite-code' || pluginId === 'join-request' || pluginId === 'open-join'
+    ? pluginId
+    : 'none'
+}
 
 /**
  * Space home (portal). Access rules from the design spec §3.6:
@@ -29,6 +37,7 @@ export default async function CommunityPage({
 
   const membership = await getMembership(community.id, user.username)
   const access = communityAccess(user, community, membership)
+  const joinMode = membership ? 'none' : toJoinMode(await joinPluginForSpace(community.id))
 
   if (access === 'none') {
     // Private + non-member: only an invite link (`?invite=` with a code) is the
@@ -41,6 +50,7 @@ export default async function CommunityPage({
         spaceId={community.id}
         communityName={community.name}
         intro={community.intro}
+        mode={joinMode}
         initialCode={typeof code === 'string' ? code.slice(0, 128) : ''}
         hint="这个社区未公开，需要邀请码才能加入。"
       />
@@ -55,12 +65,9 @@ export default async function CommunityPage({
         spaceId={community.id}
         communityName={community.name}
         intro={community.intro}
+        mode={joinMode}
         initialCode={typeof invite === 'string' ? invite.slice(0, 128) : ''}
-        hint={
-          community.visibility === 'public'
-            ? '这个社区是公开的，加入后即可参与。'
-            : '这个社区未公开，需要邀请码才能加入。'
-        }
+        hint="这个社区需要邀请码才能加入。"
       />
     )
   }

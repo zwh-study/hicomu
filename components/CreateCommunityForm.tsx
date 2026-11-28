@@ -2,6 +2,12 @@
 
 import { useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
+import {
+  MAX_TEMPLATE_BYTES,
+  officialTemplates,
+  parseTemplate,
+  type Template,
+} from '@/lib/templates'
 
 const SLUG_RE = /^[a-z0-9-]{3,32}$/
 
@@ -25,11 +31,29 @@ export function CreateCommunityForm() {
   const [slug, setSlug] = useState('')
   const [intro, setIntro] = useState('')
   const [visibility, setVisibility] = useState<'private' | 'unlisted' | 'public'>('private')
+  const [templateId, setTemplateId] = useState(officialTemplates[0].id)
+  const [imported, setImported] = useState<Template | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const router = useRouter()
 
   const filled = name.trim() !== '' && slug.trim() !== ''
+
+  async function loadTemplate(file: File | undefined) {
+    setError('')
+    if (!file) return
+    if (file.size > MAX_TEMPLATE_BYTES) {
+      setError('模板文件过大（上限 64KB）')
+      return
+    }
+    try {
+      const parsed = parseTemplate(JSON.parse(await file.text()) as unknown)
+      setImported(parsed)
+    } catch {
+      setImported(null)
+      setError('模板格式不正确')
+    }
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -44,7 +68,14 @@ export function CreateCommunityForm() {
       const res = await fetch('/api/communities', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name: name.trim(), slug: slug.trim(), intro: intro.trim(), visibility }),
+        body: JSON.stringify({
+          name: name.trim(),
+          slug: slug.trim(),
+          intro: intro.trim(),
+          visibility,
+          templateId,
+          ...(imported ? { template: imported } : {}),
+        }),
       })
       if (!res.ok) {
         setError(await errorText(res, '创建失败，请稍后再试'))
@@ -115,6 +146,41 @@ export function CreateCommunityForm() {
             maxLength={300}
           />
         </label>
+        <label className="hc-field">
+          模板
+          <select
+            className="hc-input"
+            value={templateId}
+            disabled={Boolean(imported)}
+            onChange={(event) => setTemplateId(event.target.value)}
+          >
+            {officialTemplates.map((template) => (
+              <option key={template.id} value={template.id}>
+                {template.name}（{template.description}）
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="hc-field">
+          导入模板（可选）
+          <input
+            className="hc-input"
+            type="file"
+            accept="application/json,.json"
+            onChange={(event) => {
+              void loadTemplate(event.target.files?.[0])
+              event.target.value = ''
+            }}
+          />
+        </label>
+        {imported ? (
+          <p className="hc-hint hc-hint-strong">
+            已导入「{imported.name}」：{imported.plugins.map((plugin) => plugin.id).join('、')}。{' '}
+            <button className="hc-text-button" type="button" onClick={() => setImported(null)}>
+              取消导入
+            </button>
+          </p>
+        ) : null}
         <label className="hc-field">
           可见性
           <select

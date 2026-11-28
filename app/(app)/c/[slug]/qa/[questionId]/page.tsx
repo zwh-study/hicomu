@@ -1,0 +1,106 @@
+import Link from 'next/link'
+import { notFound } from 'next/navigation'
+import { requireUser } from '@/lib/session'
+import { getCommunityBySlug, getMembership } from '@/lib/communities'
+import { assertPluginEnabled } from '@/lib/plugins/host'
+import { getQaQuestion, listQaAnswers } from '@/lib/qa'
+import { projectContent } from '@/lib/content'
+import { QaActions } from '@/components/QaActions'
+import { QaAnswerForm } from '@/components/QaAnswerForm'
+
+function authorLabel(item: { anonymous: boolean; mine: boolean; authorName: string | null }): string {
+  if (item.anonymous) return item.mine ? '我（匿名）' : '匿名'
+  return item.authorName ?? '匿名'
+}
+
+export default async function QaQuestionPage({
+  params,
+}: {
+  params: Promise<{ slug: string; questionId: string }>
+}) {
+  const user = await requireUser()
+  const { slug, questionId } = await params
+  const community = await getCommunityBySlug(slug)
+  if (!community || community.hiddenAt) notFound()
+
+  const membership = await getMembership(community.id, user.username)
+  if (!membership) notFound()
+  const plugin = await assertPluginEnabled(community.id, 'qa').catch(() => null)
+  if (!plugin) notFound()
+
+  const question = await getQaQuestion(community.id, questionId)
+  if (!question) notFound()
+
+  const canModerate = membership.role === 'owner' || membership.role === 'admin'
+  if (question.hiddenAt && !canModerate) notFound()
+
+  const view = await projectContent(question, user, community, membership)
+  const answers = await listQaAnswers({ community, viewer: user, membership, questionId: question.id })
+
+  return (
+    <section className="hc-qa-thread">
+      <div className="hc-page-head">
+        <Link className="hc-back" href={`/c/${community.slug}/qa`}>
+          ← 问答
+        </Link>
+      </div>
+
+      <article className={view.hiddenAt ? 'hc-qa-detail-q hc-post-hidden' : 'hc-qa-detail-q'}>
+        <span className="hc-qa-chip hc-qa-chip-q" aria-hidden="true">
+          问
+        </span>
+        <div className="hc-qa-detail-q-main">
+          <p className="hc-qa-detail-q-text">{view.title ?? '（无标题）'}</p>
+          <p className="hc-qa-detail-q-body">{view.body}</p>
+          <div className="hc-qa-card-meta">
+            <span>{authorLabel(view)}</span>
+            <time dateTime={new Date(view.createdAt).toISOString()} suppressHydrationWarning>
+              {new Date(view.createdAt).toLocaleString()}
+            </time>
+            <span>{answers.length} 个回答</span>
+            {view.visibility === 'public' ? <span className="hc-vis-chip hc-vis-public">公开</span> : null}
+            {view.hiddenAt ? <span className="hc-hidden-chip">已隐藏</span> : null}
+            <QaActions
+              spaceId={community.id}
+              itemId={view.id}
+              mine={view.mine}
+              canModerate={canModerate}
+              hidden={Boolean(view.hiddenAt)}
+              redirectOnDelete={`/c/${community.slug}/qa`}
+            />
+          </div>
+        </div>
+      </article>
+
+      <div className="hc-qa-answers">
+        {answers.length === 0 ? <p className="hc-qa-no-answer">还没有回答，来写下第一条吧</p> : null}
+        {answers.map((answer) => (
+          <div key={answer.id} className={answer.hiddenAt ? 'hc-qa-answer hc-post-hidden' : 'hc-qa-answer'}>
+            <span className="hc-qa-chip hc-qa-chip-a" aria-hidden="true">
+              答
+            </span>
+            <div className="hc-qa-answer-main">
+              <span className="hc-qa-answer-content">{answer.body}</span>
+              <span className="hc-qa-answer-time">
+                <span>{authorLabel(answer)}</span>
+                <time dateTime={new Date(answer.createdAt).toISOString()} suppressHydrationWarning>
+                  {new Date(answer.createdAt).toLocaleString()}
+                </time>
+                {answer.hiddenAt ? <span className="hc-hidden-chip">已隐藏</span> : null}
+                <QaActions
+                  spaceId={community.id}
+                  itemId={answer.id}
+                  mine={answer.mine}
+                  canModerate={canModerate}
+                  hidden={Boolean(answer.hiddenAt)}
+                />
+              </span>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {view.hiddenAt ? null : <QaAnswerForm spaceId={community.id} questionId={view.id} />}
+    </section>
+  )
+}

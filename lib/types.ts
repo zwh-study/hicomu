@@ -76,6 +76,12 @@ export interface SpaceManifest {
   layout: string[]
   visibility: SpaceVisibility
   theme: Theme
+  /**
+   * The join plugin this space currently uses. Optional for manifests written before M2;
+   * when absent (or pointing at a disabled/unknown install) the host falls back to the
+   * first enabled plugin with a `join` surface.
+   */
+  joinPluginId?: string
 }
 
 export type Permission = 'members.read' | 'content.read' | 'content.write' | 'media.write' | 'members.admit'
@@ -115,6 +121,15 @@ export interface Content {
   createdAt: number
   editedAt: number | null
   hiddenAt: number | null
+  /** Blog/Q&A titles. Optional in the kernel: a feed post has none. */
+  title?: string
+  /** How the body should be read. Absent means plain text. */
+  format?: 'plain' | 'markdown'
+  /**
+   * Q&A answers point at their question. Absent/null means a top-level item; the feed and
+   * blog never set it, and Q&A list reads filter on it.
+   */
+  parentId?: string | null
 }
 
 export interface ContentView {
@@ -133,6 +148,9 @@ export interface ContentView {
   createdAt: number
   editedAt: number | null
   hiddenAt: number | null
+  title?: string
+  format?: 'plain' | 'markdown'
+  parentId?: string | null
 }
 
 export interface InviteCode {
@@ -142,6 +160,22 @@ export interface InviteCode {
   expiresAt: number
   maxUses: number
   uses: number
+}
+
+/**
+ * A pending/approved/rejected application from the `join-request` plugin. The request
+ * itself is plugin data; the membership it eventually produces is written by the kernel
+ * (`addMember`) only after an owner/admin approves it.
+ */
+export interface JoinRequest {
+  id: string
+  spaceId: string
+  username: string
+  message: string
+  status: 'pending' | 'approved' | 'rejected'
+  createdAt: number
+  decidedAt: number | null
+  decidedBy: string | null
 }
 
 export interface SiteInvite {

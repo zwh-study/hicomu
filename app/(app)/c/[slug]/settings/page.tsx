@@ -2,9 +2,16 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
 import { getCommunityBySlug, getMembership, loadMembers } from '@/lib/communities'
-import { listInvites } from '@/lib/joins'
-import { getInstalledPluginStates, type InstalledPluginState } from '@/lib/plugins/host'
+import { listInvites, listJoinRequests } from '@/lib/joins'
+import {
+  getInstalledPluginStates,
+  isJoinPlugin,
+  joinPluginId,
+  loadCommunityManifest,
+  type InstalledPluginState,
+} from '@/lib/plugins/host'
 import { listReports } from '@/lib/reports'
+import { officialPlugins } from '@/lib/plugins/registry'
 import { loadUsers } from '@/lib/users'
 import { CommunitySettings } from '@/components/CommunitySettings'
 
@@ -39,6 +46,27 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
   } catch {
     plugins = []
   }
+  const installedIds = new Set(plugins.map((state) => state.plugin.id))
+  const availablePlugins = Object.values(officialPlugins).filter(
+    (plugin) =>
+      plugin.kind === 'official' &&
+      !installedIds.has(plugin.id) &&
+      !isJoinPlugin(plugin) &&
+      !plugin.core,
+  )
+
+  // The active join plugin drives which join section the settings page shows. A manifest
+  // with no usable join install renders the queue but no active mode; switching fixes it.
+  let activeJoinPlugin = ''
+  try {
+    activeJoinPlugin = joinPluginId(await loadCommunityManifest(community.id))
+  } catch {
+    activeJoinPlugin = ''
+  }
+  const joinRequests = (await listJoinRequests(community.id)).map((request) => ({
+    ...request,
+    displayName: users.get(request.username)?.displayName ?? request.username,
+  }))
 
   return (
     <section>
@@ -52,8 +80,11 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
         community={community}
         role={membership.role}
         inviteCodes={await listInvites(community.id)}
+        joinPluginId={activeJoinPlugin}
+        joinRequests={joinRequests}
         members={members}
         plugins={plugins}
+        availablePlugins={availablePlugins}
         reports={await listReports(community.id)}
       />
     </section>

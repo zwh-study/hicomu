@@ -1,0 +1,33 @@
+import Link from 'next/link'
+import { notFound } from 'next/navigation'
+import { requireUser } from '@/lib/session'
+import { getCommunityBySlug, getMembership } from '@/lib/communities'
+import { assertPluginEnabled } from '@/lib/plugins/host'
+import { BlogEditor } from '@/components/BlogEditor'
+
+export default async function NewBlogPostPage({ params }: { params: Promise<{ slug: string }> }) {
+  const user = await requireUser()
+  const { slug } = await params
+  const community = await getCommunityBySlug(slug)
+  if (!community || community.hiddenAt) notFound()
+
+  const membership = await getMembership(community.id, user.username)
+  if (!membership) notFound()
+  const plugin = await assertPluginEnabled(community.id, 'blog').catch(() => null)
+  if (!plugin) notFound()
+
+  return (
+    <section>
+      <div className="hc-page-head">
+        <Link className="hc-back" href={`/c/${community.slug}/blog`}>
+          ← 博客
+        </Link>
+      </div>
+      <BlogEditor
+        spaceId={community.id}
+        slug={community.slug}
+        supportsPublic={community.visibility === 'public'}
+      />
+    </section>
+  )
+}

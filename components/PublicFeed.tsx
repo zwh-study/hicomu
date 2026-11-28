@@ -36,6 +36,7 @@ export function PublicFeed({ items, viewer }: { items: ExploreItem[]; viewer: bo
               {new Date(item.createdAt).toLocaleString()}
             </time>
           </header>
+          {item.title ? <h2 className="hc-public-title">{item.title}</h2> : null}
           <p className="hc-post-body">{item.body}</p>
           {item.media.length > 0 ? (
             <div className="hc-post-media">

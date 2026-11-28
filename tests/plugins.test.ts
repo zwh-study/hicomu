@@ -13,13 +13,22 @@ import {
   joinPluginId,
   loadCommunityManifest,
   saveCommunityManifest,
+  setJoinPlugin,
   setPluginEnabled,
   updatePluginConfig,
 } from '../lib/plugins/host'
 
 describe('official plugins', () => {
-  it('ships invite-code, chat, and feed', () => {
-    expect(Object.keys(officialPlugins).sort()).toEqual(['chat', 'feed', 'invite-code'])
+  it('ships the M1 plugins, M2 blog/Q&A, and the M2 join plugins', () => {
+    expect(Object.keys(officialPlugins).sort()).toEqual([
+      'blog',
+      'chat',
+      'feed',
+      'invite-code',
+      'join-request',
+      'open-join',
+      'qa',
+    ])
   })
 
   it('marks chat as core and feed as anonymous-capable', () => {
@@ -119,6 +128,23 @@ describe('plugin host', () => {
     expect(() => joinPluginId({ ...manifest, plugins: manifest.plugins.filter((item) => item.id === 'ghost') })).toThrow(
       'no_join_plugin',
     )
+  })
+
+  it('switches the active join plugin, installing it lazily', async () => {
+    const community = await createCommunity({ owner: 'alice', name: 'Join switch', slug: 'join-switch' })
+    await setJoinPlugin(community.id, 'join-request', 'alice')
+    let manifest = await loadCommunityManifest(community.id)
+    expect(manifest.joinPluginId).toBe('join-request')
+    expect(manifest.plugins.find((item) => item.id === 'join-request')?.enabled).toBe(true)
+    expect(joinPluginId(manifest)).toBe('join-request')
+
+    // Switching back reuses the already-installed invite-code plugin; no duplicate install.
+    await setJoinPlugin(community.id, 'invite-code', 'alice')
+    manifest = await loadCommunityManifest(community.id)
+    expect(manifest.joinPluginId).toBe('invite-code')
+    expect(manifest.plugins.filter((item) => item.id === 'invite-code')).toHaveLength(1)
+
+    await expect(setJoinPlugin(community.id, 'feed', 'alice')).rejects.toThrow('not_join_plugin')
   })
 
   it('repairs a missing layout entry and rejects config writes for unknown plugins', async () => {

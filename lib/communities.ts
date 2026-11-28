@@ -8,9 +8,12 @@ import type {
   CommunityVisibility,
   HomeVisibility,
   Membership,
-  Theme,
 } from './types'
 import { officialPlugins } from './plugins/registry'
+import { officialTemplateAsTemplate, type Template } from './templates'
+import { DEFAULT_THEME } from './theme'
+
+export { DEFAULT_THEME }
 
 type SpacesFile = { spaces: Space[] }
 type MembersFile = { members: Membership[] }
@@ -29,14 +32,6 @@ const MEMBER_ROLES = new Set<CommunityRole>(['admin', 'builder', 'member'])
 
 function assertValidCommunityId(id: string): void {
   if (!COMMUNITY_ID_RE.test(id)) throw new Error('invalid_community_id')
-}
-
-export const DEFAULT_THEME: Theme = {
-  primary: '#3b82f6',
-  bg: '#f5f7fb',
-  surface: '#ffffff',
-  text: '#1f2937',
-  radius: 16,
 }
 
 export function assertValidSlug(slug: string): void {
@@ -167,12 +162,15 @@ export async function createCommunity(input: {
   intro?: string
   visibility?: CommunityVisibility
   templateId?: string
+  /** A validated template; wins over `templateId` when present. */
+  template?: Template
 }): Promise<Space> {
   assertValidSlug(input.slug)
   const name = input.name.trim()
   if (name.length < 2 || name.length > 40) throw new Error('invalid_name')
   const id = randomUUID()
   const now = Date.now()
+  const template = input.template ?? officialTemplateAsTemplate(input.templateId)
   const community: Space = {
     id,
     kind: 'community',
@@ -183,21 +181,24 @@ export async function createCommunity(input: {
     avatarImage: null,
     ownerUsername: input.owner,
     visibility: input.visibility ?? 'private',
-    templateId: input.templateId ?? 'standard',
-    theme: DEFAULT_THEME,
+    templateId: template.id,
+    theme: template.theme,
     createdAt: now,
     hiddenAt: null,
   }
   const manifest: SpaceManifest = {
-    plugins: ['invite-code', 'chat', 'feed'].map((pluginId) => ({
-      id: pluginId,
-      version: officialPlugins[pluginId].version,
-      enabled: true,
-      config: {},
-    })),
-    layout: ['chat', 'feed'],
+    plugins: template.plugins
+      .filter((entry) => officialPlugins[entry.id])
+      .map((entry) => ({
+        id: entry.id,
+        version: officialPlugins[entry.id].version,
+        enabled: true,
+        config: entry.config,
+      })),
+    layout: [...template.layout],
     visibility: community.visibility,
     theme: community.theme,
+    joinPluginId: template.joinPluginId,
   }
   // Write all side files first; the slug-resolvable community index entry goes last so a
   // partial failure never leaves an ownerless community discoverable by slug.

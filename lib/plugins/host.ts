@@ -1,6 +1,7 @@
 import { DEFAULT_THEME } from '../communities'
 import { p } from '../paths'
 import { readJson, withLock, writeJsonAtomic } from '../store'
+import { appendCommunityAudit } from '../audit'
 import { getPlugin, officialPlugins } from './registry'
 import type { SpaceManifest, PluginInstall, PluginManifest } from '../types'
 
@@ -17,12 +18,24 @@ export async function saveCommunityManifest(spaceId: string, manifest: SpaceMani
   await writeJsonAtomic(p.spaceManifest(spaceId), manifest)
 }
 
+export function isJoinPlugin(plugin: PluginManifest): boolean {
+  return plugin.surfaces.some((surface) => surface.type === 'join')
+}
+
 export function joinPluginId(manifest: SpaceManifest): string {
+  // M2 manifests name their join plugin explicitly. Anything missing, disabled, or dropped
+  // from the registry falls through to the first enabled join install, so old manifests
+  // and an owner disabling a plugin keep working exactly as before.
+  if (manifest.joinPluginId) {
+    const chosen = manifest.plugins.find((item) => item.id === manifest.joinPluginId && item.enabled)
+    const plugin = chosen ? officialPlugins[chosen.id] : undefined
+    if (chosen && plugin && isJoinPlugin(plugin)) return chosen.id
+  }
   const install = manifest.plugins.find((item) => {
     // Skip installs that no longer exist in the registry: an orphaned id must not
     // shadow a working join plugin (or turn `no_join_plugin` into `unknown_plugin`).
     const plugin = officialPlugins[item.id]
-    return item.enabled && !!plugin && plugin.surfaces.some((surface) => surface.type === 'join')
+    return item.enabled && !!plugin && isJoinPlugin(plugin)
   })
   if (!install) throw new Error('no_join_plugin')
   return install.id
@@ -78,6 +91,33 @@ export async function setPluginEnabled(spaceId: string, pluginId: string, enable
     if (!install) throw new Error('plugin_not_installed')
     install.enabled = enabled
     await saveCommunityManifest(spaceId, manifest)
+  })
+}
+
+/**
+ * Switch the space's join mechanism. Installing is lazy: picking a join plugin that was
+ * never installed adds it (enabled) in the same write, and the explicit `joinPluginId`
+ * wins over the old "first enabled join surface" fallback.
+ */
+export async function setJoinPlugin(spaceId: string, pluginId: string, actor: string): Promise<void> {
+  const plugin = getPlugin(pluginId)
+  if (!isJoinPlugin(plugin)) throw new Error('not_join_plugin')
+  await withLock(p.spaceManifest(spaceId), async () => {
+    const manifest = await loadCommunityManifest(spaceId)
+    const existing = manifest.plugins.find((item) => item.id === pluginId)
+    if (existing) {
+      existing.enabled = true
+    } else {
+      manifest.plugins.push({ id: pluginId, version: plugin.version, enabled: true, config: {} })
+    }
+    manifest.joinPluginId = pluginId
+    await saveCommunityManifest(spaceId, manifest)
+  })
+  await appendCommunityAudit(spaceId, {
+    actor,
+    action: 'join.set',
+    targetType: 'plugin',
+    targetId: pluginId,
   })
 }
 
