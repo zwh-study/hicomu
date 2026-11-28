@@ -7,6 +7,7 @@ export function dataDir(): string {
 export const p = {
   users: () => path.join(dataDir(), 'users.json'),
   siteInvites: () => path.join(dataDir(), 'site-invites.json'),
+  loginAttempts: () => path.join(dataDir(), 'login-attempts.jsonl'),
   communities: () => path.join(dataDir(), 'communities.json'),
   userCommunities: () => path.join(dataDir(), 'user-communities.json'),
   communityInvites: () => path.join(dataDir(), 'community-invites.json'),

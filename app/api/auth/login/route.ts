@@ -1,6 +1,13 @@
 import { authenticate, publicUser } from '../../../../lib/users'
 import { apiError, assertSameOrigin } from '../../../../lib/http'
 import { sessionCookie } from '../../../../lib/session'
+import {
+  attemptKey,
+  clearFailures,
+  clientIp,
+  recordFailure,
+  throttledFor,
+} from '../../../../lib/login-attempts'
 
 export async function POST(request: Request) {
   try {
@@ -18,11 +25,41 @@ export async function POST(request: Request) {
     return apiError('invalid_input', '请求格式错误', 400)
   }
 
-  if (!body.username || !body.password) return apiError('invalid_input', '缺少字段', 400)
+  if (
+    typeof body.username !== 'string' ||
+    typeof body.password !== 'string' ||
+    !body.username ||
+    !body.password
+  ) {
+    return apiError('invalid_input', '缺少字段', 400)
+  }
+
+  const key = attemptKey(clientIp(request), body.username)
+
+  // Checked BEFORE authenticate(), so a throttled caller cannot make us do the scrypt work.
+  const wait = await throttledFor(key)
+  if (wait > 0) {
+    return new Response(
+      JSON.stringify({
+        error: 'too_many_attempts',
+        message: `尝试次数过多，请 ${Math.ceil(wait / 60)} 分钟后再试`,
+      }),
+      {
+        status: 429,
+        headers: { 'content-type': 'application/json', 'retry-after': String(wait) },
+      },
+    )
+  }
 
   try {
     const user = await authenticate(body.username, body.password)
-    if (!user) return apiError('invalid_credentials', '用户名或密码错误', 401)
+    if (!user) {
+      await recordFailure(key)
+      return apiError('invalid_credentials', '用户名或密码错误', 401)
+    }
+    // A good password clears the bucket: someone who mistyped earlier is not left one
+    // slip away from a lockout.
+    await clearFailures(key)
     return new Response(JSON.stringify({ user: publicUser(user) }), {
       headers: { 'content-type': 'application/json', 'set-cookie': sessionCookie(user.username) },
     })
