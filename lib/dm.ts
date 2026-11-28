@@ -4,7 +4,7 @@ import { p } from './paths'
 import { appendJsonl, readJson, readJsonl, withLock, writeJsonAtomic } from './store'
 import { loadCommunities, loadMembers } from './communities'
 import { findUser } from './users'
-import type { DMMessage, DMRelation, DMThread } from './types'
+import type { DMMessage, DMRelation, DMThread, MessageRef } from './types'
 
 type IndexFile = { threads: DMThread[] }
 type RelationsFile = { relations: DMRelation[] }
@@ -87,16 +87,28 @@ export async function addFriend(a: string, b: string, originCommunityId?: string
   await createRelation(a, b, originCommunityId)
 }
 
+/** A quote excerpt is capped so quoting can never double a message's stored size. */
+export const QUOTE_EXCERPT_MAX = 120
+
+export function quoteExcerpt(body: string): string {
+  const flat = body.replace(/\s+/g, ' ').trim()
+  return flat.length > QUOTE_EXCERPT_MAX ? `${flat.slice(0, QUOTE_EXCERPT_MAX - 1)}…` : flat
+}
+
 export async function sendDM(input: {
   from: string
   to: string
   body: string
   originCommunityId?: string
-}): Promise<void> {
+  quote?: MessageRef
+}): Promise<DMMessage> {
   const body = input.body.trim()
   if (!body) throw new Error('empty_message')
   if (body.length > MAX_BODY) throw new Error('message_too_long')
   if (input.from === input.to) throw new Error('cannot_dm_self')
+  if (input.quote && input.quote.excerpt.length > QUOTE_EXCERPT_MAX) {
+    throw new Error('quote_too_long')
+  }
   const [from, to] = [await findUser(input.from), await findUser(input.to)]
   if (!from || !to) throw new Error('user_not_found')
   if (!(await areFriends(input.from, input.to))) {
@@ -104,11 +116,18 @@ export async function sendDM(input: {
   }
   const tid = threadId(input.from, input.to)
   const now = Date.now()
+  const message: DMMessage = { id: id(), from: input.from, body, ts: now }
+  if (input.quote) message.quote = input.quote
+
   await withLock(p.dmIndex(), async () => {
     const threads = await loadIndex()
     const existing = threads.find((thread) => thread.id === tid)
     if (existing) {
       existing.lastMessageAt = now
+      // Preview is denormalised into the index so the message list never opens a
+      // thread file just to show one line.
+      existing.lastBody = quoteExcerpt(body)
+      existing.lastFrom = input.from
     } else {
       threads.push({
         id: tid,
@@ -116,16 +135,28 @@ export async function sendDM(input: {
         b: pairKey(input.from, input.to).split('|')[1],
         createdAt: now,
         lastMessageAt: now,
+        lastBody: quoteExcerpt(body),
+        lastFrom: input.from,
       })
     }
     await saveIndex(threads)
   })
-  await appendJsonl(p.dmThread(tid), {
-    id: id(),
-    from: input.from,
-    body,
-    ts: now,
-  } satisfies DMMessage)
+  await appendJsonl(p.dmThread(tid), message)
+  return message
+}
+
+/**
+ * Mark a thread read for one side. Stored on the thread itself so the unread count needs
+ * no extra file per user.
+ */
+export async function markThreadRead(threadId: string, viewer: string, now = Date.now()): Promise<void> {
+  await withLock(p.dmIndex(), async () => {
+    const threads = await loadIndex()
+    const thread = threads.find((item) => item.id === threadId)
+    if (!thread || (thread.a !== viewer && thread.b !== viewer)) throw new Error('forbidden')
+    thread.readAt = { ...(thread.readAt ?? {}), [viewer]: now }
+    await saveIndex(threads)
+  })
 }
 
 export async function listThreads(username: string): Promise<DMThread[]> {

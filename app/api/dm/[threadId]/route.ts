@@ -1,11 +1,13 @@
 import { apiError, assertSameOrigin, json } from '../../../../lib/http'
 import { requireUserFromRequest } from '../../../../lib/session'
-import { listDMMessages, listThreads, sendDM } from '../../../../lib/dm'
+import { listDMMessages, listThreads, markThreadRead, sendDM } from '../../../../lib/dm'
+import { parseQuote } from '../../../../lib/quote'
 
 function dmError(error: unknown): Response {
   const code = (error as Error).message
   if (code === 'empty_message') return apiError(code, '消息为空', 400)
   if (code === 'message_too_long') return apiError(code, '消息过长', 400)
+  if (code === 'quote_too_long') return apiError(code, '引用内容过长', 400)
   if (code === 'cannot_dm_self') return apiError(code, '不能给自己发消息', 400)
   if (code === 'dm_not_allowed') return apiError(code, '你们还不能私聊', 403)
   if (code === 'user_not_found') return apiError(code, '用户不存在', 404)
@@ -43,7 +45,7 @@ export async function POST(request: Request, context: { params: Promise<{ thread
     return apiError('unauthorized', '未登录', 401)
   }
 
-  let body: { body?: string }
+  let body: { body?: string; quote?: unknown }
   try {
     const parsed = (await request.json()) as unknown
     if (!parsed || typeof parsed !== 'object') return apiError('invalid_input', '请求格式错误', 400)
@@ -58,10 +60,36 @@ export async function POST(request: Request, context: { params: Promise<{ thread
     const thread = threads.find((item) => item.id === threadId)
     if (!thread) return apiError('forbidden', '无权发送', 403)
     if (typeof body.body !== 'string' || !body.body.trim()) return apiError('empty_message', '消息为空', 400)
+
+    const quote = parseQuote(body.quote)
+    if (quote === 'invalid') return apiError('invalid_input', '引用格式不正确', 400)
+
     const peer = thread.a === user.username ? thread.b : thread.a
-    await sendDM({ from: user.username, to: peer, body: body.body })
-    return json({ ok: true }, { status: 201 })
+    const message = await sendDM({ from: user.username, to: peer, body: body.body, quote })
+    return json({ message }, { status: 201 })
   } catch (error) {
     return dmError(error)
+  }
+}
+
+export async function PATCH(request: Request, context: { params: Promise<{ threadId: string }> }) {
+  try {
+    assertSameOrigin(request)
+  } catch {
+    return apiError('forbidden_origin', '来源不合法', 403)
+  }
+  let user
+  try {
+    user = await requireUserFromRequest(request)
+  } catch {
+    return apiError('unauthorized', '未登录', 401)
+  }
+  try {
+    const { threadId } = await context.params
+    await markThreadRead(threadId, user.username)
+    return json({ ok: true })
+  } catch (error) {
+    if ((error as Error).message === 'forbidden') return apiError('forbidden', '无权操作', 403)
+    return apiError('internal_error', '操作失败', 500)
   }
 }

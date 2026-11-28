@@ -52,9 +52,11 @@ describe('chat', () => {
     await expect(
       sendChatMessage({ communityId: community.id, username: 'alice', body: 'x'.repeat(4001) }),
     ).rejects.toThrow('message_too_long')
+    // A 4000-char body is accepted; the call returns the stored message (Task: chat
+    // gained quote/mention support, so sending now hands back what it wrote).
     await expect(
       sendChatMessage({ communityId: community.id, username: 'alice', body: 'x'.repeat(4000) }),
-    ).resolves.toBeUndefined()
+    ).resolves.toMatchObject({ from: 'alice', body: 'x'.repeat(4000) })
   })
 
   it('caps list results with limit, keeping the most recent messages', async () => {

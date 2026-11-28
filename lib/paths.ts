@@ -15,6 +15,7 @@ export const p = {
   dmIndex: () => path.join(dataDir(), 'dm-index.json'),
   dmRelations: () => path.join(dataDir(), 'dm-relations.json'),
   prefs: () => path.join(dataDir(), 'prefs.json'),
+  chatPrefs: () => path.join(dataDir(), 'chat-prefs.json'),
   reports: () => path.join(dataDir(), 'reports.json'),
   siteAudit: () => path.join(dataDir(), 'site-audit.jsonl'),
   communityDir: (communityId: string) => path.join(dataDir(), 'communities', communityId),

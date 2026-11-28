@@ -143,11 +143,33 @@ export interface DMRelation {
   createdAt: number
 }
 
+/**
+ * A snapshot of whatever a message quotes or forwards.
+ *
+ * Deliberately a COPY, not a pointer: the original can be deleted, hidden, or its author
+ * can leave, and the reply must keep reading the way it did when written. HC learned the
+ * same lesson — the quote lives on the message, it is not resolved at render time.
+ */
+export interface MessageRef {
+  /** Original message id, for "jump to it" when it still exists. */
+  id: string
+  /** Display name as it was at quote time; 「匿名」 for anonymous content. */
+  author: string
+  /** Short excerpt — capped on write so a quote can never double a message's size. */
+  excerpt: string
+}
+
 export interface DMMessage {
   id: string
   from: string
   body: string
   ts: number
+  /** Present when this message quotes another. */
+  quote?: MessageRef
+  /** Present when this message was forwarded from elsewhere. */
+  forward?: { from: string }
+  /** Usernames mentioned with @ (group chat only; DMs never set this). */
+  mentions?: string[]
 }
 
 export interface DMThread {
@@ -156,6 +178,23 @@ export interface DMThread {
   b: string
   createdAt: number
   lastMessageAt: number
+  /** Last-message preview so the list never re-reads every thread file. */
+  lastBody?: string
+  lastFrom?: string
+  /** Latest time THIS side opened the thread — drives the unread badge. */
+  readAt?: Record<string, number>
+}
+
+/**
+ * Per-user chat preferences. Kept apart from `Prefs` (appearance) because these are
+ * about other people — who is muted, what is pinned — and must be readable by the
+ * message list without dragging the whole appearance blob along.
+ */
+export interface ChatPrefs {
+  /** Thread or group-chat ids the user pinned to the top of the message list. */
+  pinned: string[]
+  /** Ids whose unread badge the user silenced. */
+  muted: string[]
 }
 
 export interface Prefs {
