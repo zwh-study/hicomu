@@ -6,7 +6,9 @@ import { ForwardSheet } from './ForwardSheet'
 import { MentionPicker, mentionCandidates, mentionStateAt, type MentionState } from './MentionPicker'
 import { MessageMenu, useLongPress, type MessageAction } from './MessageActions'
 import { useAutoGrow } from './useAutoGrow'
-import { JumpBar, computeJumps } from './JumpBar'
+import { JumpBar, type JumpData } from './JumpBar'
+import { useChatPosition } from './useChatPosition'
+import { displayBody } from '@/lib/mentions-display'
 
 // Modest refresh cadence: fast enough to feel alive, cheap enough for a file-backed store.
 const POLL_MS = 3000
@@ -68,7 +70,6 @@ export function ChatRoom({
   const [dismissed, setDismissed] = useState<Set<string>>(new Set())
   const [mention, setMention] = useState<MentionState | null>(null)
   const [mentionActive, setMentionActive] = useState(0)
-  const listRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
   useAutoGrow(inputRef, body)
 
@@ -167,8 +168,6 @@ export function ChatRoom({
       if (document.visibilityState === 'visible') void tick()
     }
     document.addEventListener('visibilitychange', onVisibility)
-    // Entering the room counts as reading it.
-    void fetch(`/api/communities/${communityId}/chat`, { method: 'PATCH' }).catch(() => {})
     return () => {
       cancelled = true
       window.clearInterval(timer)
@@ -176,12 +175,45 @@ export function ChatRoom({
     }
   }, [communityId])
 
-  // Newest at the bottom: jump there on first paint and whenever the tail changes.
-  const lastId = messages.length > 0 ? messages[messages.length - 1].id : ''
+
+  const markUpTo = useCallback(
+    async (messageId: string) => {
+      try {
+        await fetch(`/api/communities/${communityId}/chat`, {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ upTo: messageId }),
+          // Survives a page unload: leaving the conversation fires this on the way out.
+          keepalive: true,
+        })
+      } catch {
+        // Offline: the next visit can still position itself.
+      }
+    },
+    [communityId],
+  )
+  const { listRef, jumps, follow, markAllRead } = useChatPosition({ messages, currentUser, markUpTo })
+  const jumpsAsData: JumpData[] = jumps.map((j) => ({ where: j.where, kind: j.kind, label: j.label, messageId: j.messageId }))
+
+  // Leaving the conversation marks what was on screen as read, so the list outside does
+  // not keep showing a badge for messages the user has already been through.
+  //
+  // Held in a ref because `markAllRead` is recreated whenever a message arrives; an
+  // empty-dep effect would capture the FIRST version and mark the wrong (stale) point.
+  const markAllReadRef = useRef(markAllRead)
+  markAllReadRef.current = markAllRead
   useEffect(() => {
-    const list = listRef.current
-    if (list) list.scrollTop = list.scrollHeight
-  }, [lastId])
+    // `pagehide` fires for real unloads (including the tab being closed), where a
+    // component unmount may never get a chance to run.
+    const onHide = () => markAllReadRef.current()
+    window.addEventListener('pagehide', onHide)
+    document.addEventListener('visibilitychange', onHide)
+    return () => {
+      window.removeEventListener('pagehide', onHide)
+      document.removeEventListener('visibilitychange', onHide)
+      markAllReadRef.current()
+    }
+  }, [])
 
   async function send(event: FormEvent) {
     event.preventDefault()
@@ -230,16 +262,7 @@ export function ChatRoom({
         })}
       </div>
       <div className="hc-chat-composer">
-        <JumpBar
-          data={computeJumps(initial, currentUser, nameOf).filter(
-            (jump) => !dismissed.has(jump.messageId),
-          )}
-          onJump={(messageId) => {
-            const el = listRef.current?.querySelector(`[data-message-id="${messageId}"]`)
-            el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-            setDismissed((set) => new Set(set).add(messageId))
-          }}
-        />
+        <JumpBar data={jumpsAsData} onJump={follow} />
         {quoting ? (
           <div className="hc-quote-bar">
             <span className="hc-quote-bar-text">
@@ -346,7 +369,7 @@ function Bubble({
       ) : null}
       <span className="hc-message-from">{nameOf(message.from)}</span>
       {/* React text node only — user text is never interpreted as HTML. */}
-      <p>{message.body}</p>
+      <p>{displayBody(message, nameOf)}</p>
     </div>
   )
 }

@@ -113,6 +113,38 @@ export async function markChatRead(input: {
 }
 
 /**
+ * Mark everything up to a target message as read, in ONE write.
+ *
+ * This is what "I jumped to the @ / to the first unread" means: a single deliberate
+ * action, not one acknowledgement per message. The mark is the target's timestamp,
+ * so messages that arrive later stay unread — which is exactly what the down-counter
+ * needs to show.
+ *
+ * Returns the timestamp actually stored, so the caller can render from it immediately
+ * instead of waiting for the next SSE round-trip.
+ */
+export async function markChatReadUpTo(input: {
+  communityId: string
+  username: string
+  messageId: string
+}): Promise<number> {
+  const membership = await getMembership(input.communityId, input.username)
+  if (!membership) throw new Error('not_a_member')
+  const messages = await readJsonl<ChatMessage>(p.chatMessages(input.communityId))
+  const target = messages.find((message) => message.id === input.messageId)
+  if (!target) throw new Error('message_not_found')
+  const file = readMarksPath(input.communityId)
+  await withLock(file, async () => {
+    const marks = await readJson<ReadMarks>(file, { readAt: {} })
+    // A read mark may only advance: jumping back to older history must not resurrect
+    // unread badges for messages already seen.
+    marks.readAt[input.username] = Math.max(marks.readAt[input.username] ?? 0, target.ts)
+    await writeJsonAtomic(file, marks)
+  })
+  return target.ts
+}
+
+/**
  * Newest message in the room, for the inbox preview line.
  *
  * Reads the tail of the file rather than denormalising a preview into the community

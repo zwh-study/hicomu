@@ -1,11 +1,13 @@
 'use client'
 
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import type { DMMessage, MessageRef } from '@/lib/types'
 import { ForwardSheet } from './ForwardSheet'
 import { MessageMenu, useLongPress } from './MessageActions'
 import { useAutoGrow } from './useAutoGrow'
-import { JumpBar, computeJumps } from './JumpBar'
+import { JumpBar, type JumpData } from './JumpBar'
+import { useChatPosition } from './useChatPosition'
+import { displayBody } from '@/lib/mentions-display'
 
 const POLL_MS = 3000
 const MAX_BODY = 4000
@@ -67,7 +69,6 @@ export function DMChat({
   const [forwarding, setForwarding] = useState<DMMessage | null>(null)
   const [menu, setMenu] = useState<{ message: DMMessage; point: { x: number; y: number } } | null>(null)
   const [dismissed, setDismissed] = useState<Set<string>>(new Set())
-  const listRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
   useAutoGrow(inputRef, body)
 
@@ -90,8 +91,6 @@ export function DMChat({
       if (document.visibilityState === 'visible') void refresh()
     }
     document.addEventListener('visibilitychange', onVisibility)
-    // Opening the thread counts as reading it.
-    void fetch(`/api/dm/${threadId}`, { method: 'PATCH' }).catch(() => {})
     return () => {
       cancelled = true
       window.clearInterval(timer)
@@ -99,11 +98,45 @@ export function DMChat({
     }
   }, [threadId])
 
-  const lastId = messages.length > 0 ? messages[messages.length - 1].id : ''
+
+  const markUpTo = useCallback(
+    async (messageId: string) => {
+      try {
+        await fetch(`/api/dm/${threadId}`, {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ upTo: messageId }),
+          // Survives a page unload: leaving the conversation fires this on the way out.
+          keepalive: true,
+        })
+      } catch {
+        // Offline: the next visit can still position itself.
+      }
+    },
+    [threadId],
+  )
+  const { listRef, jumps, follow, markAllRead } = useChatPosition({ messages, currentUser, markUpTo })
+  const jumpsAsData: JumpData[] = jumps.map((j) => ({ where: j.where, kind: j.kind, label: j.label, messageId: j.messageId }))
+
+  // Leaving the conversation marks what was on screen as read, so the list outside does
+  // not keep showing a badge for messages the user has already been through.
+  //
+  // Held in a ref because `markAllRead` is recreated whenever a message arrives; an
+  // empty-dep effect would capture the FIRST version and mark the wrong (stale) point.
+  const markAllReadRef = useRef(markAllRead)
+  markAllReadRef.current = markAllRead
   useEffect(() => {
-    const list = listRef.current
-    if (list) list.scrollTop = list.scrollHeight
-  }, [lastId])
+    // `pagehide` fires for real unloads (including the tab being closed), where a
+    // component unmount may never get a chance to run.
+    const onHide = () => markAllReadRef.current()
+    window.addEventListener('pagehide', onHide)
+    document.addEventListener('visibilitychange', onHide)
+    return () => {
+      window.removeEventListener('pagehide', onHide)
+      document.removeEventListener('visibilitychange', onHide)
+      markAllReadRef.current()
+    }
+  }, [])
 
   async function send(event: FormEvent) {
     event.preventDefault()
@@ -148,16 +181,7 @@ export function DMChat({
         ))}
       </div>
       <div className="hc-chat-composer">
-        <JumpBar
-          data={computeJumps(initial, currentUser, nameOf).filter(
-            (jump) => !dismissed.has(jump.messageId),
-          )}
-          onJump={(messageId) => {
-            const el = listRef.current?.querySelector(`[data-message-id="${messageId}"]`)
-            el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-            setDismissed((set) => new Set(set).add(messageId))
-          }}
-        />
+        <JumpBar data={jumpsAsData} onJump={follow} />
         {quoting ? (
           <div className="hc-quote-bar">
             <span className="hc-quote-bar-text">
@@ -246,7 +270,7 @@ function DMBubble({
         </div>
       ) : null}
       <span className="hc-message-from">{nameOf(message.from)}</span>
-      <p>{message.body}</p>
+      <p>{displayBody(message, nameOf)}</p>
     </div>
   )
 }

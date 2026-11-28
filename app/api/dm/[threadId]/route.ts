@@ -1,6 +1,6 @@
 import { apiError, assertSameOrigin, json } from '../../../../lib/http'
 import { requireUserFromRequest } from '../../../../lib/session'
-import { listDMMessages, listThreads, markThreadRead, sendDM } from '../../../../lib/dm'
+import { listDMMessages, listThreads, markThreadRead, markThreadReadUpTo, sendDM } from '../../../../lib/dm'
 import { parseQuote } from '../../../../lib/quote'
 
 function dmError(error: unknown): Response {
@@ -84,8 +84,20 @@ export async function PATCH(request: Request, context: { params: Promise<{ threa
   } catch {
     return apiError('unauthorized', '未登录', 401)
   }
+  let body: { upTo?: unknown }
+  try {
+    const parsed = (await request.json().catch(() => ({}))) as unknown
+    body = parsed && typeof parsed === 'object' ? (parsed as typeof body) : {}
+  } catch {
+    body = {}
+  }
+
   try {
     const { threadId } = await context.params
+    if (typeof body.upTo === 'string' && body.upTo) {
+      const at = await markThreadReadUpTo(threadId, user.username, body.upTo)
+      return json({ ok: true, readAt: at })
+    }
     await markThreadRead(threadId, user.username)
     return json({ ok: true })
   } catch (error) {

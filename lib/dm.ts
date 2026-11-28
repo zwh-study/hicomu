@@ -159,6 +159,25 @@ export async function markThreadRead(threadId: string, viewer: string, now = Dat
   })
 }
 
+/** Mark everything up to one message as read, in a single write. See lib/chat.ts. */
+export async function markThreadReadUpTo(
+  threadId: string,
+  viewer: string,
+  messageId: string,
+): Promise<number> {
+  const messages = await listDMMessages(threadId, viewer)
+  const target = messages.find((message) => message.id === messageId)
+  if (!target) throw new Error('message_not_found')
+  await withLock(p.dmIndex(), async () => {
+    const threads = await loadIndex()
+    const thread = threads.find((item) => item.id === threadId)
+    if (!thread || (thread.a !== viewer && thread.b !== viewer)) throw new Error('forbidden')
+    thread.readAt = { ...(thread.readAt ?? {}), [viewer]: Math.max(thread.readAt?.[viewer] ?? 0, target.ts) }
+    await saveIndex(threads)
+  })
+  return target.ts
+}
+
 export async function listThreads(username: string): Promise<DMThread[]> {
   return (await loadIndex())
     .filter((thread) => thread.a === username || thread.b === username)

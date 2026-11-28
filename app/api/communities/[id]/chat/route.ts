@@ -4,6 +4,7 @@ import { getCommunityById } from '../../../../../lib/communities'
 import {
   listChatMessages,
   markChatRead,
+  markChatReadUpTo,
   sendChatMessage,
   unreadCount,
   unreadMentions,
@@ -100,11 +101,25 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   } catch {
     return apiError('unauthorized', '未登录', 401)
   }
+  let body: { upTo?: unknown }
+  try {
+    const parsed = (await request.json().catch(() => ({}))) as unknown
+    if (parsed && typeof parsed === 'object') body = parsed as typeof body
+    else body = {}
+  } catch {
+    body = {}
+  }
+
   let community: Community | null = null
   try {
     const { id } = await context.params
     community = await getCommunityById(id)
     if (!community || community.hiddenAt) return apiError('not_found', '社区不存在', 404)
+    if (typeof body.upTo === 'string' && body.upTo) {
+      // One deliberate "I jumped here" action — not one acknowledgement per message.
+      const at = await markChatReadUpTo({ communityId: id, username: user.username, messageId: body.upTo })
+      return json({ ok: true, readAt: at })
+    }
     await markChatRead({ communityId: id, username: user.username })
     return json({ ok: true })
   } catch (error) {
