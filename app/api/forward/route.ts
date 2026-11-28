@@ -99,7 +99,8 @@ export async function POST(request: Request) {
 
 /**
  * The list of places the caller may forward TO: their own DM threads and the communities
- * they belong to. Served from here so the picker never has to know the join rules.
+ * they belong to. `exclude` removes the conversation the message is being forwarded
+ * FROM — offering the origin as a destination reads like a mistake.
  */
 export async function GET(request: Request) {
   let user
@@ -109,23 +110,31 @@ export async function GET(request: Request) {
     return apiError('unauthorized', '未登录', 401)
   }
 
+  const url = new URL(request.url)
+  const excludeGroup = url.searchParams.get('excludeGroup')
+  const excludeThread = url.searchParams.get('excludeThread')
+
   try {
     const [threads, communities] = await Promise.all([
       listThreads(user.username),
       listCommunitiesForUser(user.username),
     ])
-    const dms = threads.map((thread) => ({
-      kind: 'dm' as const,
-      id: thread.id,
-      peer: thread.a === user.username ? thread.b : thread.a,
-      lastAt: thread.lastMessageAt,
-    }))
-    const groups = communities.map((community) => ({
-      kind: 'group' as const,
-      id: community.id,
-      name: community.name,
-      lastAt: 0,
-    }))
+    const dms = threads
+      .filter((thread) => thread.id !== excludeThread)
+      .map((thread) => ({
+        kind: 'dm' as const,
+        id: thread.id,
+        peer: thread.a === user.username ? thread.b : thread.a,
+        lastAt: thread.lastMessageAt,
+      }))
+    const groups = communities
+      .filter((community) => community.id !== excludeGroup)
+      .map((community) => ({
+        kind: 'group' as const,
+        id: community.id,
+        name: community.name,
+        lastAt: 0,
+      }))
     return json({ targets: [...groups, ...dms] })
   } catch {
     return apiError('internal_error', '加载失败', 500)

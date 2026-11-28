@@ -14,13 +14,14 @@ import { readNavDepth, writeNavDepth } from '@/lib/nav-depth'
  * `history.length`, which lies for a tab we were opened into, and rather than counting
  * renders, which Next's prefetching would inflate.
  */
-export function BackLink({ fallback, label }: { fallback: string; label: string }) {
+export function BackLink({ fallback }: { fallback: string }) {
   const router = useRouter()
 
   return (
     <button
       type="button"
       className="hc-back"
+      aria-label="返回"
       onClick={() => {
         const depth = readNavDepth()
         if (depth > 1) {
@@ -32,7 +33,10 @@ export function BackLink({ fallback, label }: { fallback: string; label: string 
         }
       }}
     >
-      ← {label}
+      <span className="hc-back-arrow" aria-hidden="true">
+        ←
+      </span>
+      <span className="hc-back-label">返回</span>
     </button>
   )
 }

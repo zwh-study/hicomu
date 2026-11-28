@@ -14,6 +14,8 @@ type Conversation = {
   muted: boolean
   threadId?: string
   slug?: string
+  /** Display name of the last speaker, when the inbox could resolve one. */
+  lastFromName?: string
 }
 
 /** How long a banner lingers before sliding away on its own. */
@@ -100,32 +102,38 @@ export function MessageBanner({ currentUserId }: { currentUserId: string }) {
         : '/messages'
 
   const preview = shown.lastBody.length > 60 ? `${shown.lastBody.slice(0, 60)}…` : shown.lastBody
+  // Show the speaker's DISPLAY name, never the raw username — same rule as everywhere
+  // else a person is named in this app.
+  const speaker = shown.lastFromName ?? shown.lastFrom
 
+  // HC's banner shape: a floating card, not a full-width strip — main area and the close
+  // button are SIBLING buttons, because a <button> cannot nest another one (the tap
+  // would bubble to the outer element and the dismiss would always trigger the jump).
   return (
-    <button
-      type="button"
-      className="hc-banner"
-      role="status"
-      aria-live="polite"
-      onClick={() => {
-        setShown(null)
-        router.push(href)
-        router.refresh()
-      }}
-    >
-      <span className="hc-banner-avatar" aria-hidden="true">
-        {shown.title.slice(0, 1).toUpperCase()}
-      </span>
-      <span className="hc-banner-body">
-        <span className="hc-banner-title">{shown.kind === 'group' ? `# ${shown.title}` : shown.title}</span>
-        <span className="hc-banner-preview">
-          {shown.kind === 'group' && shown.lastFrom ? `${shown.lastFrom}：` : ''}
-          {preview}
+    <div className="hc-banner" role="status" aria-live="polite">
+      <button
+        type="button"
+        className="hc-banner-main"
+        onClick={() => {
+          setShown(null)
+          router.push(href)
+          router.refresh()
+        }}
+      >
+        <span className="hc-banner-avatar" aria-hidden="true">
+          {shown.title.slice(0, 1).toUpperCase()}
         </span>
-      </span>
-      <span className="hc-banner-close" aria-hidden="true">
-        ›
-      </span>
-    </button>
+        <span className="hc-banner-body">
+          <span className="hc-banner-title">{shown.kind === 'group' ? `# ${shown.title}` : shown.title}</span>
+          <span className="hc-banner-preview">
+            {shown.kind === 'group' && speaker ? `${speaker}：` : ''}
+            {preview}
+          </span>
+        </span>
+      </button>
+      <button type="button" className="hc-banner-close" aria-label="忽略这条提醒" onClick={() => setShown(null)}>
+        ×
+      </button>
+    </div>
   )
 }

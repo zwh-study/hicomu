@@ -25,11 +25,17 @@ export function mentionStateAt(value: string, caret: number): MentionState | nul
  * Candidates for a query: substring match (so "wh" finds "zwh"), with prefix matches
  * sorted first so typing "z" puts zwh1/zwh2 at the top instead of burying them.
  */
-export function mentionCandidates(names: string[], query: string, limit = 8): string[] {
+export function mentionCandidates(people: { username: string; name: string }[], query: string, limit = 8): { username: string; name: string }[] {
   const q = query.toLowerCase()
-  return names
-    .filter((name) => name.toLowerCase().includes(q))
-    .sort((a, b) => Number(b.toLowerCase().startsWith(q)) - Number(a.toLowerCase().startsWith(q)))
+  // Match on BOTH the username being typed and the display name being looked for:
+  // typing "@bob" must find Bob, and typing "@鲍勃" must find him too.
+  return people
+    .filter((person) => person.username.toLowerCase().includes(q) || person.name.toLowerCase().includes(q))
+    .sort(
+      (a, b) =>
+        Number(b.username.toLowerCase().startsWith(q) || b.name.toLowerCase().startsWith(q)) -
+        Number(a.username.toLowerCase().startsWith(q) || a.name.toLowerCase().startsWith(q)),
+    )
     .slice(0, limit)
 }
 
@@ -40,14 +46,14 @@ export function mentionCandidates(names: string[], query: string, limit = 8): st
  * requires a mouse tap to mention someone is slower than typing the name out.
  */
 export function MentionPicker({
-  names,
+  people,
   active,
   onPick,
   onHover,
 }: {
-  names: string[]
+  people: { username: string; name: string }[]
   active: number
-  onPick: (name: string) => void
+  onPick: (person: { username: string; name: string }) => void
   onHover: (index: number) => void
 }) {
   const listRef = useRef<HTMLDivElement | null>(null)
@@ -58,13 +64,13 @@ export function MentionPicker({
     el?.scrollIntoView({ block: 'nearest' })
   }, [active])
 
-  if (names.length === 0) return null
+  if (people.length === 0) return null
 
   return (
     <div className="hc-mention-panel" role="listbox" aria-label="选择要提醒的人" ref={listRef}>
-      {names.map((name, index) => (
+      {people.map((person, index) => (
         <button
-          key={name}
+          key={person.username}
           type="button"
           role="option"
           aria-selected={index === active}
@@ -72,12 +78,13 @@ export function MentionPicker({
           // mousedown, not click: the input must not blur before we read the caret.
           onMouseDown={(event) => {
             event.preventDefault()
-            onPick(name)
+            onPick(person)
           }}
           onMouseEnter={() => onHover(index)}
         >
           <span className="hc-mention-at">@</span>
-          {name}
+          {person.name}
+          <span className="hc-mention-user">{person.username}</span>
         </button>
       ))}
     </div>

@@ -5,6 +5,8 @@ import type { DMMessage, MessageRef } from '@/lib/types'
 import { ForwardSheet } from './ForwardSheet'
 import { MentionPicker, mentionCandidates, mentionStateAt, type MentionState } from './MentionPicker'
 import { MessageMenu, useLongPress, type MessageAction } from './MessageActions'
+import { useAutoGrow } from './useAutoGrow'
+import { ChatNotice, noticesFromMessages, type ChatNoticeData } from './ChatNotice'
 
 // Modest refresh cadence: fast enough to feel alive, cheap enough for a file-backed store.
 const POLL_MS = 3000
@@ -35,9 +37,9 @@ async function errorText(res: Response, fallback: string): Promise<string> {
 }
 
 /** Snapshot a message for quoting. The excerpt is clamped server-side too. */
-function toQuote(message: DMMessage): MessageRef {
+function toQuote(message: DMMessage, authorName: string): MessageRef {
   const excerpt = message.body.replace(/\s+/g, ' ').trim().slice(0, 120)
-  return { id: message.id, author: message.from, excerpt }
+  return { id: message.id, author: authorName, excerpt }
 }
 
 export function ChatRoom({
@@ -49,8 +51,12 @@ export function ChatRoom({
   communityId: string
   initial: DMMessage[]
   currentUser: string
-  /** Usernames who can actually be mentioned — the server enforces the same rule. */
-  members: string[]
+  /**
+   * Who can be mentioned — the server enforces the same membership rule. Names are
+   * display names: the @ picker shows them, and inserting a mention still writes the
+   * @username form the server matches on.
+   */
+  members: { username: string; name: string }[]
 }) {
   const [messages, setMessages] = useState<DMMessage[]>(initial)
   const [body, setBody] = useState('')
@@ -59,12 +65,19 @@ export function ChatRoom({
   const [quoting, setQuoting] = useState<DMMessage | null>(null)
   const [forwarding, setForwarding] = useState<DMMessage | null>(null)
   const [menu, setMenu] = useState<{ message: DMMessage; point: { x: number; y: number } } | null>(null)
+  const [dismissed, setDismissed] = useState<Set<string>>(new Set())
   const [mention, setMention] = useState<MentionState | null>(null)
   const [mentionActive, setMentionActive] = useState(0)
   const listRef = useRef<HTMLDivElement | null>(null)
-  const inputRef = useRef<HTMLInputElement | null>(null)
+  const inputRef = useRef<HTMLTextAreaElement | null>(null)
+  useAutoGrow(inputRef, body)
 
   const candidates = mention ? mentionCandidates(members, mention.query) : []
+  /** Display name for attribution; falls back to the username we were given. */
+  const nameOf = useCallback(
+    (username: string) => members.find((member) => member.username === username)?.name ?? username,
+    [members],
+  )
 
   /** Re-read the caret and decide whether an @ panel should be open. */
   function syncMention() {
@@ -75,36 +88,56 @@ export function ChatRoom({
     if (!state) setMentionActive(0)
   }
 
-  /** Replace the half-typed `@query` with the picked name and put the caret after it. */
-  function pickMention(name: string) {
+  /**
+   * Replace the half-typed `@query` with the picked person.
+   *
+   * The picker shows display names, but what lands in the text is the @username form —
+   * that is what the server matches mentions against. `@显示名` would look friendlier
+   * and never notify anyone.
+   */
+  function pickMention(person: { username: string; name: string }) {
     const el = inputRef.current
     if (!el || !mention) return
     const caret = el.selectionStart ?? body.length
-    const next = `${body.slice(0, mention.at)}@${name} ${body.slice(caret)}`
+    const next = `${body.slice(0, mention.at)}@${person.username} ${body.slice(caret)}`
     setBody(next)
     setMention(null)
     requestAnimationFrame(() => {
       el.focus()
-      const pos = mention.at + name.length + 2
+      const pos = mention.at + person.username.length + 2
       el.selectionStart = el.selectionEnd = pos
     })
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (!mention || candidates.length === 0) return
-    if (event.key === 'ArrowDown') {
+  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    // The @ panel is open: arrows move, Enter picks, Escape closes.
+    if (mention && candidates.length > 0) {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault()
+        setMentionActive((i) => (i + 1) % candidates.length)
+        return
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault()
+        setMentionActive((i) => (i - 1 + candidates.length) % candidates.length)
+        return
+      }
+      if (event.key === 'Enter') {
+        event.preventDefault()
+        pickMention(candidates[mentionActive] ?? candidates[0])
+        return
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setMention(null)
+        return
+      }
+    }
+    // Otherwise Enter sends, Shift+Enter makes a newline. isComposing guards the CJK
+    // IME, where Enter confirms a candidate rather than finishing the line.
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault()
-      setMentionActive((i) => (i + 1) % candidates.length)
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault()
-      setMentionActive((i) => (i - 1 + candidates.length) % candidates.length)
-    } else if (event.key === 'Enter') {
-      // Enter picks a candidate only while the panel is open; otherwise it sends.
-      event.preventDefault()
-      pickMention(candidates[mentionActive] ?? candidates[0])
-    } else if (event.key === 'Escape') {
-      event.preventDefault()
-      setMention(null)
+      void send(event as unknown as FormEvent)
     }
   }
 
@@ -154,7 +187,7 @@ export function ChatRoom({
     setSending(true)
     try {
       const payload: { body: string; quote?: MessageRef } = { body }
-      if (quoting) payload.quote = toQuote(quoting)
+      if (quoting) payload.quote = toQuote(quoting, nameOf(quoting.from))
       const res = await fetch(`/api/communities/${communityId}/chat`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -188,15 +221,28 @@ export function ChatRoom({
               mine={mine}
               mentionedMe={Boolean(mentionedMe)}
               onOpenMenu={(point) => setMenu({ message, point })}
+              nameOf={nameOf}
             />
           )
         })}
       </div>
       <div className="hc-chat-composer">
+        <ChatNotice
+          notices={noticesFromMessages(initial, currentUser, nameOf).filter(
+            (notice) => !notice.messageId || !dismissed.has(notice.messageId),
+          )}
+          onGone={(notice) =>
+            setDismissed((set) => {
+              const next = new Set(set)
+              if (notice.messageId) next.add(notice.messageId)
+              return next
+            })
+          }
+        />
         {quoting ? (
           <div className="hc-quote-bar">
             <span className="hc-quote-bar-text">
-              引用 <b>{quoting.from}</b>：{quoting.body.slice(0, 40)}
+              引用 <b>{nameOf(quoting.from)}</b>：{quoting.body.slice(0, 40)}
               {quoting.body.length > 40 ? '…' : ''}
             </span>
             <button type="button" className="hc-quote-bar-close" aria-label="取消引用" onClick={() => setQuoting(null)}>
@@ -206,16 +252,16 @@ export function ChatRoom({
         ) : null}
         {mention ? (
           <MentionPicker
-            names={candidates}
+            people={candidates}
             active={mentionActive}
             onPick={pickMention}
             onHover={setMentionActive}
           />
         ) : null}
         <form className="hc-chat-composer-row" onSubmit={send}>
-          <input
+          <textarea
             ref={inputRef}
-            className="hc-input"
+            className="hc-input hc-composer-input"
             value={body}
             onChange={(event) => {
               setBody(event.target.value)
@@ -229,6 +275,7 @@ export function ChatRoom({
             placeholder="发消息…（@ 可提醒成员）"
             aria-label="消息内容"
             maxLength={MAX_BODY}
+            rows={1}
           />
           <button className="hc-button" type="submit" disabled={sending || !body.trim()}>
             {sending ? '发送中…' : '发送'}
@@ -244,6 +291,7 @@ export function ChatRoom({
         <ForwardSheet
           text={forwarding.body}
           from={forwarding.from}
+          exclude={{ kind: 'group', id: communityId }}
           onClose={() => setForwarding(null)}
         />
       ) : null}
@@ -272,11 +320,13 @@ function Bubble({
   mine,
   mentionedMe,
   onOpenMenu,
+  nameOf,
 }: {
   message: DMMessage
   mine: boolean
   mentionedMe: boolean
   onOpenMenu: (point: { x: number; y: number }) => void
+  nameOf: (username: string) => string
 }) {
   const longPress = useLongPress(onOpenMenu)
   return (
@@ -288,11 +338,11 @@ function Bubble({
     >
       {message.quote ? (
         <div className="hc-message-quote">
-          <span className="hc-message-quote-author">{message.quote.author}</span>
+          <span className="hc-message-quote-author">{nameOf(message.quote.author)}</span>
           <span className="hc-message-quote-text">{message.quote.excerpt}</span>
         </div>
       ) : null}
-      <span className="hc-message-from">{message.from}</span>
+      <span className="hc-message-from">{nameOf(message.from)}</span>
       {/* React text node only — user text is never interpreted as HTML. */}
       <p>{message.body}</p>
     </div>

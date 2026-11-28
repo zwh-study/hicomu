@@ -2,6 +2,7 @@ import type { Viewport } from 'next'
 import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
 import { getCommunityBySlug, getMembership, loadMembers } from '@/lib/communities'
+import { findUser } from '@/lib/users'
 import { listChatMessages } from '@/lib/chat'
 import { ChatRoom } from '@/components/ChatRoom'
 import { BackLink } from '@/components/BackLink'
@@ -30,18 +31,24 @@ export default async function ChatPage({ params }: { params: Promise<{ slug: str
     listChatMessages({ communityId: community.id, username: user.username }),
     loadMembers(community.id),
   ])
+  // Display names for the @ picker and message attribution.
+  const nameOf = new Map<string, string>()
+  for (const member of members) {
+    const found = await findUser(member.username)
+    nameOf.set(member.username, found?.displayName ?? member.username)
+  }
 
   return (
     <section>
       <div className="hc-page-head">
-        <BackLink fallback={`/c/${community.slug}`} label={community.name} />
+        <BackLink fallback={`/c/${community.slug}`} />
       </div>
       <h1 className="hc-page-title">群聊</h1>
       <ChatRoom
         communityId={community.id}
         initial={messages}
         currentUser={user.username}
-        members={members.map((member) => member.username)}
+        members={members.map((member) => ({ username: member.username, name: nameOf.get(member.username) ?? member.username }))}
       />
     </section>
   )

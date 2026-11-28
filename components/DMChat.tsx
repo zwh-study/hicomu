@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { DMMessage, MessageRef } from '@/lib/types'
 import { ForwardSheet } from './ForwardSheet'
 import { MessageMenu, useLongPress } from './MessageActions'
+import { useAutoGrow } from './useAutoGrow'
+import { ChatNotice, noticesFromMessages, type ChatNoticeData } from './ChatNotice'
 
 const POLL_MS = 3000
 const MAX_BODY = 4000
@@ -53,7 +55,10 @@ export function DMChat({
   const [quoting, setQuoting] = useState<DMMessage | null>(null)
   const [forwarding, setForwarding] = useState<DMMessage | null>(null)
   const [menu, setMenu] = useState<{ message: DMMessage; point: { x: number; y: number } } | null>(null)
+  const [dismissed, setDismissed] = useState<Set<string>>(new Set())
   const listRef = useRef<HTMLDivElement | null>(null)
+  const inputRef = useRef<HTMLTextAreaElement | null>(null)
+  useAutoGrow(inputRef, body)
 
   // Same visibility-gated polling as the group chat; the thread id in the deps means a
   // route change to another conversation restarts the timer instead of leaking it.
@@ -131,6 +136,18 @@ export function DMChat({
         ))}
       </div>
       <div className="hc-chat-composer">
+        <ChatNotice
+          notices={noticesFromMessages(initial, currentUser, (u) => u).filter(
+            (notice) => !notice.messageId || !dismissed.has(notice.messageId),
+          )}
+          onGone={(notice) =>
+            setDismissed((set) => {
+              const next = new Set(set)
+              if (notice.messageId) next.add(notice.messageId)
+              return next
+            })
+          }
+        />
         {quoting ? (
           <div className="hc-quote-bar">
             <span className="hc-quote-bar-text">
@@ -148,13 +165,23 @@ export function DMChat({
           </div>
         ) : null}
         <form className="hc-chat-composer-row" onSubmit={send}>
-          <input
-            className="hc-input"
+          <textarea
+            ref={inputRef}
+            className="hc-input hc-composer-input"
             value={body}
             onChange={(event) => setBody(event.target.value)}
-            placeholder="发消息…"
+            onKeyDown={(event) => {
+              // Enter sends, Shift+Enter makes a newline. isComposing guards the CJK
+              // IME, where Enter confirms a candidate rather than finishing the line.
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault()
+                void send(event)
+              }
+            }}
+            placeholder="发消息…（Shift+回车 换行）"
             aria-label="消息内容"
             maxLength={MAX_BODY}
+            rows={1}
           />
           <button className="hc-button" type="submit" disabled={sending || !body.trim()}>
             {sending ? '发送中…' : '发送'}
@@ -167,7 +194,12 @@ export function DMChat({
         ) : null}
       </div>
       {forwarding ? (
-        <ForwardSheet text={forwarding.body} from={forwarding.from} onClose={() => setForwarding(null)} />
+        <ForwardSheet
+          text={forwarding.body}
+          from={forwarding.from}
+          exclude={{ kind: 'dm', id: threadId }}
+          onClose={() => setForwarding(null)}
+        />
       ) : null}
       {menu ? (
         <MessageMenu

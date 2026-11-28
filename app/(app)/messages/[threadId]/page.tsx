@@ -27,7 +27,7 @@ export default async function DMThreadPage({ params }: { params: Promise<{ threa
   return (
     <section>
       <div className="hc-page-head">
-        <BackLink fallback="/messages" label="消息" />
+        <BackLink fallback="/messages" />
       </div>
       <h1 className="hc-page-title">{peer}</h1>
       <DMChat threadId={threadId} initial={messages} currentUser={user.username} />

@@ -40,6 +40,8 @@ export type Conversation =
       title: string
       lastBody: string
       lastFrom: string
+      /** Display name of the last speaker; falls back to lastFrom when unresolved. */
+      lastFromName?: string
       lastAt: number
       unread: number
       mentions: number
@@ -105,6 +107,9 @@ export async function listInbox(username: string): Promise<Conversation[]> {
       unreadMentions({ communityId: community.id, username }),
       lastChatMessage(community.id),
     ])
+    // Display name for the preview line and the top banner — a raw username there reads
+    // like the app forgot who this person is.
+    const lastUser = last ? await findUser(last.from) : null
     out.push({
       kind: 'group',
       id,
@@ -113,6 +118,7 @@ export async function listInbox(username: string): Promise<Conversation[]> {
       title: community.name,
       lastBody: last?.body ?? '',
       lastFrom: last?.from ?? '',
+      lastFromName: lastUser?.displayName,
       lastAt: last?.ts ?? 0,
       unread,
       mentions,

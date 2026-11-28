@@ -19,13 +19,15 @@ export default async function MessagesPage() {
     displayName: contact.displayName,
   }))
 
+  const unread = conversations.reduce((sum, c) => (c.muted ? sum : sum + c.unread), 0)
+
   return (
     <section>
       <div className="hc-page-head">
         <h1 className="hc-page-title">消息</h1>
         {candidates.length > 0 ? <NewDMButton contacts={candidates} /> : null}
       </div>
-      <InboxList conversations={conversations} />
+      <InboxList initial={conversations} initialUnread={unread} />
       {candidates.length === 0 ? (
         <p className="hc-hint">加入一个社区后，就能和社区里的成员私聊了。</p>
       ) : null}

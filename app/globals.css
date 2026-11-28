@@ -628,38 +628,47 @@ body:has(.hc-app[data-theme="light"]) { background: #f5f7fb; }
 /* The top banner slides in over the whole app. It is a <button> so a tap anywhere
    opens the conversation and it is keyboard reachable for free. */
 .hc-banner {
+  /* HC's shape: a floating card near the top, not a full-width strip. Both edges are
+     positioned plus max-width + auto margins = centred, without translateX, which is
+     reserved for the slide-in transform. */
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
+  top: calc(8px + env(safe-area-inset-top, 0px));
+  left: 8px;
+  right: 8px;
+  max-width: 520px;
+  margin: 0 auto;
   z-index: 60;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 6px 8px 10px;
+  border-radius: 12px;
+  background: var(--hc-surface, #fff);
+  border: 1px solid rgba(47, 109, 240, .14);
+  box-shadow: 0 8px 22px rgba(15, 23, 42, .18);
+  animation: hc-banner-in .18s ease-out;
+}
+.hc-banner-main {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 14px;
-  padding-top: calc(10px + env(safe-area-inset-top, 0px));
-  border: 0;
-  border-bottom: 1px solid rgba(15, 23, 42, .08);
-  background: var(--hc-surface, #fff);
-  color: inherit;
+  padding: 0;
+  border: none;
+  background: transparent;
   font: inherit;
+  color: inherit;
   text-align: left;
   cursor: pointer;
-  box-shadow: 0 6px 20px rgba(15, 23, 42, .12);
-  animation: hc-banner-in .18s ease-out;
 }
-.hc-banner:focus-visible { outline: 2px solid var(--hc-primary, #3b82f6); outline-offset: -2px; }
-@keyframes hc-banner-in {
-  from { transform: translateY(-100%); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .hc-banner { animation: none; }
-}
+.hc-banner-main:focus-visible { outline: 2px solid var(--hc-primary, #3b82f6); outline-offset: 2px; }
 .hc-banner-avatar {
   flex: none;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   border-radius: 9px;
   display: inline-flex;
   align-items: center;
@@ -669,10 +678,29 @@ body:has(.hc-app[data-theme="light"]) { background: #f5f7fb; }
   font-weight: 700;
   font-size: 14px;
 }
-.hc-banner-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.hc-banner-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .hc-banner-title { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hc-banner-preview { font-size: 13px; opacity: .65; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hc-banner-close { flex: none; opacity: .35; font-size: 18px; }
+.hc-banner-close {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font-size: 16px;
+  opacity: .45;
+  cursor: pointer;
+}
+.hc-banner-close:hover { background: rgba(15, 23, 42, .06); opacity: .8; }
+@keyframes hc-banner-in {
+  from { transform: translateY(-100%); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hc-banner { animation: none; }
+}
 .hc-app[data-theme="dark"] .hc-banner { border-bottom-color: rgba(255, 255, 255, .1); }
 
 /* The "+" that replaces the always-open new-DM form. */
@@ -874,3 +902,61 @@ button.hc-back {
   opacity: .75;
 }
 button.hc-back:hover { opacity: 1; }
+
+/* ---- Composer mini-notice (catch-up on arrival) ---- */
+.hc-chat-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(47, 109, 240, .08);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.hc-chat-notice:active { background: rgba(47, 109, 240, .14); }
+.hc-chat-mention { background: rgba(245, 158, 11, .14); }
+.hc-chat-notice-tag {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--hc-primary, #3b82f6);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+}
+.hc-chat-mention .hc-chat-notice-tag { background: #d97706; }
+.hc-chat-notice-body {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  opacity: .8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hc-chat-notice-body b { font-weight: 600; }
+.hc-chat-notice-close { flex: none; opacity: .35; font-size: 16px; }
+
+/* ---- Composer textarea: grows with its content, up to a cap ---- */
+.hc-composer-input {
+  resize: none;
+  min-height: 40px;
+  max-height: 132px;
+  line-height: 1.45;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  field-sizing: content;
+}
+/* Browsers without field-sizing get the JS-free two-row fallback; the visual difference
+   is minor (they stay two rows tall instead of hugging one). */
+.hc-mention-user { margin-left: 6px; font-size: 11px; opacity: .45; }
+
+/* The unified back control: one arrow + one fixed word, everywhere. */
+.hc-back-arrow { font-size: 16px; line-height: 1; }
+.hc-back-label { font-size: 14px; }

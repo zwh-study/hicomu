@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import type { Conversation } from '@/lib/inbox'
 import { MessageMenu, useLongPress } from './MessageActions'
+import { useInboxStream } from './useInboxStream'
 
 /** "3 分钟前" style, matching how the rest of the app talks about time. */
 function relTime(ts: number): string {
@@ -23,12 +24,22 @@ function relTime(ts: number): string {
 /**
  * The unified message list: DMs and community group chats together, pinned first.
  *
+ * State arrives over SSE (see useInboxStream) — badges, previews and timestamps update
+ * live, and a conversation read elsewhere clears its badge here without a reload.
+ *
  * Long-press (and right-click) opens the per-row menu for pin/mute. Those are personal
  * settings, so they are toggled here rather than hidden in a settings page the user
  * would have to go find.
  */
-export function InboxList({ conversations }: { conversations: Conversation[] }) {
+export function InboxList({
+  initial,
+  initialUnread,
+}: {
+  initial: Conversation[]
+  initialUnread: number
+}) {
   const router = useRouter()
+  const { conversations } = useInboxStream(initial, initialUnread)
   const [menu, setMenu] = useState<{ conversation: Conversation; point: { x: number; y: number } } | null>(null)
   const [busy, setBusy] = useState(false)
 

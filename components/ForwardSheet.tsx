@@ -25,7 +25,18 @@ async function errorText(res: Response, fallback: string): Promise<string> {
  * The target list comes from the server (`GET /api/forward`), so the picker never has
  * to re-implement the join rules to know where the caller may post.
  */
-export function ForwardSheet({ text, from, onClose }: { text: string; from: string; onClose: () => void }) {
+export function ForwardSheet({
+  text,
+  from,
+  onClose,
+  exclude,
+}: {
+  text: string
+  from: string
+  onClose: () => void
+  /** The conversation being forwarded FROM; offering it as a destination reads like a mistake. */
+  exclude?: { kind: 'dm' | 'group'; id: string }
+}) {
   const [targets, setTargets] = useState<Target[] | null>(null)
   const [chosen, setChosen] = useState<Set<string>>(new Set())
   const [error, setError] = useState('')
@@ -36,7 +47,10 @@ export function ForwardSheet({ text, from, onClose }: { text: string; from: stri
     let cancelled = false
     void (async () => {
       try {
-        const res = await fetch('/api/forward')
+        const params = new URLSearchParams()
+        if (exclude?.kind === 'group') params.set('excludeGroup', exclude.id)
+        if (exclude?.kind === 'dm') params.set('excludeThread', exclude.id)
+        const res = await fetch(`/api/forward${params.size ? `?${params}` : ''}`)
         if (!res.ok) throw new Error('load')
         const data = (await res.json()) as { targets?: Target[] }
         if (!cancelled) setTargets(Array.isArray(data.targets) ? data.targets : [])
