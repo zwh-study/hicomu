@@ -18,13 +18,36 @@ body:has(.hc-app[data-theme="light"]) { background: #f5f7fb; }
 .hc-app[data-theme="dark"] { color-scheme: dark; }
 
 .hc-app {
-  min-height: 100dvh;
+  /* Fixed to the viewport, not min-height: the app OWNS the scroll. The bottom tabs
+     and the rail must stay put while only .hc-main moves — with `min-height` the whole
+     page scrolled and the tabs drifted below the fold on a short content page. */
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   background: var(--hc-bg, #f5f7fb);
   color: var(--hc-text, #1f2937);
+  /* The wide/narrow switch below is a container query, so the app itself must be a
+     query container. `inline-size` keeps the block axis out of it. */
+  container: hc-app / inline-size;
+}
+
+/* The frame is the two-column flex box. On a narrow screen the rail is display:none,
+   so this collapses to the single column it has always been. */
+.hc-frame {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+}
+.hc-col {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 .hc-topbar {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -68,17 +91,71 @@ body:has(.hc-app[data-theme="light"]) { background: #f5f7fb; }
 .hc-switcher-caret { opacity: .5; }
 
 .hc-main {
+  /* The only scrolling region. `min-height: 0` lets it shrink below its content so the
+     tabs stay on screen instead of being pushed out of the column. */
   flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 16px;
   max-width: 720px;
   width: 100%;
   margin: 0 auto;
 }
 
+/* ---- Wide-screen rail (HC blog-mode shape) ----
+   Hidden until the CONTAINER is wide enough. A media query would be wrong here: this
+   app is meant to be embedded in another page's iframe, where the window is wide but
+   our frame is not. Sizing on the container keeps both cases correct. */
+.hc-side { display: none; }
+
+@container hc-app (min-width: 760px) {
+  .hc-side {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: none;
+    width: 208px;
+    padding: 10px 10px 14px;
+    background: var(--hc-surface, #fff);
+    border-right: 1px solid rgba(15, 23, 42, .08);
+    overflow-y: auto;
+  }
+  .hc-side-head { padding: 2px 2px 10px; }
+  .hc-side-brand { display: block; font-weight: 700; padding: 8px 4px; }
+
+  .hc-side-item {
+    display: flex;
+    align-items: center;
+    padding: 10px 12px;
+    border-radius: 10px;
+    font-size: 14px;
+    opacity: .7;
+  }
+  .hc-side-item:hover { background: rgba(15, 23, 42, .05); opacity: .95; }
+  .hc-side-item-on { background: rgba(15, 23, 42, .07); opacity: 1; font-weight: 600; color: var(--hc-primary, #3b82f6); }
+  .hc-side-item:focus-visible { outline: 2px solid var(--hc-primary, #3b82f6); outline-offset: -2px; }
+
+  /* Wide: the bottom tabs bow out and the top bar slims down, because the rail now
+     carries both the navigation and the community switcher. */
+  .hc-col .hc-tabs { display: none; }
+  .hc-topbar-switcher { display: none; }
+  .hc-topbar { justify-content: flex-end; padding: 8px 20px; }
+  .hc-main { max-width: 980px; padding: 22px 24px; }
+
+  .hc-app[data-theme="dark"] .hc-side { border-right-color: rgba(255, 255, 255, .1); }
+  .hc-app[data-theme="dark"] .hc-side-item:hover { background: rgba(255, 255, 255, .07); }
+  .hc-app[data-theme="dark"] .hc-side-item-on { background: rgba(255, 255, 255, .1); }
+
+  .hc-app[data-density="compact"] .hc-side { width: 188px; padding: 8px 8px 10px; }
+  .hc-app[data-density="compact"] .hc-side-item { padding: 8px 10px; }
+}
+
 /* Bottom tabs are always on screen — sticky within the flex column, above content. */
 .hc-tabs {
-  position: sticky;
-  bottom: 0;
+  /* A flex sibling of .hc-main, pinned by `flex: none` rather than by sticky — the
+     column itself no longer scrolls, so sticky would have nothing to stick to. */
+  flex: none;
   z-index: 20;
   display: flex;
   background: var(--hc-surface, #fff);

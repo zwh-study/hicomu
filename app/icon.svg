@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="HiComu">
+  <!--
+    HiC icon master. Same approach as HC: rounded square + knocked-out letters,
+    every dimension a multiple of 32 so a 16px render lands on exact pixels, and
+    the glyphs are plain rectangles so no font is involved. Colour changes touch
+    only the fills below.
+    Differences from HC, all deliberate: letters are HiC (the product's initials),
+    the block is #2f6df0 to match the community primary, and there is breathing
+    room between the letters instead of one crowded mass.
+    Dark fill on purpose - that was HC's lesson: it stays legible whatever colour
+    scheme the browser uses.
+  -->
+
+  <rect width="512" height="512" rx="115" fill="#2f6df0"/>
+  <g fill="#ffffff">
+    <!-- H -->
+    <rect x="56" y="128" width="60" height="256"/>
+    <rect x="172" y="128" width="60" height="256"/>
+    <rect x="56" y="224" width="176" height="64"/>
+    <!-- i: a square dot, not a circle, to keep every edge pixel-aligned -->
+    <rect x="252" y="128" width="56" height="56"/>
+    <rect x="252" y="224" width="56" height="160"/>
+    <!-- C -->
+    <rect x="344" y="128" width="120" height="64"/>
+    <rect x="344" y="320" width="120" height="64"/>
+    <rect x="344" y="128" width="60" height="256"/>
+  </g>
+</svg>

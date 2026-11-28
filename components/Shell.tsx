@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import type { Community, CommunityRole, Prefs, PublicUser } from '@/lib/types'
 import { BottomTabs } from './BottomTabs'
+import { SideNav } from './SideNav'
 import { CommunitySwitcher } from './CommunitySwitcher'
 
 // Fallbacks used outside a themed community (消息 / 我的 / ingress).
@@ -14,7 +15,16 @@ const PERSONAL_TEXT = { light: '#1f2937', dark: '#e2e8f0' }
 type CssVars = React.CSSProperties & Record<`--hc-${string}`, string>
 
 /**
- * App shell: top bar, scrolling main, and the always-visible bottom tabs.
+ * App shell.
+ *
+ * Two layouts share one navigation model (see NAV_TABS in BottomTabs):
+ *   · narrow — top bar with the community switcher, content, bottom tabs;
+ *   · wide   — a 200px rail on the left carrying the switcher and the tabs, a slimmer
+ *              top bar, and a wider content column. The bottom tabs are hidden by CSS.
+ *
+ * The switch is a CONTAINER query, not a media query: this app is meant to be embedded
+ * in another page's iframe, where the window is wide but our frame is not. Matching on
+ * the container keeps the layout honest in both cases (the same trap HC hit).
  *
  * The current community is derived from the URL (`/c/<slug>`) on the client — the
  * server layout can't read the pathname, so the community list is passed in and matched
@@ -75,16 +85,25 @@ export function Shell({
       data-density={prefs.density}
       style={vars}
     >
-      <header className="hc-topbar">
-        {insideCommunity && current ? (
-          <CommunitySwitcher current={current} communities={communities} roles={roles} />
-        ) : (
-          <span className="hc-brand">HiComu</span>
-        )}
-        <span className="hc-user">{user.displayName}</span>
-      </header>
-      <main className="hc-main">{children}</main>
-      <BottomTabs />
+      <div className="hc-frame">
+        <SideNav current={insideCommunity ? current : null} communities={communities} roles={roles} />
+        <div className="hc-col">
+          <header className="hc-topbar">
+            {/* The switcher is the top bar's job only on narrow screens; wide screens
+                carry it in the rail instead, so it is hidden here by CSS. */}
+            <span className="hc-topbar-switcher">
+              {insideCommunity && current ? (
+                <CommunitySwitcher current={current} communities={communities} roles={roles} />
+              ) : (
+                <span className="hc-brand">HiComu</span>
+              )}
+            </span>
+            <span className="hc-user">{user.displayName}</span>
+          </header>
+          <main className="hc-main">{children}</main>
+          <BottomTabs />
+        </div>
+      </div>
     </div>
   )
 }
