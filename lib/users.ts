@@ -78,9 +78,28 @@ export async function createAdminUser(input: CreateUserInput): Promise<User> {
   return insertUser(input, 'admin')
 }
 
+/**
+ * A salt/hash pair used only to burn the same time when the account does not exist.
+ *
+ * Without this, `authenticate` returns in about a millisecond for an unknown username
+ * (a file lookup) and takes tens of milliseconds for a known one (scrypt). Anyone could
+ * time the endpoint and enumerate who has an account here, which hands an attacker a
+ * shortlist for the next step.
+ *
+ * The pair is meaningless — a password could only "match" it with scrypt-collision
+ * odds — it exists purely so both branches run one derivation. Hashing it once at
+ * module load also keeps the cost identical rather than doing extra work per request.
+ */
+const DUMMY = hashPassword('hicomu-dummy-password-never-used')
+
 export async function authenticate(username: string, password: string): Promise<User | null> {
   const user = await findUser(username)
-  if (!user) return null
+  if (!user) {
+    // Unknown account: do the same work as a wrong password so timing cannot tell them
+    // apart. The result is discarded — nothing can match this pair.
+    verifyPassword(password, DUMMY.salt, DUMMY.hash)
+    return null
+  }
   return verifyPassword(password, user.passwordSalt, user.passwordHash) ? user : null
 }
 
