@@ -114,7 +114,7 @@ export function ForwardSheet({
             return (
               <label key={key} className={on ? 'hc-forward-item hc-forward-item-on' : 'hc-forward-item'}>
                 <input type="checkbox" checked={on} onChange={() => toggle(target)} />
-                <span>{target.kind === 'group' ? `# ${target.name ?? ''}` : target.peer ?? ''}</span>
+                <span>{target.kind === 'group' ? `# ${target.name ?? ''}` : target.name ?? target.peer ?? ''}</span>
               </label>
             )
           })}

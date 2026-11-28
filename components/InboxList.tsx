@@ -76,7 +76,7 @@ export function InboxList({
           conversation.lastFrom && conversation.lastFrom !== ''
             ? conversation.kind === 'dm'
               ? ''
-              : `${conversation.lastFrom}：`
+              : `${conversation.lastFromName ?? conversation.lastFrom}：`
             : ''
         return (
           <div key={conversation.id} className="hc-inbox-row-wrap">

@@ -4,6 +4,7 @@ import { p } from './paths'
 import { appendJsonl, readJsonl } from './store'
 import { clampContentVisibility } from './visibility'
 import { appendCommunityAudit } from './audit'
+import { findUser } from './users'
 import type {
   Community,
   Content,
@@ -161,19 +162,24 @@ export async function hideContent(input: {
  * but the author themselves. Site admins get no exception here either — revealing an
  * author requires the explicit, audited unmask route (Task 11), never a read projection.
  */
-export function projectContent(
+export async function projectContent(
   item: Content,
   viewer: User,
   _community: Community,
   _membership: Membership | null,
-): ContentView {
+): Promise<ContentView> {
   const isAuthor = viewer.username === item.authorUsername
   const hideAuthor = item.anonymous && !isAuthor
+  // Display names are resolved at the kernel boundary, not by each UI. A username is
+  // an identifier (like a WeChat ID), never a label. The name vanishes together with
+  // the identity for anonymous posts, so no code can accidentally "helpfully" show it.
+  const author = hideAuthor ? null : await findUser(item.authorUsername)
   return {
     id: item.id,
     communityId: item.communityId,
     pluginId: item.pluginId,
     authorUsername: hideAuthor ? null : item.authorUsername,
+    authorName: hideAuthor ? null : author?.displayName ?? item.authorUsername,
     anonymous: item.anonymous,
     mine: isAuthor,
     visibility: item.visibility,
@@ -207,7 +213,12 @@ export async function listContentView(input: {
     if (input.before && item.createdAt >= input.before) return false
     return true
   })
-  return visible
-    .slice(0, input.limit ?? DEFAULT_LIST_LIMIT)
-    .map((item) => projectContent(item, input.viewer, input.community, membership))
+  const page = visible.slice(0, input.limit ?? DEFAULT_LIST_LIMIT)
+  // Resolved sequentially on purpose: a page is at most a few dozen items and the user
+  // lookup is a local file read. Promise.all here would burst a dozen reads at once.
+  const out: ContentView[] = []
+  for (const item of page) {
+    out.push(await projectContent(item, input.viewer, input.community, membership))
+  }
+  return out
 }

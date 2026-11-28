@@ -1,5 +1,6 @@
 import { apiError, assertSameOrigin, json } from '../../../lib/http'
 import { requireUserFromRequest } from '../../../lib/session'
+import { findUser } from '../../../lib/users'
 import { listThreads, quoteExcerpt, sendDM } from '../../../lib/dm'
 import { sendChatMessage } from '../../../lib/chat'
 import { listCommunitiesForUser, getMembership } from '../../../lib/communities'
@@ -119,14 +120,19 @@ export async function GET(request: Request) {
       listThreads(user.username),
       listCommunitiesForUser(user.username),
     ])
-    const dms = threads
-      .filter((thread) => thread.id !== excludeThread)
-      .map((thread) => ({
+    const dms = []
+    for (const thread of threads) {
+      if (thread.id === excludeThread) continue
+      const peer = thread.a === user.username ? thread.b : thread.a
+      const peerUser = await findUser(peer)
+      dms.push({
         kind: 'dm' as const,
         id: thread.id,
-        peer: thread.a === user.username ? thread.b : thread.a,
+        peer,
+        name: peerUser?.displayName ?? peer,
         lastAt: thread.lastMessageAt,
-      }))
+      })
+    }
     const groups = communities
       .filter((community) => community.id !== excludeGroup)
       .map((community) => ({

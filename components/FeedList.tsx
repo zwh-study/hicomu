@@ -14,7 +14,9 @@ import { isLocalMedia } from './FeedComposer'
 function authorLabel(item: ContentView): string {
   if (item.anonymous) return item.mine ? '我（匿名）' : '匿名'
   if (item.authorUsername === null) return '匿名'
-  return item.mine ? `${item.authorUsername}（我）` : item.authorUsername
+  // Display name from the kernel projection. The username is an identifier, not a label.
+  const name = item.authorName ?? item.authorUsername
+  return item.mine ? `${name}（我）` : name
 }
 
 function isAnonymousPost(item: ContentView): boolean {

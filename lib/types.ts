@@ -109,7 +109,10 @@ export interface ContentView {
   id: string
   communityId: string
   pluginId: string
+  /** Identity — never rendered as a label. */
   authorUsername: string | null
+  /** What humans see. Stripped whenever authorUsername is (anonymity). */
+  authorName: string | null
   anonymous: boolean
   mine: boolean
   visibility: ContentVisibility

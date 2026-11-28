@@ -6,7 +6,7 @@ import { ForwardSheet } from './ForwardSheet'
 import { MentionPicker, mentionCandidates, mentionStateAt, type MentionState } from './MentionPicker'
 import { MessageMenu, useLongPress, type MessageAction } from './MessageActions'
 import { useAutoGrow } from './useAutoGrow'
-import { ChatNotice, noticesFromMessages, type ChatNoticeData } from './ChatNotice'
+import { JumpBar, computeJumps } from './JumpBar'
 
 // Modest refresh cadence: fast enough to feel alive, cheap enough for a file-backed store.
 const POLL_MS = 3000
@@ -72,7 +72,10 @@ export function ChatRoom({
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
   useAutoGrow(inputRef, body)
 
-  const candidates = mention ? mentionCandidates(members, mention.query) : []
+  // You cannot @ yourself — a self-mention notifies nobody and just makes the picker
+  // feel broken. The server would still accept it, so filter it here.
+  const mentionable = members.filter((member) => member.username !== currentUser)
+  const candidates = mention ? mentionCandidates(mentionable, mention.query) : []
   /** Display name for attribution; falls back to the username we were given. */
   const nameOf = useCallback(
     (username: string) => members.find((member) => member.username === username)?.name ?? username,
@@ -227,17 +230,15 @@ export function ChatRoom({
         })}
       </div>
       <div className="hc-chat-composer">
-        <ChatNotice
-          notices={noticesFromMessages(initial, currentUser, nameOf).filter(
-            (notice) => !notice.messageId || !dismissed.has(notice.messageId),
+        <JumpBar
+          data={computeJumps(initial, currentUser, nameOf).filter(
+            (jump) => !dismissed.has(jump.messageId),
           )}
-          onGone={(notice) =>
-            setDismissed((set) => {
-              const next = new Set(set)
-              if (notice.messageId) next.add(notice.messageId)
-              return next
-            })
-          }
+          onJump={(messageId) => {
+            const el = listRef.current?.querySelector(`[data-message-id="${messageId}"]`)
+            el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+            setDismissed((set) => new Set(set).add(messageId))
+          }}
         />
         {quoting ? (
           <div className="hc-quote-bar">
@@ -331,6 +332,7 @@ function Bubble({
   const longPress = useLongPress(onOpenMenu)
   return (
     <div
+      data-message-id={message.id}
       className={['hc-message', mine ? 'hc-message-mine' : '', mentionedMe && !mine ? 'hc-message-mention' : '']
         .filter(Boolean)
         .join(' ')}

@@ -1,6 +1,7 @@
 import type { Viewport } from 'next'
 import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
+import { findUser } from '@/lib/users'
 import { listDMMessages, listThreads } from '@/lib/dm'
 import { DMChat } from '@/components/DMChat'
 import { BackLink } from '@/components/BackLink'
@@ -23,14 +24,24 @@ export default async function DMThreadPage({ params }: { params: Promise<{ threa
 
   const messages = await listDMMessages(threadId, user.username)
   const peer = thread.a === user.username ? thread.b : thread.a
+  const peerUser = await findUser(peer)
+  // A username is an identifier (like a WeChat ID), never a display label.
+  const peerName = peerUser?.displayName ?? peer
 
   return (
     <section>
       <div className="hc-page-head">
         <BackLink fallback="/messages" />
       </div>
-      <h1 className="hc-page-title">{peer}</h1>
-      <DMChat threadId={threadId} initial={messages} currentUser={user.username} />
+      <h1 className="hc-page-title">{peerName}</h1>
+      <DMChat
+        threadId={threadId}
+        initial={messages}
+        currentUser={user.username}
+        selfName={user.displayName}
+        peerName={peerName}
+        peerUsername={peer}
+      />
     </section>
   )
 }

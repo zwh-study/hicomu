@@ -1,93 +1,90 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { useRouter } from 'next/navigation'
-
-type Conversation = {
-  kind: 'dm' | 'group'
-  id: string
-  title: string
-  lastBody: string
-  lastFrom: string
-  lastAt: number
-  unread: number
-  muted: boolean
-  threadId?: string
-  slug?: string
-  /** Display name of the last speaker, when the inbox could resolve one. */
-  lastFromName?: string
-}
+import { usePathname, useRouter } from 'next/navigation'
+import type { Conversation } from '@/lib/inbox'
 
 /** How long a banner lingers before sliding away on its own. */
 const VISIBLE_MS = 5000
-/** Poll cadence. Matched to the in-conversation poll so the app feels coherent. */
-const POLL_MS = 3000
-/** Do not stack banners; one at a time, newest wins. */
-const MAX_QUEUE = 1
 
 /**
- * The top banner: when a message arrives anywhere, a strip slides down from the top of
- * the page showing who said what, and tapping it jumps to that conversation.
+ * The top banner: when a message arrives from a conversation you are NOT looking at, a
+ * card slides down showing who said what; tapping it opens that conversation.
  *
- * Muted conversations are filtered out here, on the client, because muting is a
- * per-user preference — the server sends every conversation and this decides what is
- * worth interrupting someone for.
+ * Rules settled with the user:
+ *   · 消息 page — no banner; that page IS the live list via SSE.
+ *   · Inside a conversation — the conversation you are reading never raises a banner;
+ *     OTHER conversations do.
+ *   · Muted conversations never interrupt.
  *
- * It polls `/api/inbox` rather than opening an SSE stream: the data is small, polling
- * survives proxies that would buffer a stream, and the app already polls conversations
- * at the same cadence. If this ever needs to be instant, swapping the transport is a
- * change to this file alone.
+ * It shares the SSE stream with the messages page, so both update from the SAME snapshot
+ * at the SAME moment — no second polling loop with a different view of the world.
  */
 export function MessageBanner({ currentUserId }: { currentUserId: string }) {
   const router = useRouter()
+  const pathname = usePathname() || ''
   const [shown, setShown] = useState<Conversation | null>(null)
-  // Remember the newest timestamp already announced, so a poll that returns the same
-  // conversation twice does not re-announce it.
-  const seenAt = useRef(0)
+  // Snapshot of unread counts from the last push, used to detect "just arrived", rather
+  // than timestamps: timestamps include my own sends and old unread on first connect.
+  const prevUnread = useRef<Map<string, number> | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pathRef = useRef(pathname)
+  pathRef.current = pathname
 
   useEffect(() => {
-    let cancelled = false
+    const source = new EventSource('/api/inbox/stream')
 
-    async function poll() {
-      // A hidden tab should not pop banners nobody is looking at; when it comes back the
-      // first poll catches up.
-      if (document.visibilityState === 'hidden') return
+    source.addEventListener('inbox', (event) => {
       try {
-        const res = await fetch('/api/inbox')
-        if (!res.ok || cancelled) return
-        const data = (await res.json()) as { conversations?: Conversation[] }
+        const data = JSON.parse((event as MessageEvent).data) as { conversations?: Conversation[] }
         const list = data.conversations ?? []
-        const candidates = list.filter(
-          (item) => !item.muted && item.unread > 0 && item.lastAt > seenAt.current,
-        )
-        if (candidates.length === 0) return
-        const newest = candidates.reduce((a, b) => (b.lastAt > a.lastAt ? b : a))
-        // My own message in another tab is not worth interrupting me for.
-        if (newest.lastFrom === currentUserId) {
-          seenAt.current = newest.lastAt
+        const snapshot = new Map(list.map((c) => [c.id, c.unread]))
+
+        // First push is the baseline: everything already unread is history, not an arrival.
+        if (prevUnread.current === null) {
+          prevUnread.current = snapshot
           return
         }
-        seenAt.current = newest.lastAt
-        setShown(newest)
+
+        const path = pathRef.current
+        // 消息页不需要横幅 —— SSE 已经把列表更新了，再弹一条只是重复。
+        if (path === '/messages' || path.startsWith('/messages/')) {
+          prevUnread.current = snapshot
+          return
+        }
+        if (document.visibilityState === 'hidden') {
+          prevUnread.current = snapshot
+          return
+        }
+
+        // Which conversation am I inside right now? Its own messages must not banner.
+        const dmThread = path.match(/^\/messages\/([^/]+)/)?.[1] ?? null
+        const groupSlug = path.match(/^\/c\/([^/]+)\/chat/)?.[1] ?? null
+
+        let hit: Conversation | null = null
+        for (const item of list) {
+          const before = prevUnread.current.get(item.id) ?? 0
+          if (item.unread <= before) continue
+          if (item.muted) continue
+          if (dmThread && item.kind === 'dm' && item.threadId === dmThread) continue
+          if (groupSlug && item.kind === 'group' && item.slug === groupSlug) continue
+          if (item.lastFrom === currentUserId) continue
+          // Several arrived at once: newest wins.
+          if (!hit || item.lastAt > hit.lastAt) hit = item
+        }
+        prevUnread.current = snapshot
+        if (!hit) return
+
+        setShown(hit)
         if (timer.current) clearTimeout(timer.current)
         timer.current = setTimeout(() => setShown(null), VISIBLE_MS)
       } catch {
-        // Offline or a transient failure: the next tick retries.
+        // Malformed frame: skip, the next snapshot is authoritative anyway.
       }
-    }
-
-    void poll()
-    const interval = setInterval(poll, POLL_MS)
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') void poll()
-    }
-    document.addEventListener('visibilitychange', onVisible)
+    })
 
     return () => {
-      cancelled = true
-      clearInterval(interval)
-      document.removeEventListener('visibilitychange', onVisible)
+      source.close()
       if (timer.current) clearTimeout(timer.current)
     }
   }, [currentUserId])
@@ -95,20 +92,14 @@ export function MessageBanner({ currentUserId }: { currentUserId: string }) {
   if (!shown) return null
 
   const href =
-    shown.kind === 'dm' && shown.threadId
-      ? `/messages/${shown.threadId}`
-      : shown.slug
-        ? `/c/${shown.slug}/chat`
-        : '/messages'
+    shown.kind === 'dm' ? `/messages/${shown.threadId}` : `/c/${shown.slug}/chat`
 
   const preview = shown.lastBody.length > 60 ? `${shown.lastBody.slice(0, 60)}…` : shown.lastBody
-  // Show the speaker's DISPLAY name, never the raw username — same rule as everywhere
-  // else a person is named in this app.
-  const speaker = shown.lastFromName ?? shown.lastFrom
+  // Display name, never the raw username — a username is an identifier, not a label.
+  const speaker = (shown.kind === 'group' ? shown.lastFromName : shown.peerName) ?? shown.lastFrom
 
-  // HC's banner shape: a floating card, not a full-width strip — main area and the close
-  // button are SIBLING buttons, because a <button> cannot nest another one (the tap
-  // would bubble to the outer element and the dismiss would always trigger the jump).
+  // HC's shape: a floating card, not a full-width strip. Main area and the close button
+  // are SIBLING buttons — a <button> cannot nest another one (the tap would bubble).
   return (
     <div className="hc-banner" role="status" aria-live="polite">
       <button

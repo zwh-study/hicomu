@@ -5,7 +5,7 @@ import type { DMMessage, MessageRef } from '@/lib/types'
 import { ForwardSheet } from './ForwardSheet'
 import { MessageMenu, useLongPress } from './MessageActions'
 import { useAutoGrow } from './useAutoGrow'
-import { ChatNotice, noticesFromMessages, type ChatNoticeData } from './ChatNotice'
+import { JumpBar, computeJumps } from './JumpBar'
 
 const POLL_MS = 3000
 const MAX_BODY = 4000
@@ -31,10 +31,10 @@ async function errorText(res: Response, fallback: string): Promise<string> {
   return fallback
 }
 
-function toQuote(message: DMMessage): MessageRef {
+function toQuote(message: DMMessage, authorName: string): MessageRef {
   return {
     id: message.id,
-    author: message.from,
+    author: authorName,
     excerpt: message.body.replace(/\s+/g, ' ').trim().slice(0, 120),
   }
 }
@@ -43,11 +43,22 @@ export function DMChat({
   threadId,
   initial,
   currentUser,
+  selfName,
+  peerName,
+  peerUsername,
 }: {
   threadId: string
   initial: DMMessage[]
   currentUser: string
+  /** Display names for both sides — the message store keeps identities, not labels. */
+  selfName: string
+  peerName: string
+  peerUsername: string
 }) {
+  // Identity -> display name. The viewer and the peer are the only people in a DM, so a
+  // two-entry map is the whole truth — no per-message user lookups on the client.
+  const nameOf = (username: string) =>
+    username === currentUser ? selfName : username === peerUsername ? peerName : username
   const [messages, setMessages] = useState<DMMessage[]>(initial)
   const [body, setBody] = useState('')
   const [error, setError] = useState('')
@@ -101,7 +112,7 @@ export function DMChat({
     setSending(true)
     try {
       const payload: { body: string; quote?: MessageRef } = { body }
-      if (quoting) payload.quote = toQuote(quoting)
+      if (quoting) payload.quote = toQuote(quoting, nameOf(quoting.from))
       const res = await fetch(`/api/dm/${threadId}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -131,27 +142,26 @@ export function DMChat({
             key={message.id}
             message={message}
             mine={message.from === currentUser}
+            nameOf={nameOf}
             onOpenMenu={(point) => setMenu({ message, point })}
           />
         ))}
       </div>
       <div className="hc-chat-composer">
-        <ChatNotice
-          notices={noticesFromMessages(initial, currentUser, (u) => u).filter(
-            (notice) => !notice.messageId || !dismissed.has(notice.messageId),
+        <JumpBar
+          data={computeJumps(initial, currentUser, nameOf).filter(
+            (jump) => !dismissed.has(jump.messageId),
           )}
-          onGone={(notice) =>
-            setDismissed((set) => {
-              const next = new Set(set)
-              if (notice.messageId) next.add(notice.messageId)
-              return next
-            })
-          }
+          onJump={(messageId) => {
+            const el = listRef.current?.querySelector(`[data-message-id="${messageId}"]`)
+            el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+            setDismissed((set) => new Set(set).add(messageId))
+          }}
         />
         {quoting ? (
           <div className="hc-quote-bar">
             <span className="hc-quote-bar-text">
-              引用 <b>{quoting.from}</b>：{quoting.body.slice(0, 40)}
+              引用 <b>{nameOf(quoting.from)}</b>：{quoting.body.slice(0, 40)}
               {quoting.body.length > 40 ? '…' : ''}
             </span>
             <button
@@ -218,22 +228,24 @@ export function DMChat({
 function DMBubble({
   message,
   mine,
+  nameOf,
   onOpenMenu,
 }: {
   message: DMMessage
   mine: boolean
+  nameOf: (username: string) => string
   onOpenMenu: (point: { x: number; y: number }) => void
 }) {
   const longPress = useLongPress(onOpenMenu)
   return (
-    <div className={mine ? 'hc-message hc-message-mine' : 'hc-message'} {...longPress}>
+    <div data-message-id={message.id} className={mine ? 'hc-message hc-message-mine' : 'hc-message'} {...longPress}>
       {message.quote ? (
         <div className="hc-message-quote">
-          <span className="hc-message-quote-author">{message.quote.author}</span>
+          <span className="hc-message-quote-author">{nameOf(message.quote.author)}</span>
           <span className="hc-message-quote-text">{message.quote.excerpt}</span>
         </div>
       ) : null}
-      <span className="hc-message-from">{message.from}</span>
+      <span className="hc-message-from">{nameOf(message.from)}</span>
       <p>{message.body}</p>
     </div>
   )

@@ -960,3 +960,32 @@ button.hc-back:hover { opacity: 1; }
 /* The unified back control: one arrow + one fixed word, everywhere. */
 .hc-back-arrow { font-size: 16px; line-height: 1; }
 .hc-back-label { font-size: 14px; }
+
+/* ---- Jump chips (above/below unread) ---- */
+.hc-jump {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--hc-primary, #3b82f6);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, .22);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.hc-jump-above { top: 6px; }
+.hc-jump-below { bottom: 6px; }
+.hc-jump-mention { background: #d97706; }
+.hc-jump:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+/* The chat section is the positioning context for the jump chips. */
+.hc-chat { position: relative; }
