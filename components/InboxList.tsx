@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import type { Conversation } from '@/lib/inbox'
+import { MessageMenu, useLongPress } from './MessageActions'
 
 /** "3 分钟前" style, matching how the rest of the app talks about time. */
 function relTime(ts: number): string {
@@ -28,7 +29,7 @@ function relTime(ts: number): string {
  */
 export function InboxList({ conversations }: { conversations: Conversation[] }) {
   const router = useRouter()
-  const [menuFor, setMenuFor] = useState<string | null>(null)
+  const [menu, setMenu] = useState<{ conversation: Conversation; point: { x: number; y: number } } | null>(null)
   const [busy, setBusy] = useState(false)
 
   async function toggle(id: string, field: 'pinned' | 'muted') {
@@ -43,7 +44,7 @@ export function InboxList({ conversations }: { conversations: Conversation[] }) 
       router.refresh()
     } finally {
       setBusy(false)
-      setMenuFor(null)
+      setMenu(null)
     }
   }
 
@@ -68,62 +69,99 @@ export function InboxList({ conversations }: { conversations: Conversation[] }) 
             : ''
         return (
           <div key={conversation.id} className="hc-inbox-row-wrap">
-            <Link
-              className="hc-list-row hc-inbox-row"
+            <InboxRow
               href={href}
-              onContextMenu={(event) => {
-                event.preventDefault()
-                setMenuFor(conversation.id)
-              }}
-            >
-              <span className="hc-avatar hc-avatar-soft" aria-hidden="true">
-                {conversation.title.slice(0, 1).toUpperCase()}
-              </span>
-              <span className="hc-list-main hc-inbox-main">
-                <span className="hc-inbox-top">
-                  <span className="hc-inbox-title">
-                    {conversation.pinned ? <span className="hc-inbox-pin">📌</span> : null}
-                    {conversation.kind === 'group' ? `# ${conversation.title}` : conversation.title}
-                  </span>
-                  <span className="hc-inbox-time">{relTime(conversation.lastAt)}</span>
-                </span>
-                <span className="hc-inbox-preview">
-                  {conversation.muted ? <span className="hc-inbox-muted">静音</span> : null}
-                  {author}
-                  {preview}
-                </span>
-              </span>
-              {badge > 0 ? (
-                <span className="hc-badge-dot" aria-label={`${badge} 条未读`}>
-                  {badge > 99 ? '99+' : badge}
-                </span>
-              ) : null}
-              <button
-                type="button"
-                className="hc-inbox-more"
-                aria-label="会话设置"
-                onClick={(event) => {
-                  event.preventDefault()
-                  event.stopPropagation()
-                  setMenuFor(menuFor === conversation.id ? null : conversation.id)
-                }}
-              >
-                ⋯
-              </button>
-            </Link>
-            {menuFor === conversation.id ? (
-              <div className="hc-inbox-menu">
-                <button type="button" onClick={() => toggle(conversation.id, 'pinned')}>
-                  {conversation.pinned ? '取消置顶' : '置顶'}
-                </button>
-                <button type="button" onClick={() => toggle(conversation.id, 'muted')}>
-                  {conversation.muted ? '取消免打扰' : '免打扰'}
-                </button>
-              </div>
-            ) : null}
+              title={conversation.kind === 'group' ? `# ${conversation.title}` : conversation.title}
+              initial={conversation.title.slice(0, 1).toUpperCase()}
+              pinned={conversation.pinned}
+              muted={conversation.muted}
+              badge={badge}
+              author={author}
+              preview={preview}
+              time={relTime(conversation.lastAt)}
+              onOpenMenu={(point) => setMenu({ conversation, point })}
+            />
           </div>
         )
       })}
+      {menu ? (
+        <MessageMenu
+          point={menu.point}
+          onClose={() => setMenu(null)}
+          actions={[
+            {
+              label: menu.conversation.pinned ? '取消置顶' : '置顶',
+              onSelect: () => toggle(menu.conversation.id, 'pinned'),
+            },
+            {
+              label: menu.conversation.muted ? '取消免打扰' : '免打扰',
+              onSelect: () => toggle(menu.conversation.id, 'muted'),
+            },
+          ]}
+        />
+      ) : null}
     </div>
+  )
+}
+
+/**
+ * One inbox row. Split out so the long-press handlers are not rebuilt on every render of
+ * the list, and so the menu opens at the pointer rather than at a fixed offset — the
+ * previous version always placed it 44px below the row's top-right corner, which could
+ * put it nowhere near what the user pressed.
+ */
+function InboxRow({
+  href,
+  title,
+  initial,
+  pinned,
+  muted,
+  badge,
+  author,
+  preview,
+  time,
+  onOpenMenu,
+}: {
+  href: string
+  title: string
+  initial: string
+  pinned: boolean
+  muted: boolean
+  badge: number
+  author: string
+  preview: string
+  time: string
+  onOpenMenu: (point: { x: number; y: number }) => void
+}) {
+  const longPress = useLongPress(onOpenMenu)
+  return (
+    <Link
+      className="hc-list-row hc-inbox-row"
+      href={href}
+      {...longPress}
+    >
+      <span className="hc-avatar hc-avatar-soft" aria-hidden="true">
+        {initial}
+      </span>
+      <span className="hc-list-main hc-inbox-main">
+        <span className="hc-inbox-top">
+          <span className="hc-inbox-title">
+            {pinned ? <span className="hc-inbox-pin">📌</span> : null}
+            {title}
+          </span>
+          <span className="hc-inbox-time">{time}</span>
+        </span>
+        <span className="hc-inbox-preview">
+          {muted ? <span className="hc-inbox-muted">静音</span> : null}
+          {author}
+          {preview}
+        </span>
+      </span>
+      {badge > 0 ? (
+        <span className="hc-badge-dot" aria-label={`${badge} 条未读`}>
+          {badge > 99 ? '99+' : badge}
+        </span>
+      ) : null}
+    </Link>
   )
 }

@@ -729,46 +729,6 @@ body:has(.hc-app[data-theme="light"]) { background: #f5f7fb; }
   line-height: 20px;
   text-align: center;
 }
-.hc-inbox-more {
-  flex: none;
-  align-self: center;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: inherit;
-  opacity: .45;
-  cursor: pointer;
-}
-.hc-inbox-more:hover { background: rgba(15, 23, 42, .06); opacity: .8; }
-.hc-inbox-menu {
-  position: absolute;
-  right: 8px;
-  top: 44px;
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  min-width: 120px;
-  padding: 4px;
-  border-radius: 10px;
-  background: var(--hc-surface, #fff);
-  box-shadow: 0 10px 30px rgba(15, 23, 42, .18);
-}
-.hc-inbox-menu button {
-  border: 0;
-  background: none;
-  padding: 8px 10px;
-  border-radius: 7px;
-  text-align: left;
-  font: inherit;
-  font-size: 13px;
-  color: inherit;
-  cursor: pointer;
-}
-.hc-inbox-menu button:hover { background: rgba(15, 23, 42, .06); }
-.hc-app[data-theme="dark"] .hc-inbox-menu { box-shadow: 0 10px 30px rgba(0, 0, 0, .5); }
-.hc-app[data-theme="dark"] .hc-inbox-menu button:hover { background: rgba(255, 255, 255, .08); }
 .hc-app[data-theme="dark"] .hc-inbox-muted { background: rgba(255, 255, 255, .12); }
 
 /* ---- Message quote / forward / mention ---- */
@@ -792,28 +752,6 @@ body:has(.hc-app[data-theme="light"]) { background: #f5f7fb; }
   box-shadow: inset 3px 0 0 var(--hc-primary, #3b82f6);
 }
 
-.hc-message-actions {
-  display: flex;
-  gap: 10px;
-  margin-top: 4px;
-  opacity: 0;
-  transition: opacity .12s ease;
-}
-.hc-message:hover .hc-message-actions,
-.hc-message:focus-within .hc-message-actions { opacity: .7; }
-/* Touch devices have no hover: keep the actions reachable. */
-@media (hover: none) {
-  .hc-message-actions { opacity: .55; }
-}
-.hc-message-actions button {
-  border: 0;
-  background: none;
-  padding: 0;
-  font: inherit;
-  font-size: 12px;
-  color: var(--hc-primary, #3b82f6);
-  cursor: pointer;
-}
 
 /* The "replying to…" strip above the composer. */
 .hc-quote-bar {
@@ -865,3 +803,74 @@ body:has(.hc-app[data-theme="light"]) { background: #f5f7fb; }
 .hc-app[data-theme="dark"] .hc-quote-bar { background: rgba(255, 255, 255, .07); }
 .hc-app[data-theme="dark"] .hc-forward-item:hover { background: rgba(255, 255, 255, .07); }
 .hc-app[data-theme="dark"] .hc-forward-item-on { background: rgba(59, 130, 246, .22); }
+
+/* ---- Context menu (opens AT the pointer, never at a fixed offset) ---- */
+.hc-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+}
+.hc-context-menu {
+  position: fixed;
+  z-index: 71;
+  display: flex;
+  flex-direction: column;
+  min-width: 132px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--hc-surface, #fff);
+  box-shadow: 0 12px 34px rgba(15, 23, 42, .22);
+}
+.hc-context-item {
+  border: 0;
+  background: none;
+  padding: 9px 11px;
+  border-radius: 7px;
+  text-align: left;
+  font: inherit;
+  font-size: 14px;
+  color: inherit;
+  cursor: pointer;
+}
+.hc-context-item:hover { background: rgba(15, 23, 42, .06); }
+.hc-context-danger { color: #dc2626; }
+.hc-app[data-theme="dark"] .hc-context-menu { box-shadow: 0 12px 34px rgba(0, 0, 0, .55); }
+.hc-app[data-theme="dark"] .hc-context-item:hover { background: rgba(255, 255, 255, .08); }
+
+/* ---- @ picker ---- */
+.hc-mention-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: 200px;
+  overflow-y: auto;
+  margin-bottom: 6px;
+  border-radius: 12px;
+  background: var(--hc-surface, #fff);
+  box-shadow: 0 -6px 24px rgba(15, 23, 42, .14);
+}
+.hc-mention-item {
+  border: 0;
+  background: none;
+  padding: 9px 12px;
+  text-align: left;
+  font: inherit;
+  font-size: 14px;
+  color: inherit;
+  cursor: pointer;
+}
+.hc-mention-item-on { background: rgba(59, 130, 246, .14); }
+.hc-mention-at { opacity: .45; margin-right: 2px; }
+.hc-app[data-theme="dark"] .hc-mention-panel { box-shadow: 0 -6px 24px rgba(0, 0, 0, .5); }
+.hc-app[data-theme="dark"] .hc-mention-item-on { background: rgba(59, 130, 246, .26); }
+
+/* The back control is a button now (it may use history), so give it the old link look. */
+button.hc-back {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  opacity: .75;
+}
+button.hc-back:hover { opacity: 1; }

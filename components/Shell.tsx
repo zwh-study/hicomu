@@ -7,6 +7,7 @@ import { BottomTabs } from './BottomTabs'
 import { SideNav } from './SideNav'
 import { CommunitySwitcher } from './CommunitySwitcher'
 import { MessageBanner } from './MessageBanner'
+import { NavCounter } from './NavCounter'
 
 // Fallbacks used outside a themed community (消息 / 我的 / ingress).
 const PERSONAL_BG = { light: '#f5f7fb', dark: '#0f172a' }
@@ -89,6 +90,7 @@ export function Shell({
       {/* Global: a message from anywhere slides down over whatever page you are on.
           Lives above the frame so it is not clipped by the scroll container. */}
       <MessageBanner currentUserId={user.username} />
+      <NavCounter />
       <div className="hc-frame">
         <SideNav current={insideCommunity ? current : null} communities={communities} roles={roles} />
         <div className="hc-col">

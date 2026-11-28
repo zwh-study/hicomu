@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { DMMessage, MessageRef } from '@/lib/types'
 import { ForwardSheet } from './ForwardSheet'
+import { MessageMenu, useLongPress } from './MessageActions'
 
 const POLL_MS = 3000
 const MAX_BODY = 4000
@@ -51,6 +52,7 @@ export function DMChat({
   const [sending, setSending] = useState(false)
   const [quoting, setQuoting] = useState<DMMessage | null>(null)
   const [forwarding, setForwarding] = useState<DMMessage | null>(null)
+  const [menu, setMenu] = useState<{ message: DMMessage; point: { x: number; y: number } } | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
 
   // Same visibility-gated polling as the group chat; the thread id in the deps means a
@@ -120,27 +122,12 @@ export function DMChat({
       <div className="hc-messages" ref={listRef}>
         {messages.length === 0 ? <p className="hc-empty-line">还没有消息，打个招呼吧。</p> : null}
         {messages.map((message) => (
-          <div
+          <DMBubble
             key={message.id}
-            className={message.from === currentUser ? 'hc-message hc-message-mine' : 'hc-message'}
-          >
-            {message.quote ? (
-              <div className="hc-message-quote">
-                <span className="hc-message-quote-author">{message.quote.author}</span>
-                <span className="hc-message-quote-text">{message.quote.excerpt}</span>
-              </div>
-            ) : null}
-            <span className="hc-message-from">{message.from}</span>
-            <p>{message.body}</p>
-            <div className="hc-message-actions">
-              <button type="button" onClick={() => setQuoting(message)}>
-                引用
-              </button>
-              <button type="button" onClick={() => setForwarding(message)}>
-                转发
-              </button>
-            </div>
-          </div>
+            message={message}
+            mine={message.from === currentUser}
+            onOpenMenu={(point) => setMenu({ message, point })}
+          />
         ))}
       </div>
       <div className="hc-chat-composer">
@@ -182,6 +169,40 @@ export function DMChat({
       {forwarding ? (
         <ForwardSheet text={forwarding.body} from={forwarding.from} onClose={() => setForwarding(null)} />
       ) : null}
+      {menu ? (
+        <MessageMenu
+          point={menu.point}
+          onClose={() => setMenu(null)}
+          actions={[
+            { label: '引用', onSelect: () => setQuoting(menu.message) },
+            { label: '转发', onSelect: () => setForwarding(menu.message) },
+          ]}
+        />
+      ) : null}
     </section>
+  )
+}
+
+function DMBubble({
+  message,
+  mine,
+  onOpenMenu,
+}: {
+  message: DMMessage
+  mine: boolean
+  onOpenMenu: (point: { x: number; y: number }) => void
+}) {
+  const longPress = useLongPress(onOpenMenu)
+  return (
+    <div className={mine ? 'hc-message hc-message-mine' : 'hc-message'} {...longPress}>
+      {message.quote ? (
+        <div className="hc-message-quote">
+          <span className="hc-message-quote-author">{message.quote.author}</span>
+          <span className="hc-message-quote-text">{message.quote.excerpt}</span>
+        </div>
+      ) : null}
+      <span className="hc-message-from">{message.from}</span>
+      <p>{message.body}</p>
+    </div>
   )
 }

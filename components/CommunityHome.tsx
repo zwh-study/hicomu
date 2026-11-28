@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import type { Community, CommunityManifest, Membership, PluginManifest, Prefs } from '@/lib/types'
 import { CommunityViewSettings } from './CommunityViewSettings'
+import { NavCounter } from './NavCounter'
 
 // The pinned "社区大群" entry points at the built-in chat plugin; that plugin's own
 // home-module surface is skipped below so the portal does not show it twice.
