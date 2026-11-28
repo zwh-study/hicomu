@@ -622,3 +622,246 @@ body:has(.hc-app[data-theme="light"]) { background: #f5f7fb; }
 .hc-app[data-theme="dark"] .hc-report-row,
 .hc-app[data-theme="dark"] .hc-plugin-row { border-top-color: rgba(255, 255, 255, .1); }
 .hc-app[data-theme="dark"] .hc-color-input { border-color: rgba(255, 255, 255, .16); }
+
+/* ---- Chat batch: banner, inbox rows, icon button ---- */
+
+/* The top banner slides in over the whole app. It is a <button> so a tap anywhere
+   opens the conversation and it is keyboard reachable for free. */
+.hc-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  padding-top: calc(10px + env(safe-area-inset-top, 0px));
+  border: 0;
+  border-bottom: 1px solid rgba(15, 23, 42, .08);
+  background: var(--hc-surface, #fff);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, .12);
+  animation: hc-banner-in .18s ease-out;
+}
+.hc-banner:focus-visible { outline: 2px solid var(--hc-primary, #3b82f6); outline-offset: -2px; }
+@keyframes hc-banner-in {
+  from { transform: translateY(-100%); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hc-banner { animation: none; }
+}
+.hc-banner-avatar {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--hc-primary, #3b82f6);
+  color: #fff;
+  font-weight: 700;
+  font-size: 14px;
+}
+.hc-banner-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.hc-banner-title { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hc-banner-preview { font-size: 13px; opacity: .65; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hc-banner-close { flex: none; opacity: .35; font-size: 18px; }
+.hc-app[data-theme="dark"] .hc-banner { border-bottom-color: rgba(255, 255, 255, .1); }
+
+/* The "+" that replaces the always-open new-DM form. */
+.hc-icon-button {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid rgba(15, 23, 42, .1);
+  background: var(--hc-surface, #fff);
+  color: var(--hc-primary, #3b82f6);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+.hc-icon-button:hover { background: rgba(15, 23, 42, .05); }
+.hc-icon-button:focus-visible { outline: 2px solid var(--hc-primary, #3b82f6); outline-offset: 2px; }
+.hc-app[data-theme="dark"] .hc-icon-button { border-color: rgba(255, 255, 255, .16); }
+
+/* Inbox rows: title + time on one line, preview + badge under it. */
+.hc-inbox-row-wrap { position: relative; }
+.hc-inbox-row { align-items: flex-start; }
+.hc-inbox-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.hc-inbox-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.hc-inbox-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hc-inbox-pin { margin-right: 4px; font-size: 11px; }
+.hc-inbox-time { flex: none; font-size: 11px; opacity: .5; }
+.hc-inbox-preview {
+  font-size: 13px;
+  opacity: .6;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hc-inbox-muted {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, .08);
+  font-size: 11px;
+}
+.hc-badge-dot {
+  flex: none;
+  align-self: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: #e54545;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+}
+.hc-inbox-more {
+  flex: none;
+  align-self: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  opacity: .45;
+  cursor: pointer;
+}
+.hc-inbox-more:hover { background: rgba(15, 23, 42, .06); opacity: .8; }
+.hc-inbox-menu {
+  position: absolute;
+  right: 8px;
+  top: 44px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  min-width: 120px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--hc-surface, #fff);
+  box-shadow: 0 10px 30px rgba(15, 23, 42, .18);
+}
+.hc-inbox-menu button {
+  border: 0;
+  background: none;
+  padding: 8px 10px;
+  border-radius: 7px;
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  cursor: pointer;
+}
+.hc-inbox-menu button:hover { background: rgba(15, 23, 42, .06); }
+.hc-app[data-theme="dark"] .hc-inbox-menu { box-shadow: 0 10px 30px rgba(0, 0, 0, .5); }
+.hc-app[data-theme="dark"] .hc-inbox-menu button:hover { background: rgba(255, 255, 255, .08); }
+.hc-app[data-theme="dark"] .hc-inbox-muted { background: rgba(255, 255, 255, .12); }
+
+/* ---- Message quote / forward / mention ---- */
+
+.hc-message-quote {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-bottom: 6px;
+  padding: 5px 8px;
+  border-left: 3px solid var(--hc-primary, #3b82f6);
+  border-radius: 6px;
+  background: rgba(15, 23, 42, .05);
+  font-size: 12px;
+}
+.hc-message-quote-author { font-weight: 600; opacity: .75; }
+.hc-message-quote-text { opacity: .6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A message that @-mentions me gets a quiet edge, not a shout. */
+.hc-message-mention {
+  box-shadow: inset 3px 0 0 var(--hc-primary, #3b82f6);
+}
+
+.hc-message-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+  opacity: 0;
+  transition: opacity .12s ease;
+}
+.hc-message:hover .hc-message-actions,
+.hc-message:focus-within .hc-message-actions { opacity: .7; }
+/* Touch devices have no hover: keep the actions reachable. */
+@media (hover: none) {
+  .hc-message-actions { opacity: .55; }
+}
+.hc-message-actions button {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-size: 12px;
+  color: var(--hc-primary, #3b82f6);
+  cursor: pointer;
+}
+
+/* The "replying to…" strip above the composer. */
+.hc-quote-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--hc-primary, #3b82f6);
+  border-radius: 6px;
+  background: rgba(15, 23, 42, .05);
+  font-size: 12px;
+}
+.hc-quote-bar-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .7; }
+.hc-quote-bar-close {
+  flex: none;
+  border: 0;
+  background: none;
+  font-size: 16px;
+  line-height: 1;
+  opacity: .5;
+  cursor: pointer;
+  color: inherit;
+}
+
+/* Forward picker */
+.hc-forward-preview { margin: 0 0 10px; }
+.hc-forward-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 40vh;
+  overflow-y: auto;
+  margin-bottom: 10px;
+}
+.hc-forward-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.hc-forward-item:hover { background: rgba(15, 23, 42, .05); }
+.hc-forward-item-on { background: rgba(59, 130, 246, .12); }
+
+.hc-app[data-theme="dark"] .hc-message-quote,
+.hc-app[data-theme="dark"] .hc-quote-bar { background: rgba(255, 255, 255, .07); }
+.hc-app[data-theme="dark"] .hc-forward-item:hover { background: rgba(255, 255, 255, .07); }
+.hc-app[data-theme="dark"] .hc-forward-item-on { background: rgba(59, 130, 246, .22); }

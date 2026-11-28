@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import type { DMMessage } from '@/lib/types'
+import type { DMMessage, MessageRef } from '@/lib/types'
+import { ForwardSheet } from './ForwardSheet'
 
 const POLL_MS = 3000
 const MAX_BODY = 4000
@@ -27,6 +28,14 @@ async function errorText(res: Response, fallback: string): Promise<string> {
   return fallback
 }
 
+function toQuote(message: DMMessage): MessageRef {
+  return {
+    id: message.id,
+    author: message.from,
+    excerpt: message.body.replace(/\s+/g, ' ').trim().slice(0, 120),
+  }
+}
+
 export function DMChat({
   threadId,
   initial,
@@ -40,6 +49,8 @@ export function DMChat({
   const [body, setBody] = useState('')
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
+  const [quoting, setQuoting] = useState<DMMessage | null>(null)
+  const [forwarding, setForwarding] = useState<DMMessage | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
 
   // Same visibility-gated polling as the group chat; the thread id in the deps means a
@@ -61,6 +72,8 @@ export function DMChat({
       if (document.visibilityState === 'visible') void refresh()
     }
     document.addEventListener('visibilitychange', onVisibility)
+    // Opening the thread counts as reading it.
+    void fetch(`/api/dm/${threadId}`, { method: 'PATCH' }).catch(() => {})
     return () => {
       cancelled = true
       window.clearInterval(timer)
@@ -80,16 +93,19 @@ export function DMChat({
     setError('')
     setSending(true)
     try {
+      const payload: { body: string; quote?: MessageRef } = { body }
+      if (quoting) payload.quote = toQuote(quoting)
       const res = await fetch(`/api/dm/${threadId}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ body }),
+        body: JSON.stringify(payload),
       })
       if (!res.ok) {
         setError(await errorText(res, '发送失败，请稍后再试'))
         return
       }
       setBody('')
+      setQuoting(null)
       const next = await loadThread(threadId)
       if (next) setMessages(next)
     } catch {
@@ -108,12 +124,42 @@ export function DMChat({
             key={message.id}
             className={message.from === currentUser ? 'hc-message hc-message-mine' : 'hc-message'}
           >
+            {message.quote ? (
+              <div className="hc-message-quote">
+                <span className="hc-message-quote-author">{message.quote.author}</span>
+                <span className="hc-message-quote-text">{message.quote.excerpt}</span>
+              </div>
+            ) : null}
             <span className="hc-message-from">{message.from}</span>
             <p>{message.body}</p>
+            <div className="hc-message-actions">
+              <button type="button" onClick={() => setQuoting(message)}>
+                引用
+              </button>
+              <button type="button" onClick={() => setForwarding(message)}>
+                转发
+              </button>
+            </div>
           </div>
         ))}
       </div>
       <div className="hc-chat-composer">
+        {quoting ? (
+          <div className="hc-quote-bar">
+            <span className="hc-quote-bar-text">
+              引用 <b>{quoting.from}</b>：{quoting.body.slice(0, 40)}
+              {quoting.body.length > 40 ? '…' : ''}
+            </span>
+            <button
+              type="button"
+              className="hc-quote-bar-close"
+              aria-label="取消引用"
+              onClick={() => setQuoting(null)}
+            >
+              ×
+            </button>
+          </div>
+        ) : null}
         <form className="hc-chat-composer-row" onSubmit={send}>
           <input
             className="hc-input"
@@ -133,6 +179,9 @@ export function DMChat({
           </p>
         ) : null}
       </div>
+      {forwarding ? (
+        <ForwardSheet text={forwarding.body} from={forwarding.from} onClose={() => setForwarding(null)} />
+      ) : null}
     </section>
   )
 }

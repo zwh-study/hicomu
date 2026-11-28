@@ -21,7 +21,14 @@ async function errorText(res: Response, fallback: string): Promise<string> {
  * already share a (non-hidden) community or a DM relation exists, so a rejection is a
  * normal outcome, not a bug: it is shown verbatim with a hint about how to fix it.
  */
-export function NewDMForm({ contacts }: { contacts: { username: string; displayName: string }[] }) {
+export function NewDMForm({
+  contacts,
+  onDone,
+}: {
+  contacts: { username: string; displayName: string }[]
+  /** Called after a successful send, so a host sheet can close itself. */
+  onDone?: () => void
+}) {
   const [to, setTo] = useState('')
   const [body, setBody] = useState('')
   const [error, setError] = useState('')
@@ -47,6 +54,7 @@ export function NewDMForm({ contacts }: { contacts: { username: string; displayN
       setBody('')
       // The new thread now exists in the server-rendered list.
       router.refresh()
+      onDone?.()
     } catch {
       setError('网络异常，请稍后再试')
     } finally {
