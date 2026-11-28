@@ -76,6 +76,7 @@ export function CreateCommunityForm() {
 
   return (
     <section className="hc-card">
+      <h2 className="hc-section-title">创建社区</h2>
       <form className="hc-form" onSubmit={submit}>
         <label className="hc-field">
           社区名称
@@ -121,7 +122,7 @@ export function CreateCommunityForm() {
         <button className="hc-button" type="submit" disabled={busy || !filled}>
           {busy ? '创建中…' : '创建'}
         </button>
-        <p className="hc-hint">地址创建后不可修改；加入别人的社区请从邀请链接或社区页进入。</p>
+        <p className="hc-hint">地址创建后不可修改。</p>
       </form>
     </section>
   )

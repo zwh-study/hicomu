@@ -134,6 +134,27 @@ export async function listInvites(communityId: string): Promise<InviteCode[]> {
   return (await loadInvites()).filter((invite) => invite.communityId === communityId)
 }
 
+/**
+ * Which community an invite code belongs to, WITHOUT the caller identifying themselves
+ * as a member of anything.
+ *
+ * This exists because the join card must be reachable from a page the visitor has no
+ * access to yet: the code is the whole credential (design §6.1 — a link bearing a code
+ * is a capability). It deliberately reveals only the community id, never the invite's
+ * owner, uses, or expiry, so a wrong guess learns nothing beyond "no such code".
+ *
+ * Returns null for an unknown, expired, or exhausted code — the caller must treat all
+ * three identically, or the difference becomes an oracle.
+ */
+export async function lookupInviteCommunity(code: string, now = Date.now()): Promise<string | null> {
+  const wanted = code.trim().toUpperCase()
+  if (!wanted) return null
+  const invite = (await loadInvites()).find((item) => item.code === wanted)
+  if (!invite) return null
+  if (invite.expiresAt <= now || invite.uses >= invite.maxUses) return null
+  return invite.communityId
+}
+
 export async function revokeInvite(input: { code: string; actor: string }): Promise<void> {
   const invites = await loadInvites()
   const invite = invites.find((item) => item.code === input.code)

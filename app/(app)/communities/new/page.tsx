@@ -1,22 +1,37 @@
 import Link from 'next/link'
 import { requireUser } from '@/lib/session'
 import { CreateCommunityForm } from '@/components/CreateCommunityForm'
+import { JoinByCode } from '@/components/JoinByCode'
 
 /**
- * Only creating a new community lives here. Joining an existing one happens through that
- * community's `/c/<slug>` page (the invite-code card) — the switcher's
- * "创建或加入社区" lands here because a join link carries its own code.
+ * The landing page behind the switcher's "创建或加入社区".
+ *
+ * It must serve BOTH halves of that label. It used to offer only creation, so anyone
+ * handed a bare invite code had nowhere to type it — the join card lived on a
+ * community page they could not reach without already knowing the slug.
+ *
+ * Joining is deliberately two panels, not one form: the code identifies a community,
+ * and that community page owns the actual join (which may be private). `?code=` lets a
+ * link prefill the box without the link having to know the slug either.
  */
-export default async function NewCommunityPage() {
+export default async function NewCommunityPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ code?: string | string[] }>
+}) {
   await requireUser()
+  const raw = (await searchParams).code
+  const code = (Array.isArray(raw) ? raw[0] : raw)?.slice(0, 64) ?? ''
+
   return (
     <section>
       <div className="hc-page-head">
         <Link className="hc-back" href="/me">
           ← 我的
         </Link>
+        <h1 className="hc-page-title">创建或加入社区</h1>
       </div>
-      <h1 className="hc-page-title">创建社区</h1>
+      <JoinByCode initialCode={code} />
       <CreateCommunityForm />
     </section>
   )

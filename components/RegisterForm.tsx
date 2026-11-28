@@ -22,23 +22,30 @@ export function RegisterForm() {
   const [username, setUsername] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
   const [invite, setInvite] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const router = useRouter()
 
-  const filled = username.trim() !== '' && password !== '' && invite.trim() !== ''
+  const filled = username.trim() !== '' && password !== '' && confirm !== '' && invite.trim() !== ''
+  const mismatch = confirm !== '' && password !== confirm
 
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (busy || !filled) return
-    // Catch the two rules we can quote precisely; anything else is the server's word.
+    // Catch the rules we can quote precisely; anything else is the server's word.
     if (!USERNAME_RE.test(username.trim())) {
       setError('用户名需为 3-24 位小写字母、数字或下划线')
       return
     }
     if (password.length < 8) {
       setError('密码至少 8 位')
+      return
+    }
+    // Checked here, BEFORE the request: a typo must not burn the single-use invite.
+    if (password !== confirm) {
+      setError('两次输入的密码不一致')
       return
     }
     setError('')
@@ -119,6 +126,19 @@ export function RegisterForm() {
             autoComplete="new-password"
           />
         </label>
+        <label className="hc-field">
+          再输一次密码
+          <input
+            className="hc-input"
+            type="password"
+            value={confirm}
+            onChange={(event) => setConfirm(event.target.value)}
+            placeholder="与上面一致"
+            autoComplete="new-password"
+            aria-invalid={mismatch || undefined}
+          />
+        </label>
+        {mismatch ? <p className="hc-hint">两次输入的密码不一致</p> : null}
         {error ? (
           <p className="hc-error" role="alert">
             {error}
