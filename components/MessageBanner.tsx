@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import type { Conversation } from '@/lib/inbox'
+import { Avatar } from './Avatar'
 
 /** How long a banner lingers before sliding away on its own. */
 const VISIBLE_MS = 5000
@@ -111,9 +112,12 @@ export function MessageBanner({ currentUserId }: { currentUserId: string }) {
           router.refresh()
         }}
       >
-        <span className="hc-banner-avatar" aria-hidden="true">
-          {shown.title.slice(0, 1).toUpperCase()}
-        </span>
+        <Avatar
+          className="hc-banner-avatar"
+          name={shown.title}
+          color={shown.avatarColor}
+          image={shown.avatarImage}
+        />
         <span className="hc-banner-body">
           <span className="hc-banner-title">{shown.kind === 'group' ? `# ${shown.title}` : shown.title}</span>
           <span className="hc-banner-preview">

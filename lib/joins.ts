@@ -5,12 +5,12 @@ import { findUser } from './users'
 import { shortCode } from './ids'
 import { appendCommunityAudit, appendSiteAudit } from './audit'
 import { joinPluginId as resolveJoinPluginId, loadCommunityManifest } from './plugins/host'
-import type { Community, InviteCode, User } from './types'
+import type { Space, InviteCode, User } from './types'
 
 type InvitesFile = { invites: InviteCode[] }
 
 export interface JoinContext {
-  community: Community
+  community: Space
   user: User
   input: unknown
 }
@@ -26,11 +26,11 @@ export interface JoinPlugin {
 }
 
 async function loadInvites(): Promise<InviteCode[]> {
-  return (await readJson<InvitesFile>(p.communityInvites(), { invites: [] })).invites
+  return (await readJson<InvitesFile>(p.spaceInvites(), { invites: [] })).invites
 }
 
 async function saveInvites(invites: InviteCode[]): Promise<void> {
-  await writeJsonAtomic(p.communityInvites(), { invites })
+  await writeJsonAtomic(p.spaceInvites(), { invites })
 }
 
 const inviteCodePlugin: JoinPlugin = {
@@ -39,16 +39,16 @@ const inviteCodePlugin: JoinPlugin = {
     const code = typeof input === 'object' && input !== null ? (input as { code?: unknown }).code : undefined
     if (typeof code !== 'string' || !code.trim()) return { action: 'deny', reason: 'invalid_invite' }
     const invites = await loadInvites()
-    const invite = invites.find((item) => item.code === code.trim().toUpperCase() && item.communityId === community.id)
+    const invite = invites.find((item) => item.code === code.trim().toUpperCase() && item.spaceId === community.id)
     if (!invite || invite.expiresAt <= Date.now() || invite.uses >= invite.maxUses) {
       return { action: 'deny', reason: 'invalid_invite' }
     }
     return {
       action: 'allow',
       consume: async () => {
-        await withLock(p.communityInvites(), async () => {
+        await withLock(p.spaceInvites(), async () => {
           const current = await loadInvites()
-          const found = current.find((item) => item.code === invite.code && item.communityId === invite.communityId)
+          const found = current.find((item) => item.code === invite.code && item.spaceId === invite.spaceId)
           if (!found || found.expiresAt <= Date.now() || found.uses >= found.maxUses) throw new Error('invalid_invite')
           found.uses += 1
           await saveInvites(current)
@@ -61,11 +61,11 @@ const inviteCodePlugin: JoinPlugin = {
 const joinPlugins: Record<string, JoinPlugin> = { 'invite-code': inviteCodePlugin }
 
 export async function attemptJoin(input: {
-  communityId: string
+  spaceId: string
   username: string
   input: unknown
 }): Promise<{ status: 'joined' | 'already' }> {
-  const community = await getCommunityById(input.communityId)
+  const community = await getCommunityById(input.spaceId)
   if (!community || community.hiddenAt) throw new Error('community_not_found')
   const existing = await getMembership(community.id, input.username)
   if (existing) throw new Error('already_member')
@@ -99,28 +99,28 @@ export async function attemptJoin(input: {
 }
 
 export async function mintInvite(input: {
-  communityId: string
+  spaceId: string
   actor: string
   maxUses?: number
   ttlMs?: number
 }): Promise<string> {
-  const membership = await getMembership(input.communityId, input.actor)
+  const membership = await getMembership(input.spaceId, input.actor)
   if (!membership || (membership.role !== 'owner' && membership.role !== 'admin')) {
     throw new Error('forbidden')
   }
-  return withLock(p.communityInvites(), async () => {
+  return withLock(p.spaceInvites(), async () => {
     const invites = await loadInvites()
     const code = shortCode(8)
     invites.push({
       code,
-      communityId: input.communityId,
+      spaceId: input.spaceId,
       createdBy: input.actor,
       expiresAt: Date.now() + (input.ttlMs ?? 7 * 24 * 60 * 60 * 1000),
       maxUses: input.maxUses ?? 20,
       uses: 0,
     })
     await saveInvites(invites)
-    await appendCommunityAudit(input.communityId, {
+    await appendCommunityAudit(input.spaceId, {
       actor: input.actor,
       action: 'invite.mint',
       targetType: 'invite',
@@ -130,8 +130,8 @@ export async function mintInvite(input: {
   })
 }
 
-export async function listInvites(communityId: string): Promise<InviteCode[]> {
-  return (await loadInvites()).filter((invite) => invite.communityId === communityId)
+export async function listInvites(spaceId: string): Promise<InviteCode[]> {
+  return (await loadInvites()).filter((invite) => invite.spaceId === spaceId)
 }
 
 /**
@@ -152,24 +152,24 @@ export async function lookupInviteCommunity(code: string, now = Date.now()): Pro
   const invite = (await loadInvites()).find((item) => item.code === wanted)
   if (!invite) return null
   if (invite.expiresAt <= now || invite.uses >= invite.maxUses) return null
-  return invite.communityId
+  return invite.spaceId
 }
 
 export async function revokeInvite(input: { code: string; actor: string }): Promise<void> {
   const invites = await loadInvites()
   const invite = invites.find((item) => item.code === input.code)
   if (!invite) throw new Error('invalid_invite')
-  const membership = await getMembership(invite.communityId, input.actor)
+  const membership = await getMembership(invite.spaceId, input.actor)
   if (!membership || (membership.role !== 'owner' && membership.role !== 'admin')) {
     throw new Error('forbidden')
   }
-  await withLock(p.communityInvites(), async () => {
+  await withLock(p.spaceInvites(), async () => {
     const current = await loadInvites()
     await saveInvites(
-      current.filter((item) => !(item.code === input.code && item.communityId === invite.communityId)),
+      current.filter((item) => !(item.code === input.code && item.spaceId === invite.spaceId)),
     )
   })
-  await appendCommunityAudit(invite.communityId, {
+  await appendCommunityAudit(invite.spaceId, {
     actor: input.actor,
     action: 'invite.revoke',
     targetType: 'invite',

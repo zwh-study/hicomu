@@ -24,27 +24,27 @@ async function load(): Promise<ReportsFile> {
 }
 
 export async function createReport(input: {
-  communityId: string
+  spaceId: string
   pluginId: string
   contentId: string
   reporter: string
   reason: string
 }): Promise<Report> {
-  const communityId = requireText(input.communityId, 'community_id')
+  const spaceId = requireText(input.spaceId, 'community_id')
   const pluginId = requireText(input.pluginId, 'plugin_id')
   const contentId = requireText(input.contentId, 'content_id')
   const reporter = requireText(input.reporter, 'reporter')
   const reason = requireText(input.reason, 'reason').slice(0, MAX_REASON_LENGTH)
 
   // Hidden communities are treated as gone: nothing should be reportable in one.
-  const community = await getCommunityById(communityId)
+  const community = await getCommunityById(spaceId)
   if (!community || community.hiddenAt !== null) throw new Error('community_not_found')
 
   return withLock(p.reports(), async () => {
     const data = await load()
     const report: Report = {
       id: id(),
-      communityId,
+      spaceId,
       pluginId,
       contentId,
       reporter,
@@ -58,12 +58,12 @@ export async function createReport(input: {
   })
 }
 
-export async function listReports(communityId: string, limit = DEFAULT_LIST_LIMIT): Promise<Report[]> {
+export async function listReports(spaceId: string, limit = DEFAULT_LIST_LIMIT): Promise<Report[]> {
   const capped = Math.max(0, Math.floor(limit))
   const data = await load()
   return data.reports
     .map((report, index) => ({ report, index }))
-    .filter((entry) => entry.report.communityId === communityId)
+    .filter((entry) => entry.report.spaceId === spaceId)
     // Array#sort is stable, but same-millisecond creations would otherwise come back
     // oldest-first, so break ties by insertion order (later insert = newer).
     .sort((left, right) => right.report.createdAt - left.report.createdAt || right.index - left.index)
@@ -76,10 +76,10 @@ export async function listReports(communityId: string, limit = DEFAULT_LIST_LIMI
  * view), so using it as an ownership check would make a report older than the cap
  * impossible to resolve. This scans the whole file and never caps.
  */
-export async function getReportById(communityId: string, reportId: string): Promise<Report | null> {
+export async function getReportById(spaceId: string, reportId: string): Promise<Report | null> {
   const data = await load()
   return (
-    data.reports.find((report) => report.communityId === communityId && report.id === reportId) ?? null
+    data.reports.find((report) => report.spaceId === spaceId && report.id === reportId) ?? null
   )
 }
 
@@ -92,7 +92,7 @@ export async function resolveReport(reportId: string, actor: string): Promise<vo
     if (report.status === 'resolved') return
     report.status = 'resolved'
     await writeJsonAtomic(p.reports(), data)
-    await appendCommunityAudit(report.communityId, {
+    await appendCommunityAudit(report.spaceId, {
       actor,
       action: 'report.resolve',
       targetType: 'report',

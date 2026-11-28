@@ -46,7 +46,12 @@ export async function POST(request: Request) {
       name: body.name,
       slug: body.slug,
       intro: body.intro,
-      visibility: body.visibility === 'unlisted' ? 'unlisted' : 'private',
+      visibility:
+        body.visibility === 'public'
+          ? 'public'
+          : body.visibility === 'unlisted'
+            ? 'unlisted'
+            : 'private',
     })
     return json({ community }, { status: 201 })
   } catch (error) {

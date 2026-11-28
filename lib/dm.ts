@@ -3,6 +3,7 @@ import { id } from './ids'
 import { p } from './paths'
 import { appendJsonl, readJson, readJsonl, withLock, writeJsonAtomic } from './store'
 import { loadCommunities, loadMembers } from './communities'
+import { isThreadMediaUrl, MAX_CHAT_IMAGES, normaliseChatMedia } from './media-url'
 import { findUser } from './users'
 import type { DMMessage, DMRelation, DMThread, MessageRef } from './types'
 
@@ -61,7 +62,7 @@ export async function sharedCommunities(a: string, b: string): Promise<string[]>
 }
 
 /** Records a DM relation. Requires a current shared community unless one already exists. */
-async function createRelation(from: string, to: string, originCommunityId?: string): Promise<void> {
+async function createRelation(from: string, to: string, originSpaceId?: string): Promise<void> {
   const pair = pairKey(from, to)
   const key = p.dmRelations()
   if ((await loadRelations()).some((relation) => relation.pair === pair)) return
@@ -69,22 +70,56 @@ async function createRelation(from: string, to: string, originCommunityId?: stri
   // and holding two keys is not needed for a read-only scan.
   const shared = await sharedCommunities(from, to)
   if (shared.length === 0) throw new Error('dm_not_allowed')
-  const origin = originCommunityId && shared.includes(originCommunityId) ? originCommunityId : shared[0]
+  const origin = originSpaceId && shared.includes(originSpaceId) ? originSpaceId : shared[0]
   await withLock(key, async () => {
     const relations = await loadRelations()
     if (relations.some((relation) => relation.pair === pair)) return
-    relations.push({ pair, originCommunityId: origin, createdAt: Date.now() })
+    relations.push({ pair, originSpaceId: origin, createdAt: Date.now() })
     await saveRelations(relations)
   })
 }
 
 /** Explicit "add friend": creates the relation without requiring a message. */
-export async function addFriend(a: string, b: string, originCommunityId?: string): Promise<void> {
+export async function addFriend(a: string, b: string, originSpaceId?: string): Promise<void> {
   if (a === b) throw new Error('cannot_dm_self')
   const [from, to] = [await findUser(a), await findUser(b)]
   if (!from || !to) throw new Error('user_not_found')
   if (await areFriends(a, b)) return
-  await createRelation(a, b, originCommunityId)
+  await createRelation(a, b, originSpaceId)
+}
+
+/**
+ * Open (create if needed) a DM thread without writing a first message.
+ *
+ * "New chat" means "I want to talk to this person", not "here is a sentence". Sending a
+ * forced first message made creating a conversation feel like sending mail. The thread
+ * appears in the inbox with an empty preview as soon as it exists, and the composer is
+ * the place the first message gets typed.
+ *
+ * Idempotent: an existing thread — empty or full — returns its id unchanged. Permission
+ * is the same as `sendDM`: an existing relation, or at least one shared community.
+ */
+export async function openDM(input: {
+  from: string
+  to: string
+  originSpaceId?: string
+}): Promise<{ threadId: string }> {
+  if (input.from === input.to) throw new Error('cannot_dm_self')
+  const [from, to] = [await findUser(input.from), await findUser(input.to)]
+  if (!from || !to) throw new Error('user_not_found')
+  if (!(await areFriends(input.from, input.to))) {
+    await createRelation(input.from, input.to, input.originSpaceId)
+  }
+  const tid = threadId(input.from, input.to)
+  const now = Date.now()
+  await withLock(p.dmIndex(), async () => {
+    const threads = await loadIndex()
+    if (threads.some((thread) => thread.id === tid)) return
+    const [a, b] = pairKey(input.from, input.to).split('|')
+    threads.push({ id: tid, a, b, createdAt: now, lastMessageAt: now })
+    await saveIndex(threads)
+  })
+  return { threadId: tid }
 }
 
 /** A quote excerpt is capped so quoting can never double a message's stored size. */
@@ -99,11 +134,16 @@ export async function sendDM(input: {
   from: string
   to: string
   body: string
-  originCommunityId?: string
+  /** Wire form: unknown, because it comes straight from JSON. Validated below. */
+  media?: unknown
+  originSpaceId?: string
   quote?: MessageRef
 }): Promise<DMMessage> {
   const body = input.body.trim()
-  if (!body) throw new Error('empty_message')
+  const media = normaliseChatMedia(input.media)
+  if (media === null) throw new Error('invalid_media')
+  if (media.length > MAX_CHAT_IMAGES) throw new Error('too_many_media')
+  if (!body && media.length === 0) throw new Error('empty_message')
   if (body.length > MAX_BODY) throw new Error('message_too_long')
   if (input.from === input.to) throw new Error('cannot_dm_self')
   if (input.quote && input.quote.excerpt.length > QUOTE_EXCERPT_MAX) {
@@ -111,13 +151,21 @@ export async function sendDM(input: {
   }
   const [from, to] = [await findUser(input.from), await findUser(input.to)]
   if (!from || !to) throw new Error('user_not_found')
-  if (!(await areFriends(input.from, input.to))) {
-    await createRelation(input.from, input.to, input.originCommunityId)
-  }
+
   const tid = threadId(input.from, input.to)
+  // A DM may only reference its OWN thread's media. The URL is checked against the
+  // deterministic thread id, so a crafted body cannot pull in another conversation.
+  if (media.some((url) => !isThreadMediaUrl(url, tid))) throw new Error('invalid_media')
+
+  if (!(await areFriends(input.from, input.to))) {
+    await createRelation(input.from, input.to, input.originSpaceId)
+  }
   const now = Date.now()
   const message: DMMessage = { id: id(), from: input.from, body, ts: now }
+  if (media.length > 0) message.media = media
   if (input.quote) message.quote = input.quote
+  // An image-only message still needs a useful preview in the inbox.
+  const preview = body ? quoteExcerpt(body) : '[图片]'
 
   await withLock(p.dmIndex(), async () => {
     const threads = await loadIndex()
@@ -126,7 +174,7 @@ export async function sendDM(input: {
       existing.lastMessageAt = now
       // Preview is denormalised into the index so the message list never opens a
       // thread file just to show one line.
-      existing.lastBody = quoteExcerpt(body)
+      existing.lastBody = preview
       existing.lastFrom = input.from
     } else {
       threads.push({
@@ -135,7 +183,7 @@ export async function sendDM(input: {
         b: pairKey(input.from, input.to).split('|')[1],
         createdAt: now,
         lastMessageAt: now,
-        lastBody: quoteExcerpt(body),
+        lastBody: preview,
         lastFrom: input.from,
       })
     }
@@ -188,4 +236,28 @@ export async function listDMMessages(threadId: string, viewer: string): Promise<
   const thread = (await loadIndex()).find((item) => item.id === threadId)
   if (!thread || (thread.a !== viewer && thread.b !== viewer)) throw new Error('forbidden')
   return readJsonl<DMMessage>(p.dmThread(threadId))
+}
+
+/** Same backward paging as `listChatMessagesPage`, with the participant check. */
+export async function listDMMessagesPage(input: {
+  threadId: string
+  viewer: string
+  limit?: number
+  beforeMessageId?: string | null
+}): Promise<{ messages: DMMessage[]; hasMore: boolean }> {
+  const limit = input.limit && input.limit > 0 ? Math.min(input.limit, 100) : 100
+  const thread = (await loadIndex()).find((item) => item.id === input.threadId)
+  if (!thread || (thread.a !== input.viewer && thread.b !== input.viewer)) {
+    throw new Error('forbidden')
+  }
+  const messages = await readJsonl<DMMessage>(p.dmThread(input.threadId))
+
+  let end = messages.length
+  if (input.beforeMessageId) {
+    const index = messages.findIndex((message) => message.id === input.beforeMessageId)
+    if (index === -1) throw new Error('message_not_found')
+    end = index
+  }
+  const start = Math.max(0, end - limit)
+  return { messages: messages.slice(start, end), hasMore: start > 0 }
 }

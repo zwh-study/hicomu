@@ -80,7 +80,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       return apiError('content_not_found', '内容不存在', 404)
     }
     const report = await createReport({
-      communityId: id,
+      spaceId: id,
       pluginId: body.pluginId,
       contentId: body.contentId,
       reporter: user.username,

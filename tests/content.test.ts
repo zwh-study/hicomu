@@ -10,13 +10,14 @@ import {
   hideContent,
   listContentView,
   loadContent,
+  restoreContent,
   updateContent,
 } from '../lib/content'
 import { listCommunityAudit } from '../lib/audit'
 import { p } from '../lib/paths'
 import { readJsonl } from '../lib/store'
 import { officialPlugins } from '../lib/plugins/registry'
-import type { Community, User } from '../lib/types'
+import type { Space, User } from '../lib/types'
 
 let dir: string
 let alice: User
@@ -42,7 +43,7 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true })
 })
 
-async function post(community: Community, author: User, body: string, anonymous = false) {
+async function post(community: Space, author: User, body: string, anonymous = false) {
   return createContent({
     community,
     plugin: officialPlugins.feed,
@@ -104,7 +105,7 @@ describe('content', () => {
     expect(views[0].hiddenAt).not.toBeNull()
   })
 
-  it('hides content from members but keeps it visible to moderators and the author', async () => {
+  it('hides content from members and the author, keeping it only for moderators', async () => {
     const community = await createCommunity({ owner: 'alice', name: 'Hide', slug: 'hide-test' })
     await addMember(community.id, 'bob')
     await addMember(community.id, 'carol')
@@ -114,10 +115,10 @@ describe('content', () => {
 
     // A plain member no longer sees it.
     expect(await listContentView({ community, pluginId: 'feed', viewer: carol })).toHaveLength(0)
-    // The owner (moderator) still does.
+    // The owner (moderator) still does — they are the one who can restore it.
     expect(await listContentView({ community, pluginId: 'feed', viewer: alice })).toHaveLength(1)
-    // So does the author, with hiddenAt set.
-    expect((await listContentView({ community, pluginId: 'feed', viewer: bob }))[0].hiddenAt).not.toBeNull()
+    // The author's own view: hiding is their 删除 action, so the row disappears.
+    expect(await listContentView({ community, pluginId: 'feed', viewer: bob })).toHaveLength(0)
 
     const audit = await listCommunityAudit(community.id)
     expect(audit[0].action).toBe('content.hide')
@@ -153,6 +154,43 @@ describe('content', () => {
     expect(views[0].editedAt).toBe(edited.editedAt)
   })
 
+  it('lets only a moderator restore hidden content, idempotently', async () => {
+    const community = await createCommunity({ owner: 'alice', name: 'Restore', slug: 'restore-test' })
+    await addMember(community.id, 'bob')
+    await addMember(community.id, 'carol')
+    const item = await post(community, bob, '要恢复的')
+    const aliceMembership = (await getMembership(community.id, 'alice'))!
+    const bobMembership = (await getMembership(community.id, 'bob'))!
+    const carolMembership = (await getMembership(community.id, 'carol'))!
+
+    await hideContent({ community, item, actor: alice, membership: aliceMembership })
+    expect(await listContentView({ community, pluginId: 'feed', viewer: carol })).toHaveLength(0)
+    const hidden = (await loadContent(community.id, 'feed')).find((entry) => entry.id === item.id)!
+
+    // A hidden post is a moderation decision; its author cannot quietly put it back.
+    await expect(
+      restoreContent({ community, item: hidden, actor: bob, membership: bobMembership }),
+    ).rejects.toThrow('forbidden')
+    // Nor can an unrelated member.
+    await expect(
+      restoreContent({ community, item: hidden, actor: carol, membership: carolMembership }),
+    ).rejects.toThrow('forbidden')
+
+    await restoreContent({ community, item: hidden, actor: alice, membership: aliceMembership })
+    const views = await listContentView({ community, pluginId: 'feed', viewer: carol })
+    expect(views).toHaveLength(1)
+    expect(views[0].hiddenAt).toBeNull()
+
+    const audit = await listCommunityAudit(community.id)
+    // Audit is newest-first.
+    expect(audit.map((entry) => entry.action)).toEqual(['content.restore', 'content.hide'])
+
+    // Already visible: a second restore must not append another event or audit row.
+    const visible = (await loadContent(community.id, 'feed')).find((entry) => entry.id === item.id)!
+    await restoreContent({ community, item: visible, actor: alice, membership: aliceMembership })
+    expect(await listCommunityAudit(community.id)).toHaveLength(2)
+  })
+
   it('only lets the author or a moderator hide content', async () => {
     const community = await createCommunity({ owner: 'alice', name: 'HidePerm', slug: 'hide-perm' })
     await addMember(community.id, 'bob')
@@ -177,7 +215,7 @@ describe('content', () => {
     })
     expect(clamped.visibility).toBe('members')
 
-    const publicCommunity: Community = { ...community, visibility: 'public' }
+    const publicCommunity: Space = { ...community, visibility: 'public' }
     const openPlugin = { ...officialPlugins.feed, visibility: { default: 'members', max: 'public' } as const }
     const open = await createContent({
       community: publicCommunity,
@@ -241,11 +279,11 @@ describe('content', () => {
     // `bob` is owner of `other`, a plain member-free party in `community`.
     const foreignMembership = (await getMembership(other.id, 'bob'))!
     expect(foreignMembership.role).toBe('owner')
-    expect(foreignMembership.communityId).toBe(other.id)
+    expect(foreignMembership.spaceId).toBe(other.id)
     expect(canModerate(community, foreignMembership)).toBe(false)
 
     // A forged owner membership carrying this community's id despite a foreign role is fine,
-    // but a mismatched communityId must never unlock hidden content.
+    // but a mismatched spaceId must never unlock hidden content.
     const item = await post(community, alice, '藏起来的')
     await hideContent({ community, item, actor: alice, membership: await getMembership(community.id, 'alice') })
     const bobView = await listContentView({
@@ -259,7 +297,7 @@ describe('content', () => {
 
   it('never stores public visibility for anonymous content', async () => {
     const community = await createCommunity({ owner: 'alice', name: 'AnonVis', slug: 'anon-vis' })
-    const publicCommunity: Community = { ...community, visibility: 'public' }
+    const publicCommunity: Space = { ...community, visibility: 'public' }
     const openPlugin = {
       ...officialPlugins.feed,
       visibility: { default: 'members', max: 'public' } as const,
@@ -292,7 +330,7 @@ describe('content', () => {
 
     // The raw event carries no `by`.
     const events = await readJsonl<{ type: string; by?: string | null }>(
-      p.communityContent(community.id, 'feed'),
+      p.spaceContent(community.id, 'feed'),
     )
     const hide = events.find((event) => event.type === 'hide')!
     expect(hide.by).toBeNull()
@@ -318,7 +356,7 @@ describe('content', () => {
     expect(JSON.stringify(audit)).not.toContain('bob')
 
     const events = await readJsonl<{ type: string; by?: string | null }>(
-      p.communityContent(community.id, 'feed'),
+      p.spaceContent(community.id, 'feed'),
     )
     expect(events.find((event) => event.type === 'hide')!.by).toBeNull()
   })
@@ -335,7 +373,7 @@ describe('content', () => {
     expect(hidden.hiddenAt).not.toBeNull()
     await hideContent({ community, item: hidden, actor: alice, membership: aliceMembership })
 
-    const events = await readJsonl<{ type: string }>(p.communityContent(community.id, 'feed'))
+    const events = await readJsonl<{ type: string }>(p.spaceContent(community.id, 'feed'))
     expect(events.filter((event) => event.type === 'hide')).toHaveLength(1)
     expect(await listCommunityAudit(community.id)).toHaveLength(1)
   })

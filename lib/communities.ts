@@ -2,22 +2,26 @@ import { randomUUID } from 'node:crypto'
 import { p } from './paths'
 import { readJson, withLock, writeJsonAtomic } from './store'
 import type {
-  Community,
-  CommunityManifest,
+  Space,
+  SpaceManifest,
   CommunityRole,
   CommunityVisibility,
+  HomeVisibility,
   Membership,
   Theme,
 } from './types'
 import { officialPlugins } from './plugins/registry'
 
-type CommunitiesFile = { communities: Community[] }
+type SpacesFile = { spaces: Space[] }
 type MembersFile = { members: Membership[] }
 type UserCommunitiesFile = { map: Record<string, string[]> }
 
+/** One lock for the whole spaces index: communities and homes share one file. */
+const SPACES_LOCK = 'spaces-index'
+
 const RESERVED = new Set([
   'admin', 'api', 'settings', 'login', 'register', 'messages', 'me',
-  'communities', 'c', 'join', 'new', 'about',
+  'communities', 'c', 'h', 'join', 'new', 'about',
 ])
 const SLUG_RE = /^[a-z0-9-]{3,32}$/
 const COMMUNITY_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -39,59 +43,119 @@ export function assertValidSlug(slug: string): void {
   if (!SLUG_RE.test(slug) || RESERVED.has(slug)) throw new Error('invalid_slug')
 }
 
-export async function loadCommunities(): Promise<Community[]> {
-  return (await readJson<CommunitiesFile>(p.communities(), { communities: [] })).communities
+/** Every space, both kinds. Pre-M1.5 records have no `kind` and are communities. */
+export async function loadSpaces(): Promise<Space[]> {
+  const data = await readJson<SpacesFile>(p.spaces(), { spaces: [] })
+  return data.spaces.map((space) => (space.kind ? space : { ...space, kind: 'community' as const }))
 }
 
-export async function saveCommunities(communities: Community[]): Promise<void> {
-  await writeJsonAtomic(p.communities(), { communities })
+export async function saveSpaces(spaces: Space[]): Promise<void> {
+  await writeJsonAtomic(p.spaces(), { spaces })
 }
 
-export async function getCommunityBySlug(slug: string): Promise<Community | null> {
-  return (await loadCommunities()).find((community) => community.slug === slug) ?? null
+/**
+ * Read-modify-write one space under the shared index lock. Settings routes use this
+ * instead of loading a community list and saving it back — that older pattern would
+ * drop a home created concurrently, and the lock key must be the same one homes use.
+ */
+export async function updateSpace(
+  id: string,
+  update: (space: Space) => void,
+): Promise<Space | null> {
+  return withLock(SPACES_LOCK, async () => {
+    const spaces = await loadSpaces()
+    const target = spaces.find((space) => space.id === id)
+    if (!target) return null
+    update(target)
+    await saveSpaces(spaces)
+    return target
+  })
 }
 
-export async function getCommunityById(id: string): Promise<Community | null> {
-  return (await loadCommunities()).find((community) => community.id === id) ?? null
+/** Community-kind spaces only; the switcher and join flows are community features. */
+export async function loadCommunities(): Promise<Space[]> {
+  return (await loadSpaces()).filter((space) => space.kind === 'community')
 }
 
-export async function loadMembers(communityId: string): Promise<Membership[]> {
-  assertValidCommunityId(communityId)
-  return (await readJson<MembersFile>(p.communityMembers(communityId), { members: [] })).members
+/**
+ * Save a community list without dropping homes.
+ *
+ * The community settings routes load `loadCommunities()`, mutate one entry, and save;
+ * writing that array back verbatim used to be fine when the file only held communities.
+ * Now the same file holds homes, so this merges: homes stay, communities are replaced.
+ */
+export async function saveCommunities(communities: Space[]): Promise<void> {
+  await withLock(SPACES_LOCK, async () => {
+    const homes = (await loadSpaces()).filter((space) => space.kind === 'home')
+    await saveSpaces([...homes, ...communities])
+  })
 }
 
-export async function saveMembers(communityId: string, members: Membership[]): Promise<void> {
-  assertValidCommunityId(communityId)
-  await writeJsonAtomic(p.communityMembers(communityId), { members })
+/** Slug namespace is shared by communities and homes (`/c/<slug>` vs `/h/<slug>`). */
+export async function getSpaceBySlug(slug: string): Promise<Space | null> {
+  return (await loadSpaces()).find((space) => space.slug === slug) ?? null
 }
 
-export async function getMembership(communityId: string, username: string): Promise<Membership | null> {
-  return (await loadMembers(communityId)).find((member) => member.username === username) ?? null
+export async function getSpaceById(id: string): Promise<Space | null> {
+  return (await loadSpaces()).find((space) => space.id === id) ?? null
+}
+
+export async function getCommunityBySlug(slug: string): Promise<Space | null> {
+  const space = await getSpaceBySlug(slug)
+  return space?.kind === 'community' ? space : null
+}
+
+export async function getCommunityById(id: string): Promise<Space | null> {
+  const space = await getSpaceById(id)
+  return space?.kind === 'community' ? space : null
+}
+
+/** A user has at most one home; returns null when they have not created it. */
+export async function getHomeForUser(username: string): Promise<Space | null> {
+  return (
+    (await loadSpaces()).find(
+      (space) => space.kind === 'home' && space.ownerUsername === username && !space.hiddenAt,
+    ) ?? null
+  )
+}
+
+export async function loadMembers(spaceId: string): Promise<Membership[]> {
+  assertValidCommunityId(spaceId)
+  return (await readJson<MembersFile>(p.spaceMembers(spaceId), { members: [] })).members
+}
+
+export async function saveMembers(spaceId: string, members: Membership[]): Promise<void> {
+  assertValidCommunityId(spaceId)
+  await writeJsonAtomic(p.spaceMembers(spaceId), { members })
+}
+
+export async function getMembership(spaceId: string, username: string): Promise<Membership | null> {
+  return (await loadMembers(spaceId)).find((member) => member.username === username) ?? null
 }
 
 async function loadUserCommunities(): Promise<UserCommunitiesFile> {
   return readJson<UserCommunitiesFile>(p.userCommunities(), { map: {} })
 }
 
-export async function listCommunitiesForUser(username: string): Promise<Community[]> {
+export async function listCommunitiesForUser(username: string): Promise<Space[]> {
   const index = await loadUserCommunities()
   const ids = new Set(index.map[username] ?? [])
   return (await loadCommunities()).filter((community) => ids.has(community.id) && !community.hiddenAt)
 }
 
-async function addUserCommunity(username: string, communityId: string): Promise<void> {
+async function addUserCommunity(username: string, spaceId: string): Promise<void> {
   await withLock(p.userCommunities(), async () => {
     const index = await loadUserCommunities()
     const ids = index.map[username] ?? []
-    if (!ids.includes(communityId)) index.map[username] = [...ids, communityId]
+    if (!ids.includes(spaceId)) index.map[username] = [...ids, spaceId]
     await writeJsonAtomic(p.userCommunities(), index)
   })
 }
 
-async function removeUserCommunity(username: string, communityId: string): Promise<void> {
+async function removeUserCommunity(username: string, spaceId: string): Promise<void> {
   await withLock(p.userCommunities(), async () => {
     const index = await loadUserCommunities()
-    index.map[username] = (index.map[username] ?? []).filter((id) => id !== communityId)
+    index.map[username] = (index.map[username] ?? []).filter((id) => id !== spaceId)
     await writeJsonAtomic(p.userCommunities(), index)
   })
 }
@@ -103,18 +167,20 @@ export async function createCommunity(input: {
   intro?: string
   visibility?: CommunityVisibility
   templateId?: string
-}): Promise<Community> {
+}): Promise<Space> {
   assertValidSlug(input.slug)
   const name = input.name.trim()
   if (name.length < 2 || name.length > 40) throw new Error('invalid_name')
   const id = randomUUID()
   const now = Date.now()
-  const community: Community = {
+  const community: Space = {
     id,
+    kind: 'community',
     slug: input.slug,
     name,
     intro: input.intro?.trim() ?? '',
     cover: null,
+    avatarImage: null,
     ownerUsername: input.owner,
     visibility: input.visibility ?? 'private',
     templateId: input.templateId ?? 'standard',
@@ -122,7 +188,7 @@ export async function createCommunity(input: {
     createdAt: now,
     hiddenAt: null,
   }
-  const manifest: CommunityManifest = {
+  const manifest: SpaceManifest = {
     plugins: ['invite-code', 'chat', 'feed'].map((pluginId) => ({
       id: pluginId,
       version: officialPlugins[pluginId].version,
@@ -135,71 +201,123 @@ export async function createCommunity(input: {
   }
   // Write all side files first; the slug-resolvable community index entry goes last so a
   // partial failure never leaves an ownerless community discoverable by slug.
-  await writeJsonAtomic(p.communityManifest(id), manifest)
-  await saveMembers(id, [{ communityId: id, username: input.owner, role: 'owner', joinedAt: now }])
+  await writeJsonAtomic(p.spaceManifest(id), manifest)
+  await saveMembers(id, [{ spaceId: id, username: input.owner, role: 'owner', joinedAt: now }])
   await addUserCommunity(input.owner, id)
-  return withLock('communities-index', async () => {
-    const communities = await loadCommunities()
-    if (communities.some((existing) => existing.slug === input.slug)) throw new Error('slug_taken')
-    communities.push(community)
-    await saveCommunities(communities)
+  return withLock(SPACES_LOCK, async () => {
+    const spaces = await loadSpaces()
+    if (spaces.some((existing) => existing.slug === input.slug)) throw new Error('slug_taken')
+    spaces.push(community)
+    await saveSpaces(spaces)
     return community
   })
 }
 
-export async function addMember(communityId: string, username: string, role: CommunityRole = 'member'): Promise<Membership> {
-  return withLock(p.communityMembers(communityId), async () => {
-    const members = await loadMembers(communityId)
+/**
+ * Create the user's home. A home is a `Space` with no membership table and no join
+ * plugin; its visibility is self / friends / public. One per user.
+ */
+export async function createHome(input: {
+  owner: string
+  name?: string
+  slug: string
+  intro?: string
+  visibility?: HomeVisibility
+}): Promise<Space> {
+  assertValidSlug(input.slug)
+  const name = (input.name ?? input.owner).trim()
+  if (name.length < 2 || name.length > 40) throw new Error('invalid_name')
+
+  return withLock(SPACES_LOCK, async () => {
+    const spaces = await loadSpaces()
+    if (spaces.some((space) => space.slug === input.slug)) throw new Error('slug_taken')
+    if (spaces.some((space) => space.kind === 'home' && space.ownerUsername === input.owner)) {
+      throw new Error('home_exists')
+    }
+    const id = randomUUID()
+    const now = Date.now()
+    const home: Space = {
+      id,
+      kind: 'home',
+      slug: input.slug,
+      name,
+      intro: input.intro?.trim() ?? '',
+      cover: null,
+      avatarImage: null,
+      ownerUsername: input.owner,
+      visibility: input.visibility ?? 'self',
+      templateId: 'home',
+      theme: DEFAULT_THEME,
+      createdAt: now,
+      hiddenAt: null,
+    }
+    // Homes start with no plugins: the portal (M2.5) is where the owner installs them.
+    const manifest: SpaceManifest = {
+      plugins: [],
+      layout: [],
+      visibility: home.visibility,
+      theme: home.theme,
+    }
+    await writeJsonAtomic(p.spaceManifest(id), manifest)
+    spaces.push(home)
+    await saveSpaces(spaces)
+    return home
+  })
+}
+
+export async function addMember(spaceId: string, username: string, role: CommunityRole = 'member'): Promise<Membership> {
+  return withLock(p.spaceMembers(spaceId), async () => {
+    const members = await loadMembers(spaceId)
     if (members.some((member) => member.username === username)) throw new Error('already_member')
-    const membership: Membership = { communityId, username, role, joinedAt: Date.now() }
+    const membership: Membership = { spaceId, username, role, joinedAt: Date.now() }
     members.push(membership)
-    await saveMembers(communityId, members)
-    await addUserCommunity(username, communityId)
+    await saveMembers(spaceId, members)
+    await addUserCommunity(username, spaceId)
     return membership
   })
 }
 
-export async function leaveCommunity(communityId: string, username: string): Promise<void> {
-  await withLock(p.communityMembers(communityId), async () => {
-    const members = await loadMembers(communityId)
+export async function leaveCommunity(spaceId: string, username: string): Promise<void> {
+  await withLock(p.spaceMembers(spaceId), async () => {
+    const members = await loadMembers(spaceId)
     const member = members.find((item) => item.username === username)
     if (!member) throw new Error('not_a_member')
     if (member.role === 'owner') throw new Error('owner_must_transfer')
-    await saveMembers(communityId, members.filter((item) => item.username !== username))
+    await saveMembers(spaceId, members.filter((item) => item.username !== username))
   })
-  await removeUserCommunity(username, communityId)
+  await removeUserCommunity(username, spaceId)
 }
 
-export async function transferOwnership(communityId: string, from: string, to: string): Promise<void> {
-  await withLock(p.communityMembers(communityId), async () => {
-    const members = await loadMembers(communityId)
+export async function transferOwnership(spaceId: string, from: string, to: string): Promise<void> {
+  await withLock(p.spaceMembers(spaceId), async () => {
+    const members = await loadMembers(spaceId)
     const owner = members.find((item) => item.username === from)
     const next = members.find((item) => item.username === to)
     if (!owner || owner.role !== 'owner') throw new Error('not_owner')
     if (!next) throw new Error('target_not_member')
     // Write the community pointer first (crash leaves it ahead, not behind), then roles.
-    // `'communities-index'` is a distinct key from `p.communityMembers(...)` — no same-key nesting.
-    await withLock('communities-index', async () => {
-      const communities = await loadCommunities()
-      const community = communities.find((item) => item.id === communityId)
-      if (!community) throw new Error('unknown_community')
-      community.ownerUsername = to
-      await saveCommunities(communities)
+    // `SPACES_LOCK` is distinct from `p.spaceMembers(...)` — no same-key nesting.
+    await withLock(SPACES_LOCK, async () => {
+      const spaces = await loadSpaces()
+      const space = spaces.find((item) => item.id === spaceId && item.kind === 'community')
+      if (!space) throw new Error('unknown_community')
+      space.ownerUsername = to
+      await saveSpaces(spaces)
     })
     owner.role = 'admin'
     next.role = 'owner'
-    await saveMembers(communityId, members)
+    await saveMembers(spaceId, members)
   })
 }
 
-export async function setMemberRole(communityId: string, username: string, role: Exclude<CommunityRole, 'owner'>): Promise<void> {
+export async function setMemberRole(spaceId: string, username: string, role: Exclude<CommunityRole, 'owner'>): Promise<void> {
   if (!MEMBER_ROLES.has(role as CommunityRole)) throw new Error('cannot_change_owner')
-  await withLock(p.communityMembers(communityId), async () => {
-    const members = await loadMembers(communityId)
+  await withLock(p.spaceMembers(spaceId), async () => {
+    const members = await loadMembers(spaceId)
     const member = members.find((item) => item.username === username)
     if (!member) throw new Error('not_a_member')
     if (member.role === 'owner') throw new Error('cannot_change_owner')
     member.role = role
-    await saveMembers(communityId, members)
+    await saveMembers(spaceId, members)
   })
 }

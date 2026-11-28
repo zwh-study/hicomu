@@ -2,8 +2,8 @@
 
 import Link from 'next/link'
 import { useState } from 'react'
-import { useRouter } from 'next/navigation'
 import type { Conversation } from '@/lib/inbox'
+import { Avatar } from './Avatar'
 import { MessageMenu, useLongPress } from './MessageActions'
 import { useInboxStream } from './useInboxStream'
 
@@ -38,24 +38,31 @@ export function InboxList({
   initial: Conversation[]
   initialUnread: number
 }) {
-  const router = useRouter()
-  const { conversations } = useInboxStream(initial, initialUnread)
+  const { conversations, toggleLocal } = useInboxStream(initial, initialUnread)
   const [menu, setMenu] = useState<{ conversation: Conversation; point: { x: number; y: number } } | null>(null)
   const [busy, setBusy] = useState(false)
 
   async function toggle(id: string, field: 'pinned' | 'muted') {
     if (busy) return
     setBusy(true)
+    // Optimistic: move the row now, ask the server afterwards. `router.refresh()` here
+    // re-ran the whole inbox read (every group chat file) and made pin/unpin feel like
+    // several seconds. The SSE snapshot remains the authority and corrects this state
+    // on the next poll.
+    toggleLocal(id, field)
+    setMenu(null)
     try {
-      await fetch('/api/chat-prefs', {
+      const res = await fetch('/api/chat-prefs', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ id, field }),
       })
-      router.refresh()
+      // Revert on a known failure; a network error lands in the catch below.
+      if (!res.ok) toggleLocal(id, field)
+    } catch {
+      toggleLocal(id, field)
     } finally {
       setBusy(false)
-      setMenu(null)
     }
   }
 
@@ -83,7 +90,9 @@ export function InboxList({
             <InboxRow
               href={href}
               title={conversation.kind === 'group' ? `# ${conversation.title}` : conversation.title}
-              initial={conversation.title.slice(0, 1).toUpperCase()}
+              avatarName={conversation.title}
+              avatarColor={conversation.avatarColor}
+              avatarImage={conversation.avatarImage}
               pinned={conversation.pinned}
               muted={conversation.muted}
               badge={badge}
@@ -124,7 +133,9 @@ export function InboxList({
 function InboxRow({
   href,
   title,
-  initial,
+  avatarName,
+  avatarColor,
+  avatarImage,
   pinned,
   muted,
   badge,
@@ -135,7 +146,9 @@ function InboxRow({
 }: {
   href: string
   title: string
-  initial: string
+  avatarName: string
+  avatarColor: string
+  avatarImage: string | null
   pinned: boolean
   muted: boolean
   badge: number
@@ -151,15 +164,10 @@ function InboxRow({
       href={href}
       {...longPress}
     >
-      <span className="hc-avatar hc-avatar-soft" aria-hidden="true">
-        {initial}
-      </span>
+      <Avatar name={avatarName} color={avatarColor} image={avatarImage} />
       <span className="hc-list-main hc-inbox-main">
         <span className="hc-inbox-top">
-          <span className="hc-inbox-title">
-            {pinned ? <span className="hc-inbox-pin">📌</span> : null}
-            {title}
-          </span>
+          <span className="hc-inbox-title">{title}</span>
           <span className="hc-inbox-time">{time}</span>
         </span>
         <span className="hc-inbox-preview">
@@ -173,6 +181,9 @@ function InboxRow({
           {badge > 99 ? '99+' : badge}
         </span>
       ) : null}
+      {/* Pinned marker: a yellow corner triangle, same language as HC. Not an emoji —
+          emoji render differently per OS and sit inside the title text. */}
+      {pinned ? <span className="hc-inbox-pin" aria-hidden="true" /> : null}
     </Link>
   )
 }

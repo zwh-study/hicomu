@@ -1,8 +1,11 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { usePathname } from 'next/navigation'
-import type { Community, CommunityRole, Prefs, PublicUser } from '@/lib/types'
+import Link from 'next/link'
+import { usePathname, useRouter } from 'next/navigation'
+import type { Space, CommunityRole, Prefs, PublicUser } from '@/lib/types'
+import { installImageRescue } from '@/lib/image-rescue'
+import { Avatar } from './Avatar'
 import { BottomTabs } from './BottomTabs'
 import { SideNav } from './SideNav'
 import { CommunitySwitcher } from './CommunitySwitcher'
@@ -36,18 +39,28 @@ export function Shell({
   user,
   communities,
   roles,
+  routes,
   prefs,
+  selectedSpaceId,
   children,
 }: {
-  user: PublicUser
-  communities: Community[]
+  user: PublicUser | null
+  communities: Space[]
   roles: Record<string, CommunityRole>
+  routes: Record<string, string[]>
   prefs: Prefs
+  /** The community chosen in the switcher; DMs wear its colours. */
+  selectedSpaceId?: string | null
   children: React.ReactNode
 }) {
   const pathname = usePathname() || ''
+  const router = useRouter()
   // Start light so the server HTML and first client render agree; the effect fixes it.
   const [systemDark, setSystemDark] = useState(false)
+
+  // 图片兜底（见 lib/image-rescue.ts）：有些内嵌壳只拦 <img>，fetch 仍通。
+  // 挂在壳上而不是每个组件里 —— 头像、动态图、聊天图都是裸 <img>，一处覆盖全部。
+  useEffect(() => installImageRescue(), [])
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)')
@@ -61,18 +74,35 @@ export function Shell({
   const current = slug ? communities.find((community) => community.slug === slug) ?? null : null
   const insideCommunity = Boolean(slug) && Boolean(current)
 
+  // A community page always uses its own theme. Everywhere else — messages, 探索, 我的 —
+  // the last confirmed community carries its colours, unless no community was chosen.
+  const selected = selectedSpaceId
+    ? communities.find((community) => community.id === selectedSpaceId) ?? null
+    : null
+  const switchSpace = current ?? selected
+  const styleSpace = switchSpace
+
+  // Entering a community confirms it: persist it so the theme follows on the personal
+  // pages too. The cookie is the same one the switcher writes.
+  useEffect(() => {
+    if (!insideCommunity || !current) return
+    if (selectedSpaceId === current.id) return
+    document.cookie = `hicomu_current_community=${encodeURIComponent(current.id)}; Path=/; SameSite=Lax; Max-Age=${30 * 24 * 60 * 60}`
+    router.refresh()
+  }, [insideCommunity, current, selectedSpaceId, router])
+
   const dark = prefs.theme === 'dark' || (prefs.theme === 'system' && systemDark)
 
-  // Inside a community the page wears that community's colours. Personal dark mode wins
-  // on background/surface/text (readability beats atmosphere) while the community
-  // primary and radius still identify the place.
-  const vars: CssVars = current
+  // Inside a community (or a DM under the selected community) the page wears that
+  // community's colours. Personal dark mode wins on background/surface/text (readability
+  // beats atmosphere) while the community primary and radius still identify the place.
+  const vars: CssVars = styleSpace
     ? {
-        '--hc-primary': current.theme.primary,
-        '--hc-bg': dark ? PERSONAL_BG.dark : current.theme.bg,
-        '--hc-surface': dark ? PERSONAL_SURFACE.dark : current.theme.surface,
-        '--hc-text': dark ? PERSONAL_TEXT.dark : current.theme.text,
-        '--hc-radius': `${current.theme.radius}px`,
+        '--hc-primary': styleSpace.theme.primary,
+        '--hc-bg': dark ? PERSONAL_BG.dark : styleSpace.theme.bg,
+        '--hc-surface': dark ? PERSONAL_SURFACE.dark : styleSpace.theme.surface,
+        '--hc-text': dark ? PERSONAL_TEXT.dark : styleSpace.theme.text,
+        '--hc-radius': `${styleSpace.theme.radius}px`,
       }
     : {
         '--hc-bg': dark ? PERSONAL_BG.dark : PERSONAL_BG.light,
@@ -89,25 +119,47 @@ export function Shell({
     >
       {/* Global: a message from anywhere slides down over whatever page you are on.
           Lives above the frame so it is not clipped by the scroll container. */}
-      <MessageBanner currentUserId={user.username} />
-      <NavCounter />
+      {user ? <MessageBanner currentUserId={user.username} /> : null}
+      {user ? <NavCounter /> : null}
       <div className="hc-frame">
-        <SideNav current={insideCommunity ? current : null} communities={communities} roles={roles} />
+        <SideNav
+          current={switchSpace}
+          communities={communities}
+          roles={roles}
+          routes={routes}
+          showExplore={prefs.explore}
+        />
         <div className="hc-col">
           <header className="hc-topbar">
             {/* The switcher is the top bar's job only on narrow screens; wide screens
                 carry it in the rail instead, so it is hidden here by CSS. */}
             <span className="hc-topbar-switcher">
-              {insideCommunity && current ? (
-                <CommunitySwitcher current={current} communities={communities} roles={roles} />
+              {switchSpace ? (
+                <CommunitySwitcher current={switchSpace} communities={communities} roles={roles} routes={routes} />
               ) : (
                 <span className="hc-brand">HiComu</span>
               )}
             </span>
-            <span className="hc-user">{user.displayName}</span>
+            {user ? (
+              <Link className="hc-user" href="/me" aria-label="进入我的">
+                <Avatar
+                  className="hc-topbar-avatar"
+                  name={user.displayName}
+                  color={user.avatarColor}
+                  image={user.avatarImage}
+                  size={24}
+                />
+                {user.displayName}
+              </Link>
+            ) : (
+              <span className="hc-user hc-user-guest">
+                <Link href="/login">登录</Link>
+                <Link href="/register">注册</Link>
+              </span>
+            )}
           </header>
           <main className="hc-main">{children}</main>
-          <BottomTabs />
+          <BottomTabs showExplore={prefs.explore} />
         </div>
       </div>
     </div>

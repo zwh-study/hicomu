@@ -1,14 +1,27 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react'
 import type { DMMessage, MessageRef } from '@/lib/types'
 import { ForwardSheet } from './ForwardSheet'
 import { MentionPicker, mentionCandidates, mentionStateAt, type MentionState } from './MentionPicker'
 import { MessageMenu, useLongPress, type MessageAction } from './MessageActions'
 import { useAutoGrow } from './useAutoGrow'
 import { JumpBar, type JumpData } from './JumpBar'
+import { ChatTools } from './ChatTools'
+import { EmojiPicker } from './EmojiPicker'
+import { useChatImageUpload } from './useChatImageUpload'
 import { useChatPosition } from './useChatPosition'
+import { mergeMessagePages } from '@/lib/chat-position'
 import { displayBody } from '@/lib/mentions-display'
+import { isCommunityMediaUrl } from '@/lib/media-url'
 
 // Modest refresh cadence: fast enough to feel alive, cheap enough for a file-backed store.
 const POLL_MS = 3000
@@ -16,9 +29,9 @@ const POLL_MS = 3000
 /** Same body cap as `lib/chat.ts`; the server remains the authority. */
 const MAX_BODY = 4000
 
-async function loadChat(communityId: string): Promise<DMMessage[] | null> {
+async function loadChat(spaceId: string): Promise<DMMessage[] | null> {
   try {
-    const res = await fetch(`/api/communities/${communityId}/chat`)
+    const res = await fetch(`/api/communities/${spaceId}/chat`)
     if (!res.ok) return null
     const data = (await res.json()) as { messages?: DMMessage[] }
     return Array.isArray(data.messages) ? data.messages : null
@@ -40,18 +53,26 @@ async function errorText(res: Response, fallback: string): Promise<string> {
 
 /** Snapshot a message for quoting. The excerpt is clamped server-side too. */
 function toQuote(message: DMMessage, authorName: string): MessageRef {
-  const excerpt = message.body.replace(/\s+/g, ' ').trim().slice(0, 120)
+  const text = message.body.replace(/\s+/g, ' ').trim()
+  // An image-only message still needs something readable in the quote bar.
+  const excerpt = text ? text.slice(0, 120) : message.media?.length ? '[图片]' : ''
   return { id: message.id, author: authorName, excerpt }
 }
 
 export function ChatRoom({
-  communityId,
+  spaceId,
   initial,
+  initialHasMore,
+  initialReadAt,
   currentUser,
   members,
 }: {
-  communityId: string
+  spaceId: string
   initial: DMMessage[]
+  /** Whether the server has older messages than this first page. */
+  initialHasMore: boolean
+  /** Server read mark at render time; without it the client cannot tell new from old. */
+  initialReadAt: number
   currentUser: string
   /**
    * Who can be mentioned — the server enforces the same membership rule. Names are
@@ -70,8 +91,24 @@ export function ChatRoom({
   const [dismissed, setDismissed] = useState<Set<string>>(new Set())
   const [mention, setMention] = useState<MentionState | null>(null)
   const [mentionActive, setMentionActive] = useState(0)
+  const [emojiOpen, setEmojiOpen] = useState(false)
+  const [hasMore, setHasMore] = useState(initialHasMore)
+  const loadingEarlierRef = useRef(false)
+  /** Ignore top-scroll fetches during the entry jump; the reader did not scroll there. */
+  const earlierReadyAt = useRef(Date.now() + 800)
+  /** scrollHeight right before an earlier page is inserted, for the scrollTop补偿. */
+  const prependHeightRef = useRef<number | null>(null)
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
   useAutoGrow(inputRef, body)
+
+  const validateMedia = useCallback(
+    (url: unknown) => isCommunityMediaUrl(url, spaceId),
+    [spaceId],
+  )
+  const images = useChatImageUpload({
+    uploadUrl: `/api/communities/${spaceId}/media`,
+    validateUrl: validateMedia,
+  })
 
   // You cannot @ yourself — a self-mention notifies nobody and just makes the picker
   // feel broken. The server would still accept it, so filter it here.
@@ -113,6 +150,22 @@ export function ChatRoom({
     })
   }
 
+  /** Insert an emoji at the caret, not at the end: people correct mid-sentence. */
+  function insertEmoji(emoji: string) {
+    const el = inputRef.current
+    const start = el?.selectionStart ?? body.length
+    const end = el?.selectionEnd ?? body.length
+    const next = `${body.slice(0, start)}${emoji}${body.slice(end)}`
+    setBody(next)
+    setMention(null)
+    requestAnimationFrame(() => {
+      if (!el) return
+      el.focus()
+      const pos = Math.min(start + emoji.length, next.length)
+      el.selectionStart = el.selectionEnd = pos
+    })
+  }
+
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     // The @ panel is open: arrows move, Enter picks, Escape closes.
     if (mention && candidates.length > 0) {
@@ -145,12 +198,6 @@ export function ChatRoom({
     }
   }
 
-  const refresh = useCallback(async () => {
-    if (document.visibilityState === 'hidden') return
-    const next = await loadChat(communityId)
-    if (next) setMessages(next)
-  }, [communityId])
-
   useEffect(() => {
     let cancelled = false
     let seq = 0
@@ -158,9 +205,11 @@ export function ChatRoom({
     async function tick() {
       if (cancelled) return
       const mine = ++seq
-      const next = await loadChat(communityId)
+      const next = await loadChat(spaceId)
       if (!next || cancelled || mine !== seq) return
-      setMessages(next)
+      // Merge, never replace: the poll only knows the newest page, and a replace would
+      // throw away earlier pages the reader loaded by scrolling up.
+      setMessages((current) => mergeMessagePages(current, next))
     }
 
     const timer = window.setInterval(tick, POLL_MS)
@@ -173,26 +222,33 @@ export function ChatRoom({
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [communityId])
+  }, [spaceId])
 
 
   const markUpTo = useCallback(
-    async (messageId: string) => {
+    async (messageId: string): Promise<boolean> => {
       try {
-        await fetch(`/api/communities/${communityId}/chat`, {
+        const res = await fetch(`/api/communities/${spaceId}/chat`, {
           method: 'PATCH',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ upTo: messageId }),
           // Survives a page unload: leaving the conversation fires this on the way out.
           keepalive: true,
         })
+        return res.ok
       } catch {
         // Offline: the next visit can still position itself.
+        return false
       }
     },
-    [communityId],
+    [spaceId],
   )
-  const { listRef, jumps, follow, markAllRead } = useChatPosition({ messages, currentUser, markUpTo })
+  const { listRef, jumps, follow, goToBottom, markAllRead } = useChatPosition({
+    messages,
+    currentUser,
+    initialReadAt,
+    markUpTo,
+  })
   const jumpsAsData: JumpData[] = jumps.map((j) => ({ where: j.where, kind: j.kind, label: j.label, messageId: j.messageId }))
 
   // Leaving the conversation marks what was on screen as read, so the list outside does
@@ -215,15 +271,78 @@ export function ChatRoom({
     }
   }, [])
 
+  /**
+   * Fetch the page older than the oldest message currently on screen.
+   *
+   * The scroll compensation is HC's rule: prepending grows `scrollHeight` above the
+   * viewport, so without adding the delta to `scrollTop` the content the reader was
+   * looking at jumps down by the height of the inserted page.
+   */
+  const loadEarlier = useCallback(async () => {
+    if (loadingEarlierRef.current || !hasMore) return
+    const oldest = messages[0]
+    if (!oldest) return
+    loadingEarlierRef.current = true
+    try {
+      const res = await fetch(
+        `/api/communities/${spaceId}/chat?before=${encodeURIComponent(oldest.id)}`,
+      )
+      if (!res.ok) return
+      const data = (await res.json()) as { messages?: DMMessage[]; hasMore?: unknown }
+      const earlier = Array.isArray(data.messages) ? data.messages : []
+      if (earlier.length === 0) {
+        setHasMore(false)
+        return
+      }
+      const list = listRef.current
+      prependHeightRef.current = list ? list.scrollHeight : null
+      setMessages((current) => {
+        const known = new Set(current.map((message) => message.id))
+        const fresh = earlier.filter((message) => !known.has(message.id))
+        return fresh.length > 0 ? [...fresh, ...current] : current
+      })
+      setHasMore(Boolean(data.hasMore))
+    } catch {
+      // Leave `hasMore` alone: reaching the top again retries.
+    } finally {
+      loadingEarlierRef.current = false
+    }
+  }, [spaceId, hasMore, listRef, messages])
+
+  // Reaching the top asks for one earlier page. The request dedupe lives in the ref,
+  // because scroll fires far more often than the network can answer.
+  useEffect(() => {
+    const list = listRef.current
+    if (!list) return
+    const onScroll = () => {
+      if (Date.now() < earlierReadyAt.current) return
+      if (list.scrollTop <= 40) void loadEarlier()
+    }
+    list.addEventListener('scroll', onScroll, { passive: true })
+    return () => list.removeEventListener('scroll', onScroll)
+  }, [listRef, loadEarlier])
+
+  // Runs after the prepended page is committed, before paint: keep the same content
+  // under the reader's eyes instead of letting it slide down.
+  useLayoutEffect(() => {
+    const list = listRef.current
+    const before = prependHeightRef.current
+    if (!list || before === null) return
+    prependHeightRef.current = null
+    const delta = list.scrollHeight - before
+    if (delta > 0) list.scrollTop += delta
+  }, [listRef, messages])
+
   async function send(event: FormEvent) {
     event.preventDefault()
-    if (sending || !body.trim()) return
+    if (sending || images.busy || (!body.trim() && images.images.length === 0)) return
     setError('')
     setSending(true)
     try {
-      const payload: { body: string; quote?: MessageRef } = { body }
+      const payload: { body: string; media?: string[]; quote?: MessageRef } = { body }
+      if (images.images.length > 0) payload.media = images.images
       if (quoting) payload.quote = toQuote(quoting, nameOf(quoting.from))
-      const res = await fetch(`/api/communities/${communityId}/chat`, {
+      const res = await fetch(`/api/communities/${spaceId}/chat`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(payload),
@@ -234,7 +353,14 @@ export function ChatRoom({
       }
       setBody('')
       setQuoting(null)
-      await refresh()
+      images.clear()
+      // The composer is a "keep talking here" action: land on the new tail, not where
+      // the reader happened to be before sending.
+      const next = await loadChat(spaceId)
+      if (next) {
+        setMessages((current) => mergeMessagePages(current, next))
+        goToBottom(next)
+      }
     } catch {
       setError('网络异常，请稍后再试')
     } finally {
@@ -255,6 +381,7 @@ export function ChatRoom({
               message={message}
               mine={mine}
               mentionedMe={Boolean(mentionedMe)}
+              spaceId={spaceId}
               onOpenMenu={(point) => setMenu({ message, point })}
               nameOf={nameOf}
             />
@@ -262,11 +389,10 @@ export function ChatRoom({
         })}
       </div>
       <div className="hc-chat-composer">
-        <JumpBar data={jumpsAsData} onJump={follow} />
         {quoting ? (
           <div className="hc-quote-bar">
             <span className="hc-quote-bar-text">
-              引用 <b>{nameOf(quoting.from)}</b>：{quoting.body.slice(0, 40)}
+              引用 <b>{nameOf(quoting.from)}</b>：{quoting.body.slice(0, 40) || '[图片]'}
               {quoting.body.length > 40 ? '…' : ''}
             </span>
             <button type="button" className="hc-quote-bar-close" aria-label="取消引用" onClick={() => setQuoting(null)}>
@@ -281,6 +407,49 @@ export function ChatRoom({
             onPick={pickMention}
             onHover={setMentionActive}
           />
+        ) : null}
+        {images.images.length > 0 ? (
+          <div className="hc-chat-media">
+            {images.images.map((url) => (
+              <span key={url} className="hc-chat-media-item">
+                <img src={url} alt="" className="hc-chat-media-thumb" />
+                <button
+                  type="button"
+                  className="hc-chat-media-remove"
+                  aria-label="移除图片"
+                  onClick={() => images.remove(url)}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        ) : null}
+        {images.error ? (
+          <p className="hc-error" role="alert">
+            {images.error}
+          </p>
+        ) : null}
+        {/* The below chip lives in the composer's flow, directly above the input row.
+            The above chip is still absolutely positioned against `.hc-chat`. */}
+        <JumpBar data={jumpsAsData} onJump={follow} />
+        {/* Tools sit ABOVE the input row: the three icons belong to the composer, not to
+            a separate strip under it. The emoji card opens upward above all of it. */}
+        <ChatTools
+          emojiOpen={emojiOpen}
+          onEmoji={() => {
+            setEmojiOpen((open) => !open)
+            setMention(null)
+          }}
+          onFiles={(files) => void images.addFiles(files)}
+          imagesBusy={images.busy}
+          imageCount={images.images.length}
+        />
+        {emojiOpen ? (
+          <>
+            <div className="hc-emoji-backdrop" onClick={() => setEmojiOpen(false)} aria-hidden="true" />
+            <EmojiPicker onPick={insertEmoji} />
+          </>
         ) : null}
         <form className="hc-chat-composer-row" onSubmit={send}>
           <textarea
@@ -301,8 +470,12 @@ export function ChatRoom({
             maxLength={MAX_BODY}
             rows={1}
           />
-          <button className="hc-button" type="submit" disabled={sending || !body.trim()}>
-            {sending ? '发送中…' : '发送'}
+          <button
+            className="hc-button"
+            type="submit"
+            disabled={sending || images.busy || (!body.trim() && images.images.length === 0)}
+          >
+            {sending ? '发送中…' : images.busy ? '图片处理中…' : '发送'}
           </button>
         </form>
         {error ? (
@@ -315,7 +488,7 @@ export function ChatRoom({
         <ForwardSheet
           text={forwarding.body}
           from={forwarding.from}
-          exclude={{ kind: 'group', id: communityId }}
+          exclude={{ kind: 'group', id: spaceId }}
           onClose={() => setForwarding(null)}
         />
       ) : null}
@@ -325,7 +498,10 @@ export function ChatRoom({
           onClose={() => setMenu(null)}
           actions={[
             { label: '引用', onSelect: () => setQuoting(menu.message) },
-            { label: '转发', onSelect: () => setForwarding(menu.message) },
+            // Forwarding carries text only; an image-only message has nothing to send.
+            ...(menu.message.body.trim()
+              ? [{ label: '转发', onSelect: () => setForwarding(menu.message) }]
+              : []),
           ]}
         />
       ) : null}
@@ -343,16 +519,19 @@ function Bubble({
   message,
   mine,
   mentionedMe,
+  spaceId,
   onOpenMenu,
   nameOf,
 }: {
   message: DMMessage
   mine: boolean
   mentionedMe: boolean
+  spaceId: string
   onOpenMenu: (point: { x: number; y: number }) => void
   nameOf: (username: string) => string
 }) {
   const longPress = useLongPress(onOpenMenu)
+  const images = (message.media ?? []).filter((url) => isCommunityMediaUrl(url, spaceId))
   return (
     <div
       data-message-id={message.id}
@@ -368,8 +547,18 @@ function Bubble({
         </div>
       ) : null}
       <span className="hc-message-from">{nameOf(message.from)}</span>
-      {/* React text node only — user text is never interpreted as HTML. */}
-      <p>{displayBody(message, nameOf)}</p>
+      {images.length > 0 ? (
+        <div className={`hc-message-media hc-message-media-${Math.min(images.length, 9)}`}>
+          {images.map((url) => (
+            <a key={url} className="hc-message-media-link" href={url} target="_blank" rel="noreferrer">
+              <img src={url} alt="聊天图片" loading="lazy" className="hc-message-media-img" />
+            </a>
+          ))}
+        </div>
+      ) : null}
+      {/* React text node only — user text is never interpreted as HTML. An image-only
+          message has no body, so do not render an empty paragraph. */}
+      {message.body ? <p>{displayBody(message, nameOf)}</p> : null}
     </div>
   )
 }

@@ -495,16 +495,160 @@ body:has(.hc-app[data-theme="light"]) { background: #f5f7fb; }
 .hc-message-from { font-size: 11px; opacity: .5; }
 .hc-message p { margin: 2px 0 0; white-space: pre-wrap; word-break: break-word; }
 
+/* Images inside a bubble: one wide, two side-by-side, three+ in a 3-column grid. */
+.hc-message-media { display: grid; gap: 4px; margin-top: 6px; max-width: 260px; }
+.hc-message-media-1 { grid-template-columns: minmax(0, 220px); }
+.hc-message-media-2,
+.hc-message-media-3,
+.hc-message-media-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.hc-message-media-5,
+.hc-message-media-6,
+.hc-message-media-7,
+.hc-message-media-8,
+.hc-message-media-9 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.hc-message-media-link {
+  display: block;
+  overflow: hidden;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, .04);
+}
+.hc-message-media-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 56px;
+  max-height: 180px;
+  object-fit: cover;
+}
+
 .hc-chat-composer {
+  position: relative;
   flex: none;
   background: var(--hc-bg, #f5f7fb);
   padding: 8px 0 calc(4px + env(safe-area-inset-bottom, 0px));
-  border-top: 1px solid rgba(15, 23, 42, .08);
 }
 .hc-chat-composer-row { display: flex; gap: 8px; align-items: center; }
 .hc-chat-composer-row .hc-input { flex: 1; min-width: 0; }
 .hc-chat-composer-row .hc-button { border: 0; cursor: pointer; flex: none; }
 .hc-chat-composer-row .hc-button:disabled { opacity: .5; cursor: default; }
+
+/* Composer tools: three reserved slots at the bottom-left (emoji / image / community
+   plugin). They are placeholders for now — disabled, with the reason in `title`. */
+.hc-chat-tools { display: flex; align-items: center; gap: 2px; margin-top: 4px; }
+.hc-chat-tool {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  opacity: .5;
+  cursor: pointer;
+}
+.hc-chat-tool svg { display: block; }
+.hc-chat-tool:disabled { opacity: .32; cursor: default; }
+.hc-chat-tool:not(:disabled):hover { background: rgba(15, 23, 42, .06); opacity: .8; }
+.hc-chat-tool-on { background: rgba(15, 23, 42, .08); opacity: .9; }
+.hc-chat-tool-count { font-size: 11px; opacity: .55; margin: 0 2px; }
+
+/* Emoji picker: HC's floating card, opening UPWARD above the whole composer (input
+   included), left-aligned. Compact width, fixed 34px cells (tight gaps, not stretched
+   to fill), tabs in their own bottom strip. The composer is the positioning context. */
+.hc-emoji-backdrop { position: fixed; inset: 0; z-index: 40; }
+.hc-emoji {
+  position: absolute;
+  left: 8px;
+  bottom: calc(100% + 8px);
+  z-index: 41;
+  padding: 8px;
+  background: var(--hc-surface, #fff);
+  border: 1px solid rgba(15, 23, 42, .06);
+  border-radius: 16px;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, .18);
+  max-width: calc(100vw - 24px);
+  overflow-x: auto;
+}
+.hc-emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 34px);
+  justify-content: start;
+  gap: 2px;
+}
+.hc-emoji-cell {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  font-size: 21px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.hc-emoji-cell:hover { background: rgba(15, 23, 42, .06); }
+.hc-emoji-tabs {
+  display: flex;
+  gap: 2px;
+  margin-top: 6px;
+  padding: 4px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, .04);
+}
+.hc-emoji-tab {
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font-size: 16px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: .55;
+}
+.hc-emoji-tab-on {
+  background: color-mix(in srgb, var(--hc-primary, #3b82f6) 14%, transparent);
+  opacity: 1;
+}
+
+/* Pending images above the input row. */
+.hc-chat-media { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; }
+.hc-chat-media-item { position: relative; display: inline-flex; }
+.hc-chat-media-thumb {
+  width: 52px;
+  height: 52px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid rgba(15, 23, 42, .08);
+}
+.hc-chat-media-remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #111827;
+  color: #fff;
+  font-size: 12px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
 
 /* Personal message list. */
 .hc-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
@@ -523,9 +667,49 @@ body:has(.hc-app[data-theme="light"]) { background: #f5f7fb; }
 .hc-avatar-soft { background: #64748b; }
 
 .hc-section-title { margin: 0 0 12px; font-size: 18px; }
-.hc-newdm { display: flex; flex-direction: column; gap: 8px; }
 
-.hc-app[data-theme="dark"] .hc-chat-composer { border-top-color: rgba(255, 255, 255, .1); }
+/* New-chat contact picker: our own rows (avatar + display name + @username), not a
+   native <select>. The list scrolls inside the sheet; search filters by either name. */
+.hc-contact-list {
+  display: flex;
+  flex-direction: column;
+  margin: 2px -6px 0;
+  max-height: min(48vh, 380px);
+  overflow-y: auto;
+}
+.hc-contact-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.hc-contact-row:hover { background: rgba(15, 23, 42, .05); }
+.hc-contact-row:disabled { opacity: .55; cursor: default; }
+.hc-contact-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hc-contact-username { font-size: 12px; opacity: .45; }
+.hc-contact-busy { font-size: 12px; opacity: .6; }
+
+.hc-app[data-theme="dark"] .hc-chat-tool:not(:disabled):hover { background: rgba(255, 255, 255, .08); }
+.hc-app[data-theme="dark"] .hc-chat-tool-on { background: rgba(255, 255, 255, .1); }
+.hc-app[data-theme="dark"] .hc-emoji-cell:hover { background: rgba(255, 255, 255, .08); }
+.hc-app[data-theme="dark"] .hc-emoji-tab-on { background: rgba(255, 255, 255, .1); }
+.hc-app[data-theme="dark"] .hc-chat-media-thumb { border-color: rgba(255, 255, 255, .12); }
+.hc-app[data-theme="dark"] .hc-contact-row:hover { background: rgba(255, 255, 255, .06); }
 .hc-app[data-theme="dark"] .hc-list-row:hover { filter: brightness(1.15); }
 
 /* ---- Personal settings, auth, and admin (task 15) ---- */
@@ -542,7 +726,7 @@ body:has(.hc-app[data-theme="light"]) { background: #f5f7fb; }
 .hc-auth .hc-button { width: 100%; border: 0; cursor: pointer; }
 .hc-auth .hc-button:disabled { opacity: .5; cursor: default; }
 .hc-auth .hc-hint { margin-top: 14px; }
-.hc-link { color: #3b82f6; font-weight: 600; margin-left: 2px; }
+.hc-link { color: var(--hc-primary, #3b82f6); font-weight: 600; margin-left: 2px; }
 
 /* Forms: fields stack, the submit button sits on its own line. */
 .hc-form { display: flex; flex-direction: column; }
@@ -726,7 +910,19 @@ body:has(.hc-app[data-theme="light"]) { background: #f5f7fb; }
 .hc-inbox-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .hc-inbox-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .hc-inbox-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hc-inbox-pin { margin-right: 4px; font-size: 11px; }
+/* Pinned = the yellow corner triangle from HC (not an emoji): it lives at the row's
+   top-right corner and never touches the title text. `pointer-events: none` so it does
+   not eat the long-press that opens the pin/mute menu. */
+.hc-inbox-pin {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  width: 0;
+  height: 0;
+  border-top: 9px solid #f59e0b;
+  border-left: 9px solid transparent;
+  pointer-events: none;
+}
 .hc-inbox-time { flex: none; font-size: 11px; opacity: .5; }
 .hc-inbox-preview {
   font-size: 13px;
@@ -983,9 +1179,62 @@ button.hc-back:hover { opacity: 1; }
   white-space: nowrap;
 }
 .hc-jump-above { top: 6px; }
-.hc-jump-below { bottom: 6px; }
+/* The below chip is part of the composer's flow: it sits directly above the input row
+   instead of floating over the send button. */
+.hc-jump-below {
+  position: static;
+  left: auto;
+  transform: none;
+  display: flex;
+  width: fit-content;
+  margin: 0 auto 6px;
+}
 .hc-jump-mention { background: #d97706; }
 .hc-jump:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
-/* The chat section is the positioning context for the jump chips. */
+/* The chat section is the positioning context for the ABOVE chip (the below one lives
+   in the composer's flow). */
 .hc-chat { position: relative; }
+
+/* ---- Spaces: home (M1.5) ---- */
+/* The home route exists now; the portal and its plugins land in M2.5. Keep this header
+   visually identical to a community card so the same Space container reads the same. */
+.hc-home-head { display: flex; align-items: center; gap: 12px; }
+.hc-home-name { margin: 0; }
+.hc-home-note { margin: 0; font-size: 14px; }
+.hc-home-form { margin-top: 12px; }
+.hc-home-slug { display: flex; align-items: center; gap: 6px; }
+.hc-home-slug .hc-input { flex: 1; min-width: 0; }
+.hc-home-slug .hc-hint { margin: 0; flex: none; }
+
+/* Friends page: username is an identifier, so it sits beside the display name quietly. */
+.hc-friend-id { margin-left: 6px; font-size: 12px; opacity: .45; font-weight: 400; }
+
+/* Avatar images: the same identity everywhere. The colour is the fallback. */
+.hc-avatar { overflow: hidden; }
+.hc-avatar img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.hc-topbar-avatar { font-size: 11px; }
+
+/* Profile editor (我的). */
+.hc-profile-avatar-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.hc-profile-avatar-actions { display: flex; gap: 10px; align-items: center; }
+.hc-profile-color-row { display: flex; align-items: center; gap: 10px; }
+.hc-user { display: inline-flex; align-items: center; gap: 6px; color: inherit; text-decoration: none; }
+
+/* ---- Guest shell + community landing feed ---- */
+.hc-user-guest { gap: 10px; }
+.hc-user-guest a { color: var(--hc-primary, #3b82f6); text-decoration: none; font-weight: 600; }
+.hc-auth-actions { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+
+.hc-public-author { display: inline-flex; align-items: center; gap: 6px; }
+.hc-public-space { display: inline-flex; align-items: center; gap: 4px; font-weight: 400; opacity: .55; }
+
+/* Community logo in the portal hero (same Avatar renderer as everywhere). */
+.hc-hero-title { display: flex; align-items: center; gap: 12px; }
+.hc-hero-title h1 { margin: 0; }

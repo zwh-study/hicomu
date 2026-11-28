@@ -1,12 +1,13 @@
 import { apiError, assertSameOrigin, json } from '../../../../lib/http'
 import { requireUserFromRequest } from '../../../../lib/session'
-import { listDMMessages, listThreads, markThreadRead, markThreadReadUpTo, sendDM } from '../../../../lib/dm'
+import { listDMMessagesPage, listThreads, markThreadRead, markThreadReadUpTo, sendDM } from '../../../../lib/dm'
 import { parseQuote } from '../../../../lib/quote'
 
 function dmError(error: unknown): Response {
   const code = (error as Error).message
   if (code === 'empty_message') return apiError(code, '消息为空', 400)
   if (code === 'message_too_long') return apiError(code, '消息过长', 400)
+  if (code === 'invalid_media' || code === 'too_many_media') return apiError(code, '图片不合规', 400)
   if (code === 'quote_too_long') return apiError(code, '引用内容过长', 400)
   if (code === 'cannot_dm_self') return apiError(code, '不能给自己发消息', 400)
   if (code === 'dm_not_allowed') return apiError(code, '你们还不能私聊', 403)
@@ -24,9 +25,20 @@ export async function GET(request: Request, context: { params: Promise<{ threadI
 
   try {
     const { threadId } = await context.params
-    return json({ messages: await listDMMessages(threadId, user.username) })
+    const url = new URL(request.url)
+    const before = url.searchParams.get('before')
+    const requestedLimit = Number(url.searchParams.get('limit'))
+    const page = await listDMMessagesPage({
+      threadId,
+      viewer: user.username,
+      beforeMessageId: before,
+      limit: Number.isFinite(requestedLimit) && requestedLimit > 0 ? requestedLimit : undefined,
+    })
+    return json({ messages: page.messages, hasMore: page.hasMore })
   } catch (error) {
-    if ((error as Error).message === 'forbidden') return apiError('forbidden', '无权查看', 403)
+    const code = (error as Error).message
+    if (code === 'forbidden') return apiError('forbidden', '无权查看', 403)
+    if (code === 'message_not_found') return apiError(code, '消息不存在', 400)
     return apiError('internal_error', '加载失败', 500)
   }
 }
@@ -45,7 +57,7 @@ export async function POST(request: Request, context: { params: Promise<{ thread
     return apiError('unauthorized', '未登录', 401)
   }
 
-  let body: { body?: string; quote?: unknown }
+  let body: { body?: unknown; media?: unknown; quote?: unknown }
   try {
     const parsed = (await request.json()) as unknown
     if (!parsed || typeof parsed !== 'object') return apiError('invalid_input', '请求格式错误', 400)
@@ -59,13 +71,20 @@ export async function POST(request: Request, context: { params: Promise<{ thread
     const threads = await listThreads(user.username)
     const thread = threads.find((item) => item.id === threadId)
     if (!thread) return apiError('forbidden', '无权发送', 403)
-    if (typeof body.body !== 'string' || !body.body.trim()) return apiError('empty_message', '消息为空', 400)
+    // Empty body is allowed only when the message carries images; `sendDM` enforces that.
+    if (typeof body.body !== 'string') return apiError('invalid_input', '消息格式不正确', 400)
 
     const quote = parseQuote(body.quote)
     if (quote === 'invalid') return apiError('invalid_input', '引用格式不正确', 400)
 
     const peer = thread.a === user.username ? thread.b : thread.a
-    const message = await sendDM({ from: user.username, to: peer, body: body.body, quote })
+    const message = await sendDM({
+      from: user.username,
+      to: peer,
+      body: body.body,
+      media: body.media,
+      quote,
+    })
     return json({ message }, { status: 201 })
   } catch (error) {
     return dmError(error)

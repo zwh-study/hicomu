@@ -13,7 +13,7 @@ import { findUser } from './users'
  *
  * A "conversation" is one of two things and the id says which:
  *   · `dm:<threadId>`      — a private thread
- *   · `group:<communityId>` — a community group chat
+ *   · `group:<spaceId>` — a community group chat
  * Sharing one id space is what lets pin/mute be a single list of strings rather than
  * two parallel lists that drift apart.
  */
@@ -25,6 +25,9 @@ export type Conversation =
       peer: string
       peerName: string
       title: string
+      /** The peer's global identity, used by every avatar surface. */
+      avatarColor: string
+      avatarImage: string | null
       lastBody: string
       lastFrom: string
       lastAt: number
@@ -35,9 +38,12 @@ export type Conversation =
   | {
       kind: 'group'
       id: string
-      communityId: string
+      spaceId: string
       slug: string
       title: string
+      /** Communities use their theme colour; they have no uploaded image (yet). */
+      avatarColor: string
+      avatarImage: string | null
       lastBody: string
       lastFrom: string
       /** Display name of the last speaker; falls back to lastFrom when unresolved. */
@@ -53,8 +59,8 @@ export function dmConversationId(threadId: string): string {
   return `dm:${threadId}`
 }
 
-export function groupConversationId(communityId: string): string {
-  return `group:${communityId}`
+export function groupConversationId(spaceId: string): string {
+  return `group:${spaceId}`
 }
 
 /** Pinned first, then most recent. Ordering lives here so both surfaces agree. */
@@ -91,6 +97,8 @@ export async function listInbox(username: string): Promise<Conversation[]> {
       peer,
       peerName: peerUser?.displayName ?? peer,
       title: peerUser?.displayName ?? peer,
+      avatarColor: peerUser?.avatarColor ?? '#64748b',
+      avatarImage: peerUser?.avatarImage ?? null,
       lastBody: thread.lastBody ?? '',
       lastFrom: thread.lastFrom ?? '',
       lastAt: thread.lastMessageAt,
@@ -103,8 +111,8 @@ export async function listInbox(username: string): Promise<Conversation[]> {
   for (const community of communities) {
     const id = groupConversationId(community.id)
     const [unread, mentions, last] = await Promise.all([
-      unreadCount({ communityId: community.id, username }),
-      unreadMentions({ communityId: community.id, username }),
+      unreadCount({ spaceId: community.id, username }),
+      unreadMentions({ spaceId: community.id, username }),
       lastChatMessage(community.id),
     ])
     // Display name for the preview line and the top banner — a raw username there reads
@@ -113,10 +121,13 @@ export async function listInbox(username: string): Promise<Conversation[]> {
     out.push({
       kind: 'group',
       id,
-      communityId: community.id,
+      spaceId: community.id,
       slug: community.slug,
       title: community.name,
-      lastBody: last?.body ?? '',
+      avatarColor: community.theme.primary,
+      avatarImage: community.avatarImage ?? null,
+      // An image-only message has no text; the list still needs a preview.
+      lastBody: last ? last.body || (last.media?.length ? '[图片]' : '') : '',
       lastFrom: last?.from ?? '',
       lastFromName: lastUser?.displayName,
       lastAt: last?.ts ?? 0,

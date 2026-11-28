@@ -25,6 +25,11 @@ export const NAV_TABS: NavTab[] = [
     label: '消息',
     match: (pathname) => pathname === '/messages' || pathname.startsWith('/messages/'),
   },
+  {
+    href: '/explore',
+    label: '探索',
+    match: (pathname) => pathname === '/explore' || pathname.startsWith('/explore/'),
+  },
   { href: '/me', label: '我的', match: (pathname) => pathname === '/me' || pathname.startsWith('/me/') },
 ]
 
@@ -36,12 +41,13 @@ export function activeTab(pathname: string): NavTab | null {
  * Three persistent tabs, narrow screens only. They stay mounted for the whole `(app)`
  * lifetime; wide screens hide them via CSS and show the sidebar instead.
  */
-export function BottomTabs() {
+export function BottomTabs({ showExplore = true }: { showExplore?: boolean }) {
   const pathname = usePathname() || ''
   const active = activeTab(pathname)
+  const tabs = showExplore ? NAV_TABS : NAV_TABS.filter((tab) => tab.href !== '/explore')
   return (
     <nav className="hc-tabs" aria-label="主导航">
-      {NAV_TABS.map((tab) => {
+      {tabs.map((tab) => {
         const on = tab === active
         return (
           <Link

@@ -1,13 +1,25 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react'
 import type { DMMessage, MessageRef } from '@/lib/types'
 import { ForwardSheet } from './ForwardSheet'
 import { MessageMenu, useLongPress } from './MessageActions'
 import { useAutoGrow } from './useAutoGrow'
 import { JumpBar, type JumpData } from './JumpBar'
+import { ChatTools } from './ChatTools'
+import { EmojiPicker } from './EmojiPicker'
+import { useChatImageUpload } from './useChatImageUpload'
 import { useChatPosition } from './useChatPosition'
+import { mergeMessagePages } from '@/lib/chat-position'
 import { displayBody } from '@/lib/mentions-display'
+import { isThreadMediaUrl } from '@/lib/media-url'
 
 const POLL_MS = 3000
 const MAX_BODY = 4000
@@ -34,16 +46,19 @@ async function errorText(res: Response, fallback: string): Promise<string> {
 }
 
 function toQuote(message: DMMessage, authorName: string): MessageRef {
+  const text = message.body.replace(/\s+/g, ' ').trim()
   return {
     id: message.id,
     author: authorName,
-    excerpt: message.body.replace(/\s+/g, ' ').trim().slice(0, 120),
+    excerpt: text ? text.slice(0, 120) : message.media?.length ? '[图片]' : '',
   }
 }
 
 export function DMChat({
   threadId,
   initial,
+  initialHasMore,
+  initialReadAt,
   currentUser,
   selfName,
   peerName,
@@ -51,6 +66,10 @@ export function DMChat({
 }: {
   threadId: string
   initial: DMMessage[]
+  /** Whether the server has messages older than this first page. */
+  initialHasMore: boolean
+  /** Server read mark at render time; the client needs it to know where "new" starts. */
+  initialReadAt: number
   currentUser: string
   /** Display names for both sides — the message store keeps identities, not labels. */
   selfName: string
@@ -69,8 +88,20 @@ export function DMChat({
   const [forwarding, setForwarding] = useState<DMMessage | null>(null)
   const [menu, setMenu] = useState<{ message: DMMessage; point: { x: number; y: number } } | null>(null)
   const [dismissed, setDismissed] = useState<Set<string>>(new Set())
+  const [emojiOpen, setEmojiOpen] = useState(false)
+  const [hasMore, setHasMore] = useState(initialHasMore)
+  const loadingEarlierRef = useRef(false)
+  /** Ignore top-scroll fetches during the entry jump; the reader did not scroll there. */
+  const earlierReadyAt = useRef(Date.now() + 800)
+  const prependHeightRef = useRef<number | null>(null)
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
   useAutoGrow(inputRef, body)
+
+  const validateMedia = useCallback((url: unknown) => isThreadMediaUrl(url, threadId), [threadId])
+  const images = useChatImageUpload({
+    uploadUrl: `/api/dm-media/${threadId}`,
+    validateUrl: validateMedia,
+  })
 
   // Same visibility-gated polling as the group chat; the thread id in the deps means a
   // route change to another conversation restarts the timer instead of leaking it.
@@ -83,7 +114,8 @@ export function DMChat({
       const mine = ++seq
       const next = await loadThread(threadId)
       if (!next || cancelled || mine !== seq) return
-      setMessages(next)
+      // Merge, never replace: keep earlier pages the reader loaded by scrolling up.
+      setMessages((current) => mergeMessagePages(current, next))
     }
 
     const timer = window.setInterval(refresh, POLL_MS)
@@ -100,22 +132,29 @@ export function DMChat({
 
 
   const markUpTo = useCallback(
-    async (messageId: string) => {
+    async (messageId: string): Promise<boolean> => {
       try {
-        await fetch(`/api/dm/${threadId}`, {
+        const res = await fetch(`/api/dm/${threadId}`, {
           method: 'PATCH',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ upTo: messageId }),
           // Survives a page unload: leaving the conversation fires this on the way out.
           keepalive: true,
         })
+        return res.ok
       } catch {
         // Offline: the next visit can still position itself.
+        return false
       }
     },
     [threadId],
   )
-  const { listRef, jumps, follow, markAllRead } = useChatPosition({ messages, currentUser, markUpTo })
+  const { listRef, jumps, follow, goToBottom, markAllRead } = useChatPosition({
+    messages,
+    currentUser,
+    initialReadAt,
+    markUpTo,
+  })
   const jumpsAsData: JumpData[] = jumps.map((j) => ({ where: j.where, kind: j.kind, label: j.label, messageId: j.messageId }))
 
   // Leaving the conversation marks what was on screen as read, so the list outside does
@@ -138,13 +177,85 @@ export function DMChat({
     }
   }, [])
 
+  /**
+   * Fetch the page older than the oldest message on screen. Same scroll compensation as
+   * the group chat: prepending raises `scrollHeight`, so `scrollTop` must absorb the
+   * delta or the reader's content slides down by one page.
+   */
+  const loadEarlier = useCallback(async () => {
+    if (loadingEarlierRef.current || !hasMore) return
+    const oldest = messages[0]
+    if (!oldest) return
+    loadingEarlierRef.current = true
+    try {
+      const res = await fetch(
+        `/api/dm/${threadId}?before=${encodeURIComponent(oldest.id)}`,
+      )
+      if (!res.ok) return
+      const data = (await res.json()) as { messages?: DMMessage[]; hasMore?: unknown }
+      const earlier = Array.isArray(data.messages) ? data.messages : []
+      if (earlier.length === 0) {
+        setHasMore(false)
+        return
+      }
+      const list = listRef.current
+      prependHeightRef.current = list ? list.scrollHeight : null
+      setMessages((current) => {
+        const known = new Set(current.map((message) => message.id))
+        const fresh = earlier.filter((message) => !known.has(message.id))
+        return fresh.length > 0 ? [...fresh, ...current] : current
+      })
+      setHasMore(Boolean(data.hasMore))
+    } catch {
+      // Leave `hasMore` alone: reaching the top again retries.
+    } finally {
+      loadingEarlierRef.current = false
+    }
+  }, [hasMore, listRef, messages, threadId])
+
+  useEffect(() => {
+    const list = listRef.current
+    if (!list) return
+    const onScroll = () => {
+      if (Date.now() < earlierReadyAt.current) return
+      if (list.scrollTop <= 40) void loadEarlier()
+    }
+    list.addEventListener('scroll', onScroll, { passive: true })
+    return () => list.removeEventListener('scroll', onScroll)
+  }, [listRef, loadEarlier])
+
+  useLayoutEffect(() => {
+    const list = listRef.current
+    const before = prependHeightRef.current
+    if (!list || before === null) return
+    prependHeightRef.current = null
+    const delta = list.scrollHeight - before
+    if (delta > 0) list.scrollTop += delta
+  }, [listRef, messages])
+
+  /** Insert an emoji at the caret, not at the end. */
+  function insertEmoji(emoji: string) {
+    const el = inputRef.current
+    const start = el?.selectionStart ?? body.length
+    const end = el?.selectionEnd ?? body.length
+    const next = `${body.slice(0, start)}${emoji}${body.slice(end)}`
+    setBody(next)
+    requestAnimationFrame(() => {
+      if (!el) return
+      el.focus()
+      const pos = Math.min(start + emoji.length, next.length)
+      el.selectionStart = el.selectionEnd = pos
+    })
+  }
+
   async function send(event: FormEvent) {
     event.preventDefault()
-    if (sending || !body.trim()) return
+    if (sending || images.busy || (!body.trim() && images.images.length === 0)) return
     setError('')
     setSending(true)
     try {
-      const payload: { body: string; quote?: MessageRef } = { body }
+      const payload: { body: string; media?: string[]; quote?: MessageRef } = { body }
+      if (images.images.length > 0) payload.media = images.images
       if (quoting) payload.quote = toQuote(quoting, nameOf(quoting.from))
       const res = await fetch(`/api/dm/${threadId}`, {
         method: 'POST',
@@ -157,8 +268,13 @@ export function DMChat({
       }
       setBody('')
       setQuoting(null)
+      images.clear()
+      // Sending is a "keep talking here" action: jump to the new tail.
       const next = await loadThread(threadId)
-      if (next) setMessages(next)
+      if (next) {
+        setMessages((current) => mergeMessagePages(current, next))
+        goToBottom(next)
+      }
     } catch {
       setError('网络异常，请稍后再试')
     } finally {
@@ -175,17 +291,17 @@ export function DMChat({
             key={message.id}
             message={message}
             mine={message.from === currentUser}
+            threadId={threadId}
             nameOf={nameOf}
             onOpenMenu={(point) => setMenu({ message, point })}
           />
         ))}
       </div>
       <div className="hc-chat-composer">
-        <JumpBar data={jumpsAsData} onJump={follow} />
         {quoting ? (
           <div className="hc-quote-bar">
             <span className="hc-quote-bar-text">
-              引用 <b>{nameOf(quoting.from)}</b>：{quoting.body.slice(0, 40)}
+              引用 <b>{nameOf(quoting.from)}</b>：{quoting.body.slice(0, 40) || '[图片]'}
               {quoting.body.length > 40 ? '…' : ''}
             </span>
             <button
@@ -197,6 +313,44 @@ export function DMChat({
               ×
             </button>
           </div>
+        ) : null}
+        {images.images.length > 0 ? (
+          <div className="hc-chat-media">
+            {images.images.map((url) => (
+              <span key={url} className="hc-chat-media-item">
+                <img src={url} alt="" className="hc-chat-media-thumb" />
+                <button
+                  type="button"
+                  className="hc-chat-media-remove"
+                  aria-label="移除图片"
+                  onClick={() => images.remove(url)}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        ) : null}
+        {images.error ? (
+          <p className="hc-error" role="alert">
+            {images.error}
+          </p>
+        ) : null}
+        {/* Flow item, right above the input row — see ChatRoom for the same placement. */}
+        <JumpBar data={jumpsAsData} onJump={follow} />
+        {/* Tools sit ABOVE the input row; the emoji card opens upward above all of it. */}
+        <ChatTools
+          emojiOpen={emojiOpen}
+          onEmoji={() => setEmojiOpen((open) => !open)}
+          onFiles={(files) => void images.addFiles(files)}
+          imagesBusy={images.busy}
+          imageCount={images.images.length}
+        />
+        {emojiOpen ? (
+          <>
+            <div className="hc-emoji-backdrop" onClick={() => setEmojiOpen(false)} aria-hidden="true" />
+            <EmojiPicker onPick={insertEmoji} />
+          </>
         ) : null}
         <form className="hc-chat-composer-row" onSubmit={send}>
           <textarea
@@ -217,8 +371,12 @@ export function DMChat({
             maxLength={MAX_BODY}
             rows={1}
           />
-          <button className="hc-button" type="submit" disabled={sending || !body.trim()}>
-            {sending ? '发送中…' : '发送'}
+          <button
+            className="hc-button"
+            type="submit"
+            disabled={sending || images.busy || (!body.trim() && images.images.length === 0)}
+          >
+            {sending ? '发送中…' : images.busy ? '图片处理中…' : '发送'}
           </button>
         </form>
         {error ? (
@@ -241,7 +399,10 @@ export function DMChat({
           onClose={() => setMenu(null)}
           actions={[
             { label: '引用', onSelect: () => setQuoting(menu.message) },
-            { label: '转发', onSelect: () => setForwarding(menu.message) },
+            // Forwarding carries text only; an image-only message has nothing to send.
+            ...(menu.message.body.trim()
+              ? [{ label: '转发', onSelect: () => setForwarding(menu.message) }]
+              : []),
           ]}
         />
       ) : null}
@@ -252,15 +413,18 @@ export function DMChat({
 function DMBubble({
   message,
   mine,
+  threadId,
   nameOf,
   onOpenMenu,
 }: {
   message: DMMessage
   mine: boolean
+  threadId: string
   nameOf: (username: string) => string
   onOpenMenu: (point: { x: number; y: number }) => void
 }) {
   const longPress = useLongPress(onOpenMenu)
+  const images = (message.media ?? []).filter((url) => isThreadMediaUrl(url, threadId))
   return (
     <div data-message-id={message.id} className={mine ? 'hc-message hc-message-mine' : 'hc-message'} {...longPress}>
       {message.quote ? (
@@ -270,7 +434,17 @@ function DMBubble({
         </div>
       ) : null}
       <span className="hc-message-from">{nameOf(message.from)}</span>
-      <p>{displayBody(message, nameOf)}</p>
+      {images.length > 0 ? (
+        <div className={`hc-message-media hc-message-media-${Math.min(images.length, 9)}`}>
+          {images.map((url) => (
+            <a key={url} className="hc-message-media-link" href={url} target="_blank" rel="noreferrer">
+              <img src={url} alt="聊天图片" loading="lazy" className="hc-message-media-img" />
+            </a>
+          ))}
+        </div>
+      ) : null}
+      {/* Image-only messages have no text; do not render an empty paragraph. */}
+      {message.body ? <p>{displayBody(message, nameOf)}</p> : null}
     </div>
   )
 }

@@ -29,7 +29,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
 
   try {
     const result = await attemptJoin({
-      communityId: id,
+      spaceId: id,
       username: user.username,
       input: { code: body.code ?? '' },
     })

@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createUser } from '../lib/users'
 import { addMember, createCommunity } from '../lib/communities'
-import { listChatMessages, sendChatMessage } from '../lib/chat'
+import { listChatMessages, listChatMessagesPage, sendChatMessage } from '../lib/chat'
 
 let dir: string
 
@@ -25,9 +25,9 @@ describe('chat', () => {
   it('lets members send and read messages in order', async () => {
     const community = await createCommunity({ owner: 'alice', name: 'Chat', slug: 'chat-test' })
     await addMember(community.id, 'bob')
-    await sendChatMessage({ communityId: community.id, username: 'alice', body: 'hi' })
-    await sendChatMessage({ communityId: community.id, username: 'bob', body: 'hello' })
-    const messages = await listChatMessages({ communityId: community.id, username: 'alice' })
+    await sendChatMessage({ spaceId: community.id, username: 'alice', body: 'hi' })
+    await sendChatMessage({ spaceId: community.id, username: 'bob', body: 'hello' })
+    const messages = await listChatMessages({ spaceId: community.id, username: 'alice' })
     expect(messages.map((message) => message.body)).toEqual(['hi', 'hello'])
     expect(messages.map((message) => message.from)).toEqual(['alice', 'bob'])
   })
@@ -35,36 +35,132 @@ describe('chat', () => {
   it('rejects non-members', async () => {
     const community = await createCommunity({ owner: 'alice', name: 'Chat2', slug: 'chat-test-2' })
     await expect(
-      sendChatMessage({ communityId: community.id, username: 'eve', body: 'nope' }),
+      sendChatMessage({ spaceId: community.id, username: 'eve', body: 'nope' }),
     ).rejects.toThrow('not_a_member')
     await expect(
-      listChatMessages({ communityId: community.id, username: 'eve' }),
+      listChatMessages({ spaceId: community.id, username: 'eve' }),
     ).rejects.toThrow('not_a_member')
   })
 
   it('trims bodies, rejects blanks, and enforces the 4000-char cap', async () => {
     const community = await createCommunity({ owner: 'alice', name: 'Chat3', slug: 'chat-test-3' })
-    await sendChatMessage({ communityId: community.id, username: 'alice', body: '  padded  ' })
-    expect((await listChatMessages({ communityId: community.id, username: 'alice' })).map((m) => m.body)).toEqual(['padded'])
+    await sendChatMessage({ spaceId: community.id, username: 'alice', body: '  padded  ' })
+    expect((await listChatMessages({ spaceId: community.id, username: 'alice' })).map((m) => m.body)).toEqual(['padded'])
     await expect(
-      sendChatMessage({ communityId: community.id, username: 'alice', body: '   ' }),
+      sendChatMessage({ spaceId: community.id, username: 'alice', body: '   ' }),
     ).rejects.toThrow('empty_message')
     await expect(
-      sendChatMessage({ communityId: community.id, username: 'alice', body: 'x'.repeat(4001) }),
+      sendChatMessage({ spaceId: community.id, username: 'alice', body: 'x'.repeat(4001) }),
     ).rejects.toThrow('message_too_long')
     // A 4000-char body is accepted; the call returns the stored message (Task: chat
     // gained quote/mention support, so sending now hands back what it wrote).
     await expect(
-      sendChatMessage({ communityId: community.id, username: 'alice', body: 'x'.repeat(4000) }),
+      sendChatMessage({ spaceId: community.id, username: 'alice', body: 'x'.repeat(4000) }),
     ).resolves.toMatchObject({ from: 'alice', body: 'x'.repeat(4000) })
   })
 
   it('caps list results with limit, keeping the most recent messages', async () => {
     const community = await createCommunity({ owner: 'alice', name: 'Chat4', slug: 'chat-test-4' })
     for (const body of ['one', 'two', 'three']) {
-      await sendChatMessage({ communityId: community.id, username: 'alice', body })
+      await sendChatMessage({ spaceId: community.id, username: 'alice', body })
     }
-    const messages = await listChatMessages({ communityId: community.id, username: 'alice', limit: 2 })
+    const messages = await listChatMessages({ spaceId: community.id, username: 'alice', limit: 2 })
     expect(messages.map((message) => message.body)).toEqual(['two', 'three'])
+  })
+
+  it('accepts images with an empty body, but only from this community', async () => {
+    const community = await createCommunity({ owner: 'alice', name: 'Media', slug: 'chat-media-test' })
+    const file = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.png'
+    const own = `/api/media/${community.id}/${file}`
+
+    const message = await sendChatMessage({
+      spaceId: community.id,
+      username: 'alice',
+      body: '',
+      media: [own],
+    })
+    expect(message.body).toBe('')
+    expect(message.media).toEqual([own])
+
+    await expect(
+      sendChatMessage({ spaceId: community.id, username: 'alice', body: '' }),
+    ).rejects.toThrow('empty_message')
+    await expect(
+      sendChatMessage({
+        spaceId: community.id,
+        username: 'alice',
+        body: 'x',
+        media: [`/api/media/11111111-2222-3333-4444-555555555555/${file}`],
+      }),
+    ).rejects.toThrow('invalid_media')
+    await expect(
+      sendChatMessage({ spaceId: community.id, username: 'alice', body: 'x', media: 'nope' }),
+    ).rejects.toThrow('invalid_media')
+  })
+
+  it('caps one message at nine images and drops duplicate URLs', async () => {
+    const community = await createCommunity({ owner: 'alice', name: 'Media2', slug: 'chat-media-test-2' })
+    const urls = Array.from(
+      { length: 9 },
+      (_, index) => `/api/media/${community.id}/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa${index}.png`,
+    )
+    const message = await sendChatMessage({
+      spaceId: community.id,
+      username: 'alice',
+      body: '',
+      media: [...urls, urls[0]],
+    })
+    expect(message.media).toHaveLength(9)
+
+    await expect(
+      sendChatMessage({
+        spaceId: community.id,
+        username: 'alice',
+        body: '',
+        media: [...urls, `/api/media/${community.id}/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaab.png`],
+      }),
+    ).rejects.toThrow('too_many_media')
+  })
+
+  it('pages backward through history and reports hasMore', async () => {
+    const community = await createCommunity({ owner: 'alice', name: 'Paging', slug: 'chat-paging-test' })
+    for (const body of ['one', 'two', 'three', 'four', 'five']) {
+      await sendChatMessage({ spaceId: community.id, username: 'alice', body })
+    }
+
+    const first = await listChatMessagesPage({ spaceId: community.id, username: 'alice', limit: 2 })
+    expect(first.messages.map((message) => message.body)).toEqual(['four', 'five'])
+    expect(first.hasMore).toBe(true)
+
+    const second = await listChatMessagesPage({
+      spaceId: community.id,
+      username: 'alice',
+      limit: 2,
+      beforeMessageId: first.messages[0].id,
+    })
+    expect(second.messages.map((message) => message.body)).toEqual(['two', 'three'])
+    expect(second.hasMore).toBe(true)
+
+    const third = await listChatMessagesPage({
+      spaceId: community.id,
+      username: 'alice',
+      limit: 2,
+      beforeMessageId: second.messages[0].id,
+    })
+    expect(third.messages.map((message) => message.body)).toEqual(['one'])
+    expect(third.hasMore).toBe(false)
+
+    const beyond = await listChatMessagesPage({
+      spaceId: community.id,
+      username: 'alice',
+      limit: 2,
+      beforeMessageId: third.messages[0].id,
+    })
+    expect(beyond.messages).toEqual([])
+    expect(beyond.hasMore).toBe(false)
+
+    await expect(
+      listChatMessagesPage({ spaceId: community.id, username: 'alice', beforeMessageId: 'nope' }),
+    ).rejects.toThrow('message_not_found')
   })
 })

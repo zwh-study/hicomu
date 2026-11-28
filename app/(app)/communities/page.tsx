@@ -1,15 +1,15 @@
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
-import { requireUser } from '@/lib/session'
+import { optionalUser } from '@/lib/session'
 import { listCommunitiesForUser } from '@/lib/communities'
 
 const CURRENT_COMMUNITY_COOKIE = 'hicomu_current_community'
 
 /**
- * Landing pad for the 社区 tab. The remembered community is only honoured when the user
- * still belongs to it — a stale cookie (left or deleted community) falls through to the
- * first community instead of redirecting into a wall.
+ * Landing pad for the 社区 tab. Guests see the empty shell (no personal content); the
+ * public feed lives in its own 探索 tab. For signed-in users the remembered community is
+ * honoured only when they still belong to it.
  */
 export default async function CommunitiesPage({
   searchParams,
@@ -20,9 +20,32 @@ export default async function CommunitiesPage({
   const create = Array.isArray(rawCreate) ? rawCreate[0] : rawCreate
   if (create === '1') redirect('/communities/new')
 
-  const user = await requireUser()
-  const communities = await listCommunitiesForUser(user.username)
+  const user = await optionalUser()
+  if (!user) {
+    return (
+      <section className="hc-empty">
+        <h1>还没有社区</h1>
+        <p>
+          登录或注册后可以创建、加入社区；公开内容可以在「探索」里先逛。
+        </p>
+        <p className="hc-auth-actions">
+          <Link className="hc-button" href="/login">
+            登录
+          </Link>
+          <Link className="hc-text-button" href="/register">
+            用邀请码注册
+          </Link>
+        </p>
+        <p className="hc-hint">
+          <Link className="hc-link" href="/explore">
+            先逛逛公开内容
+          </Link>
+        </p>
+      </section>
+    )
+  }
 
+  const communities = await listCommunitiesForUser(user.username)
   const store = await cookies()
   const rememberedId = store.get(CURRENT_COMMUNITY_COOKIE)?.value ?? ''
   const remembered = rememberedId

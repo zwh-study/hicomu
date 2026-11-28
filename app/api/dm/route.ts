@@ -42,7 +42,7 @@ export async function POST(request: Request) {
     return apiError('unauthorized', '未登录', 401)
   }
 
-  let body: { to?: string; body?: string; originCommunityId?: string }
+  let body: { to?: string; body?: string; originSpaceId?: string }
   try {
     const parsed = (await request.json()) as unknown
     if (!parsed || typeof parsed !== 'object') return apiError('invalid_input', '请求格式错误', 400)
@@ -63,7 +63,7 @@ export async function POST(request: Request) {
       from: user.username,
       to: body.to,
       body: body.body,
-      originCommunityId: typeof body.originCommunityId === 'string' ? body.originCommunityId : undefined,
+      originSpaceId: typeof body.originSpaceId === 'string' ? body.originSpaceId : undefined,
     })
     return json({ ok: true }, { status: 201 })
   } catch (error) {

@@ -51,7 +51,9 @@ export const officialPlugins: Record<string, PluginManifest> = {
     permissions: ['members.read', 'content.write', 'media.write'],
     storage: { scope: 'community', quotaBytes: 50 * 1024 * 1024 },
     configSchema: { type: 'object', properties: {} },
-    visibility: { default: 'members', max: 'members' },
+    // Public communities may opt individual posts into Explore; private/unlisted ones
+    // are still clamped to members by `clampContentVisibility`.
+    visibility: { default: 'members', max: 'public' },
     supportsAnonymous: true,
     core: false,
   },

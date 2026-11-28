@@ -17,13 +17,58 @@ export function isValidPassword(password: string): boolean {
   return password.length >= 8
 }
 
+/** The one place a private User becomes a displayable identity. */
 export function publicUser(user: User): PublicUser {
   return {
     username: user.username,
     displayName: user.displayName,
     avatarColor: user.avatarColor,
+    avatarImage: user.avatarImage ?? null,
     siteRole: user.siteRole,
   }
+}
+
+const AVATAR_URL_RE = /^\/api\/avatars\/[a-f0-9-]+\.(png|jpg|webp|gif)$/i
+
+/**
+ * Update the fields the owner edits on 我的. The avatar image is uploaded separately
+ * (POST /api/avatars) and then referenced here, so this only validates that the URL is
+ * one of our own avatar files.
+ */
+export async function updateProfile(
+  username: string,
+  patch: { displayName?: unknown; avatarColor?: unknown; avatarImage?: unknown },
+): Promise<User> {
+  return withLock(p.users(), async () => {
+    const users = await loadUsers()
+    const user = users.find((item) => item.username === username)
+    if (!user) throw new Error('user_not_found')
+
+    if (patch.displayName !== undefined) {
+      if (typeof patch.displayName !== 'string') throw new Error('invalid_display_name')
+      const name = patch.displayName.trim().slice(0, DISPLAY_NAME_MAX)
+      if (!name) throw new Error('invalid_display_name')
+      user.displayName = name
+    }
+    if (patch.avatarColor !== undefined) {
+      if (typeof patch.avatarColor !== 'string' || !AVATAR_COLOR_RE.test(patch.avatarColor)) {
+        throw new Error('invalid_avatar_color')
+      }
+      user.avatarColor = patch.avatarColor
+    }
+    if (patch.avatarImage !== undefined) {
+      if (
+        patch.avatarImage !== null &&
+        (typeof patch.avatarImage !== 'string' || !AVATAR_URL_RE.test(patch.avatarImage))
+      ) {
+        throw new Error('invalid_avatar_image')
+      }
+      user.avatarImage = patch.avatarImage as string | null
+    }
+
+    await saveUsers(users)
+    return user
+  })
 }
 
 export async function loadUsers(): Promise<User[]> {

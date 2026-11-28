@@ -76,9 +76,46 @@ SKIP (manual)  8. theme switch changes tokens
 
 任何一项 FAIL 都会让脚本以非零码退出。第 8 项（主题切换改 design token）是纯 UI 检查，脚本只打印 SKIP 和手动步骤：开两个 `theme.primary` 不同的社区 → 顶部切换器来回切 → 顶栏/背景/按钮跟随社区色，切到「消息」恢复个人主题。
 
+## 空间（Space）：社区与家
+
+M1.5 起，社区和家是同一个 `Space` 对象，`kind` 区分：
+
+- `kind: 'community'`：有成员表、加入插件、`private / unlisted / public` 可见性；路由 `/c/<slug>`。
+- `kind: 'home'`：只有主人、没有成员表、`self / friends / public` 可见性；路由 `/h/<slug>`。
+  朋友判定复用私聊关系表，不另建好友系统。家的门户与插件在 M2.5 接入。
+
+数据落在 `data/spaces/<id>/`，索引是 `data/spaces.json`（旧的 `data/communities/` +
+`data/communities.json` 已废弃）。从 M1 数据升级：
+
+```bash
+# 先停服务器
+HICOMU_DATA_DIR=/path/to/data node scripts/migrate-spaces.mjs
+```
+
+脚本会备份旧文件为 `*.pre-spaces`，可重复执行。细节见 [`docs/spaces.md`](docs/spaces.md)。
+
+## 私友与探索
+
+- **私友**：关系在 `dm-relations.json`，与社区成员关系独立；退出社区后仍保留。
+  `/me/friends` 可加/看私友，私友也是家的 `friends` 可见性依据。
+- **探索**：公开社区里可把单条内容设为 `public`；探索是主壳里的一个 tab（和社区/消息/我的
+  同一套导航），未登录也能看。匿名内容永不能公开；社区切回私密后旧公开内容立即下线。
+  设置里可以关掉探索。
+
+个人资料（显示名、头像颜色、可上传压缩头像）有独立 URL `/me/profile`；外观与探索开关
+在「我的 → 设置」。头像图片与颜色全站同一个 `Avatar` 渲染器。
+
+细节与安全边界见 [`docs/social.md`](docs/social.md)；导航/游客/主题规则见 [`docs/interface.md`](docs/interface.md)。
+
+## 社区自定义（设定，未实现）
+
+主界面可以插入插件信息流（动态/问答/博客/小程序）并选择预设布局；群聊可以发本社区
+插件内容的引用卡片（小程序/问答/动态/接龙）。方向、边界与里程碑关系见
+[`docs/customization.md`](docs/customization.md)。
+
 ## 会话（私聊 / 群聊）的实现说明
 
-改动话功能前先看 [`docs/chat.md`](docs/chat.md)：数据模型、已读标记为什么用时间戳而不是计数器、"别人发消息不拽底 / 自己发消息回底"这组相反的规则、HC 里可借鉴的做法，以及**已知未修的 5 个位置问题**。
+改动话功能前先看 [`docs/chat.md`](docs/chat.md)：数据模型、已读标记为什么用时间戳而不是计数器、"别人发消息不拽底 / 自己发消息回底"这组相反的规则、滚到顶部加载更早消息的分页与 `scrollTop` 补偿、HC 里可借鉴的做法，以及已经踩过的坑。
 
 ## 单进程假设
 

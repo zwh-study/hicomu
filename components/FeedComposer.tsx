@@ -14,10 +14,10 @@ const ANONYMITY_PROMISE = '社区成员不会看到你的名字；站点管理�
 const MEDIA_URL_RE = /^\/api\/media\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/[a-f0-9-]+\.(png|jpg|webp|gif)$/i
 
 /** Only media this community's own upload route served. */
-export function isLocalMedia(url: unknown, communityId: string): url is string {
+export function isLocalMedia(url: unknown, spaceId: string): url is string {
   if (typeof url !== 'string') return false
   const match = MEDIA_URL_RE.exec(url)
-  return match !== null && match[1].toLowerCase() === communityId.toLowerCase()
+  return match !== null && match[1].toLowerCase() === spaceId.toLowerCase()
 }
 
 function byteLength(value: string): number {
@@ -25,14 +25,18 @@ function byteLength(value: string): number {
 }
 
 export function FeedComposer({
-  communityId,
+  spaceId,
   supportsAnonymous,
+  supportsPublic,
 }: {
-  communityId: string
+  spaceId: string
   supportsAnonymous: boolean
+  /** Only a public community can publish items into 探索. */
+  supportsPublic: boolean
 }) {
   const [body, setBody] = useState('')
   const [anonymous, setAnonymous] = useState(false)
+  const [shared, setShared] = useState(false)
   const [media, setMedia] = useState<string[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -53,13 +57,13 @@ export function FeedComposer({
       const form = new FormData()
       form.append('file', file)
       try {
-        const res = await fetch(`/api/communities/${communityId}/media`, { method: 'POST', body: form })
+        const res = await fetch(`/api/communities/${spaceId}/media`, { method: 'POST', body: form })
         if (!res.ok) {
           setError('图片上传失败')
           continue
         }
         const data = (await res.json()) as { url?: string }
-        if (isLocalMedia(data.url, communityId)) urls.push(data.url)
+        if (isLocalMedia(data.url, spaceId)) urls.push(data.url)
       } catch {
         setError('图片上传失败')
       }
@@ -74,10 +78,16 @@ export function FeedComposer({
     setError('')
     setBusy(true)
     try {
-      const res = await fetch(`/api/communities/${communityId}/content/feed`, {
+      const res = await fetch(`/api/communities/${spaceId}/content/feed`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ body, anonymous, media }),
+        body: JSON.stringify({
+          body,
+          anonymous,
+          media,
+          // Anonymous content is never public; the server clamps it too.
+          visibility: shared && !anonymous ? 'public' : 'members',
+        }),
       })
       if (!res.ok) {
         setError(
@@ -87,6 +97,7 @@ export function FeedComposer({
       }
       setBody('')
       setAnonymous(false)
+      setShared(false)
       setMedia([])
       router.refresh()
     } catch {
@@ -139,9 +150,24 @@ export function FeedComposer({
             <input
               type="checkbox"
               checked={anonymous}
-              onChange={(event) => setAnonymous(event.target.checked)}
+              onChange={(event) => {
+                const next = event.target.checked
+                setAnonymous(next)
+                if (next) setShared(false)
+              }}
             />
             匿名发布
+          </label>
+        ) : null}
+        {supportsPublic ? (
+          <label className="hc-checkbox">
+            <input
+              type="checkbox"
+              checked={shared}
+              disabled={anonymous}
+              onChange={(event) => setShared(event.target.checked)}
+            />
+            公开到探索
           </label>
         ) : null}
         <button className="hc-button" onClick={submit} disabled={busy || !body.trim() || tooLong}>
@@ -150,6 +176,9 @@ export function FeedComposer({
       </div>
       {supportsAnonymous ? (
         <p className={anonymous ? 'hc-hint hc-hint-strong' : 'hc-hint'}>{ANONYMITY_PROMISE}</p>
+      ) : null}
+      {supportsPublic && shared ? (
+        <p className="hc-hint">这条内容会出现在「探索」，未注册用户也能看到。</p>
       ) : null}
       {tooLong ? <p className="hc-error">内容过长（超过 100KB）</p> : null}
       {error ? <p className="hc-error">{error}</p> : null}

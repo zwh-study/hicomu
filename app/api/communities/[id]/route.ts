@@ -3,11 +3,10 @@ import { requireUserFromRequest } from '../../../../lib/session'
 import {
   getCommunityById,
   getMembership,
-  loadCommunities,
   loadMembers,
-  saveCommunities,
+  updateSpace,
 } from '../../../../lib/communities'
-import { withLock } from '../../../../lib/store'
+import { isCommunityMediaUrl } from '../../../../lib/media-url'
 import { communityAccess } from '../../../../lib/visibility'
 import { loadCommunityManifest, saveCommunityManifest } from '../../../../lib/plugins/host'
 
@@ -54,7 +53,13 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     return apiError('unauthorized', '未登录', 401)
   }
 
-  let body: { name?: string; intro?: string; primary?: string }
+  let body: {
+    name?: string
+    intro?: string
+    primary?: string
+    visibility?: string
+    avatarImage?: unknown
+  }
   try {
     const parsed = (await request.json()) as unknown
     if (!parsed || typeof parsed !== 'object') return apiError('invalid_input', '请求格式错误', 400)
@@ -76,11 +81,16 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     if (membership.role !== 'owner' && membership.role !== 'admin' && membership.role !== 'builder') {
       return apiError('forbidden', '没有权限', 403)
     }
+    if (
+      body.avatarImage !== undefined &&
+      body.avatarImage !== null &&
+      (typeof body.avatarImage !== 'string' || !isCommunityMediaUrl(body.avatarImage, id))
+    ) {
+      return apiError('invalid_input', '社区头像不合规', 400)
+    }
 
-    const community = await withLock('communities-index', async () => {
-      const communities = await loadCommunities()
-      const target = communities.find((item) => item.id === id)
-      if (!target || target.hiddenAt) return null
+    const community = await updateSpace(id, (target) => {
+      if (target.kind !== 'community') return
       if (typeof body.name === 'string') {
         const name = body.name.trim()
         if (name.length >= 2 && name.length <= 40) target.name = name
@@ -89,8 +99,15 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       if (typeof body.primary === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.primary)) {
         target.theme = { ...target.theme, primary: body.primary }
       }
-      await saveCommunities(communities)
-      return target
+      if (
+        body.visibility === 'private' ||
+        body.visibility === 'unlisted' ||
+        body.visibility === 'public'
+      ) {
+        target.visibility = body.visibility
+      }
+      if (body.avatarImage === null) target.avatarImage = null
+      else if (typeof body.avatarImage === 'string') target.avatarImage = body.avatarImage
     })
     if (!community) return apiError('not_found', '社区不存在', 404)
 

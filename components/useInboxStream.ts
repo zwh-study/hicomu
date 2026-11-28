@@ -1,7 +1,25 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { Conversation } from '@/lib/inbox'
+
+/**
+ * Same ordering as the server's `sortConversations` in `lib/inbox.ts`: pinned first,
+ * then most recent. Kept local because importing that module would pull server-only
+ * filesystem code into the client bundle.
+ */
+function sortConversations(list: Conversation[]): Conversation[] {
+  return [...list].sort((a, b) => {
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1
+    return b.lastAt - a.lastAt
+  })
+}
+
+function flipped(conversation: Conversation, field: 'pinned' | 'muted'): Conversation {
+  return field === 'pinned'
+    ? { ...conversation, pinned: !conversation.pinned }
+    : { ...conversation, muted: !conversation.muted }
+}
 
 /**
  * Live inbox state over SSE.
@@ -34,5 +52,19 @@ export function useInboxStream(initial: Conversation[], initialUnread: number) {
     return () => source.close()
   }, [])
 
-  return { conversations, unread }
+  /**
+   * Flip one pin/mute flag locally, now.
+   *
+   * The POST is authoritative and the next SSE snapshot replaces this state anyway, so
+   * this is a pure optimistic echo. Pin/unpin used to wait for `router.refresh()`, which
+   * re-ran the whole inbox read (every community's chat file) before the row moved —
+   * several seconds on a busy account.
+   */
+  const toggleLocal = useCallback((id: string, field: 'pinned' | 'muted') => {
+    setConversations((current) =>
+      sortConversations(current.map((conversation) => (conversation.id === id ? flipped(conversation, field) : conversation))),
+    )
+  }, [])
+
+  return { conversations, unread, toggleLocal }
 }

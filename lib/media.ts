@@ -85,28 +85,53 @@ async function dirSize(dir: string): Promise<number> {
   }
 }
 
+/** DM media lives under one directory per thread; the same 200MB ceiling as a community. */
+const DM_THREAD_QUOTA_BYTES = 200 * 1024 * 1024
+const THREAD_ID_RE = /^[a-f0-9]{32}$/i
+
+/**
+ * Validate and store one raster image in `dir`, enforcing the directory quota.
+ *
+ * The quota check and the write share one lock: two concurrent uploads must not both
+ * pass the check and then overshoot the total. `quotaError` is the caller's error code
+ * (`community_quota` / `media_quota`) so the API layer can map it to the right status.
+ */
+async function writeImage(
+  dir: string,
+  quota: number,
+  quotaError: string,
+  bytes: Buffer,
+  mime: string,
+): Promise<string> {
+  if (!ALLOWED.has(mime)) throw new Error('unsupported_media')
+  if (bytes.length > MAX_BYTES) throw new Error('media_too_large')
+  if (sniff(bytes) !== mime) throw new Error('unsupported_media')
+
+  return withLock(dir, async () => {
+    const used = await dirSize(dir)
+    if (used + bytes.length > quota) throw new Error(quotaError)
+    const name = `${id()}.${EXT[mime]}`
+    await fs.mkdir(dir, { recursive: true })
+    await fs.writeFile(path.join(dir, name), bytes)
+    return name
+  })
+}
+
 export async function saveMedia(input: {
-  communityId: string
+  spaceId: string
   uploader: string
   bytes: Buffer
   mime: string
 }): Promise<{ url: string; bytes: number }> {
-  if (!ALLOWED.has(input.mime)) throw new Error('unsupported_media')
-  if (input.bytes.length > MAX_BYTES) throw new Error('media_too_large')
-  if (sniff(input.bytes) !== input.mime) throw new Error('unsupported_media')
-  if (!(await getCommunityById(input.communityId))) throw new Error('unknown_community')
+  if (!(await getCommunityById(input.spaceId))) throw new Error('unknown_community')
 
-  const dir = p.communityMedia(input.communityId)
-  // Serialise the quota check and the write so two concurrent uploads cannot both
-  // pass the check and then overshoot the community total.
-  const file = await withLock(dir, async () => {
-    const used = await dirSize(dir)
-    if (used + input.bytes.length > COMMUNITY_QUOTA_BYTES) throw new Error('community_quota')
-    const name = `${id()}.${EXT[input.mime]}`
-    await fs.mkdir(dir, { recursive: true })
-    await fs.writeFile(path.join(dir, name), input.bytes)
-    return name
-  })
+  const file = await writeImage(
+    p.spaceMedia(input.spaceId),
+    COMMUNITY_QUOTA_BYTES,
+    'community_quota',
+    input.bytes,
+    input.mime,
+  )
 
   // Audit failure must not fail the upload: the file is already on disk and counts toward
   // quota, so reporting an error here would make the caller think nothing was stored and
@@ -114,7 +139,7 @@ export async function saveMedia(input: {
   // orphaned-but-recorded file is worse than a missing audit row, and the file's existence
   // is the source of truth for quota.
   try {
-    await appendCommunityAudit(input.communityId, {
+    await appendCommunityAudit(input.spaceId, {
       actor: input.uploader,
       action: 'media.upload',
       targetType: 'media',
@@ -125,20 +150,39 @@ export async function saveMedia(input: {
     console.warn('[media] upload audit failed:', error)
   }
 
-  return { url: `/api/media/${input.communityId}/${file}`, bytes: input.bytes.length }
+  return { url: `/api/media/${input.spaceId}/${file}`, bytes: input.bytes.length }
 }
 
-export async function readMedia(communityId: string, file: string): Promise<{ bytes: Buffer; mime: string }> {
-  if (!COMMUNITY_ID_RE.test(communityId)) throw new Error('not_found')
+/**
+ * Store one image for a DM thread. The API layer is responsible for checking that the
+ * uploader is a participant; this only owns validation, quota and the write.
+ */
+export async function saveDMMedia(input: {
+  threadId: string
+  bytes: Buffer
+  mime: string
+}): Promise<{ url: string; bytes: number }> {
+  if (!THREAD_ID_RE.test(input.threadId)) throw new Error('not_found')
+  const file = await writeImage(
+    p.dmMedia(input.threadId),
+    DM_THREAD_QUOTA_BYTES,
+    'media_quota',
+    input.bytes,
+    input.mime,
+  )
+  return { url: `/api/dm-media/${input.threadId}/${file}`, bytes: input.bytes.length }
+}
+
+/** Read one file from a media directory, refusing anything that could escape it. */
+async function readImageAt(dir: string, file: string): Promise<{ bytes: Buffer; mime: string }> {
   if (!FILE_RE.test(file)) throw new Error('not_found')
   const ext = file.slice(file.lastIndexOf('.') + 1).toLowerCase()
   const mime = MIME_BY_EXT[ext]
   if (!mime) throw new Error('not_found')
 
-  const dir = p.communityMedia(communityId)
   const full = path.join(dir, file)
   // The filename regex already rules out separators; the dirname check is a second lock
-  // so the path can never escape the community media directory.
+  // so the path can never escape the media directory.
   if (path.dirname(full) !== path.dirname(path.join(dir, 'x'))) throw new Error('not_found')
 
   try {
@@ -149,4 +193,31 @@ export async function readMedia(communityId: string, file: string): Promise<{ by
     if (code === 'ENOENT' || code === 'EISDIR') throw new Error('not_found')
     throw error
   }
+}
+
+export async function readMedia(spaceId: string, file: string): Promise<{ bytes: Buffer; mime: string }> {
+  if (!COMMUNITY_ID_RE.test(spaceId)) throw new Error('not_found')
+  return readImageAt(p.spaceMedia(spaceId), file)
+}
+
+export async function readDMMedia(threadId: string, file: string): Promise<{ bytes: Buffer; mime: string }> {
+  if (!THREAD_ID_RE.test(threadId)) throw new Error('not_found')
+  return readImageAt(p.dmMedia(threadId), file)
+}
+
+/** Global profile avatars: one directory, shared by every surface. */
+const AVATAR_QUOTA_BYTES = 1024 * 1024 * 1024
+
+export async function saveAvatar(input: {
+  bytes: Buffer
+  mime: string
+}): Promise<{ url: string; bytes: number }> {
+  // Avatars are visibly public across the app; the client compresses to ~256KB, the
+  // server's 6MB fuse is only a backstop.
+  const file = await writeImage(p.avatars(), AVATAR_QUOTA_BYTES, 'avatar_quota', input.bytes, input.mime)
+  return { url: `/api/avatars/${file}`, bytes: input.bytes.length }
+}
+
+export async function readAvatar(file: string): Promise<{ bytes: Buffer; mime: string }> {
+  return readImageAt(p.avatars(), file)
 }

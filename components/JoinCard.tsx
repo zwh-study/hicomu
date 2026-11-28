@@ -8,13 +8,13 @@ import { useRouter } from 'next/navigation'
  * query value through so an invite link lands with the code already typed in.
  */
 export function JoinCard({
-  communityId,
+  spaceId,
   communityName,
   intro,
   initialCode = '',
   hint = '这个社区未公开，需要邀请码才能加入。',
 }: {
-  communityId: string
+  spaceId: string
   communityName: string
   intro?: string
   initialCode?: string
@@ -31,7 +31,7 @@ export function JoinCard({
     setError('')
     setBusy(true)
     try {
-      const res = await fetch(`/api/communities/${communityId}/join`, {
+      const res = await fetch(`/api/communities/${spaceId}/join`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ code: code.trim() }),

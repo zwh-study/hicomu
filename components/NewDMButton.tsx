@@ -9,7 +9,11 @@ import { NewDMForm } from './NewDMForm'
  * The form is unchanged; what changed is that it no longer occupies half the page when
  * nobody is starting a conversation. Modelled on HC's "+" button for the same reason.
  */
-export function NewDMButton({ contacts }: { contacts: { username: string; displayName: string }[] }) {
+export function NewDMButton({
+  contacts,
+}: {
+  contacts: { username: string; displayName: string; avatarColor: string; avatarImage: string | null }[]
+}) {
   const [open, setOpen] = useState(false)
 
   return (

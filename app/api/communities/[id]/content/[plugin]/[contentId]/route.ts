@@ -1,21 +1,21 @@
 import { apiError, assertSameOrigin, json } from '../../../../../../../lib/http'
 import { requireUserFromRequest } from '../../../../../../../lib/session'
 import { getCommunityById, getMembership } from '../../../../../../../lib/communities'
-import { hideContent, loadContent, updateContent } from '../../../../../../../lib/content'
+import { hideContent, loadContent, restoreContent, updateContent } from '../../../../../../../lib/content'
 import { assertPluginEnabled } from '../../../../../../../lib/plugins/host'
 
 type Params = { id: string; plugin: string; contentId: string }
 
 // `plugin` comes straight from a URL segment and ends up in a filesystem path
-// (`p.communityContent`); anything outside this shape is rejected before any join.
+// (`p.spaceContent`); anything outside this shape is rejected before any join.
 const PLUGIN_ID_RE = /^[a-z0-9-]{1,32}$/
 
 function validPluginId(plugin: string): boolean {
   return PLUGIN_ID_RE.test(plugin)
 }
 
-async function findItem(communityId: string, pluginId: string, contentId: string) {
-  return (await loadContent(communityId, pluginId)).find((item) => item.id === contentId) ?? null
+async function findItem(spaceId: string, pluginId: string, contentId: string) {
+  return (await loadContent(spaceId, pluginId)).find((item) => item.id === contentId) ?? null
 }
 
 export async function PATCH(request: Request, context: { params: Promise<Params> }) {
@@ -32,7 +32,7 @@ export async function PATCH(request: Request, context: { params: Promise<Params>
     return apiError('unauthorized', '未登录', 401)
   }
 
-  let body: { body?: string }
+  let body: { body?: unknown; action?: unknown }
   try {
     const parsed = (await request.json()) as unknown
     if (!parsed || typeof parsed !== 'object') return apiError('invalid_input', '请求格式错误', 400)
@@ -51,7 +51,14 @@ export async function PATCH(request: Request, context: { params: Promise<Params>
     // Non-members and missing items both look like "no such content": the item's very
     // existence inside a private community is not something an outsider may confirm.
     if (!item) return apiError('not_found', '内容不存在', 404)
-    if (!(await getMembership(id, user.username))) return apiError('not_found', '内容不存在', 404)
+    const membership = await getMembership(id, user.username)
+    if (!membership) return apiError('not_found', '内容不存在', 404)
+    // Restore is a moderation action, so it shares this route but not the edit contract:
+    // it needs no new body, and only owners/admins may call it (enforced in the lib).
+    if (body.action === 'restore') {
+      await restoreContent({ community, item, actor: user, membership })
+      return json({ ok: true })
+    }
     if (typeof body.body !== 'string' || !body.body.trim()) return apiError('invalid_input', '内容为空', 400)
     return json({ item: await updateContent({ community, item, actor: user, body: body.body }) })
   } catch (error) {

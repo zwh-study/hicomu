@@ -1,8 +1,11 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import type { Community, CommunityRole, InviteCode, Membership, PluginManifest, Report } from '@/lib/types'
+import type { Space, CommunityRole, InviteCode, Membership, PluginManifest, Report } from '@/lib/types'
+import { compressAvatarImage } from '@/lib/image-compress'
+import { isCommunityMediaUrl } from '@/lib/media-url'
+import { Avatar } from './Avatar'
 
 type Member = Membership & { displayName: string }
 
@@ -79,7 +82,7 @@ function ConfirmButton({
 }
 
 /**
- * Community 管理后台. The page that mounts this is already owner/admin-only (anyone else
+ * Space 管理后台. The page that mounts this is already owner/admin-only (anyone else
  * 404s), so invite codes never reach a member's browser. Site-level powers (unmask) are
  * deliberately absent — they live in the site API only.
  */
@@ -91,7 +94,7 @@ export function CommunitySettings({
   plugins,
   reports,
 }: {
-  community: Community
+  community: Space
   role: CommunityRole
   inviteCodes: InviteCode[]
   members: Member[]
@@ -100,7 +103,10 @@ export function CommunitySettings({
 }) {
   const [name, setName] = useState(community.name)
   const [intro, setIntro] = useState(community.intro)
+  const [visibility, setVisibility] = useState(community.visibility)
+  const [avatarImage, setAvatarImage] = useState<string | null>(community.avatarImage ?? null)
   const [primary, setPrimary] = useState(community.theme.primary)
+  const avatarRef = useRef<HTMLInputElement | null>(null)
   const [invites, setInvites] = useState(inviteCodes)
   const [pluginStates, setPluginStates] = useState(plugins)
   const [minted, setMinted] = useState('')
@@ -138,13 +144,66 @@ export function CommunitySettings({
   }
 
   async function saveInfo() {
-    const ok = await patch(`/api/communities/${community.id}`, { name, intro }, '基本信息已保存')
+    const ok = await patch(
+      `/api/communities/${community.id}`,
+      { name, intro, visibility },
+      '基本信息已保存',
+    )
     if (ok) router.refresh()
   }
 
   async function saveTheme() {
     const ok = await patch(`/api/communities/${community.id}`, { primary }, '主题色已保存')
     if (ok) router.refresh()
+  }
+
+  async function uploadAvatar(file: File | undefined) {
+    if (!file || busy) return
+    clearStatus()
+    setBusy('avatar')
+    try {
+      const prepared = await compressAvatarImage(file)
+      const form = new FormData()
+      form.append('file', prepared)
+      const res = await fetch(`/api/communities/${community.id}/media`, {
+        method: 'POST',
+        body: form,
+      })
+      if (!res.ok) {
+        setError('社区头像上传失败')
+        return
+      }
+      const data = (await res.json().catch(() => ({}))) as { url?: unknown }
+      if (!isCommunityMediaUrl(data.url, community.id)) {
+        setError('社区头像上传失败')
+        return
+      }
+      const ok = await patch(
+        `/api/communities/${community.id}`,
+        { avatarImage: data.url },
+        '社区头像已保存',
+      )
+      if (!ok) return
+      setAvatarImage(data.url)
+      router.refresh()
+    } catch {
+      setError('图片处理失败，换一张试试')
+    } finally {
+      setBusy('')
+      if (avatarRef.current) avatarRef.current.value = ''
+    }
+  }
+
+  async function removeAvatar() {
+    if (busy) return
+    const ok = await patch(
+      `/api/communities/${community.id}`,
+      { avatarImage: null },
+      '已恢复为主题色头像',
+    )
+    if (!ok) return
+    setAvatarImage(null)
+    router.refresh()
   }
 
   async function mint() {
@@ -280,10 +339,66 @@ export function CommunitySettings({
             maxLength={300}
           />
         </label>
+        <label className="hc-field">
+          可见性
+          <select
+            className="hc-input"
+            value={visibility}
+            onChange={(event) =>
+              setVisibility(event.target.value as 'private' | 'unlisted' | 'public')
+            }
+          >
+            <option value="private">私密（只有成员可见）</option>
+            <option value="unlisted">非公开（知道地址的人可申请）</option>
+            <option value="public">公开（公开内容进入探索）</option>
+          </select>
+        </label>
         <button className="hc-button" type="button" onClick={saveInfo} disabled={busy !== ''}>
           保存
         </button>
         <p className="hc-hint">社区地址 /c/{community.slug} 创建后不可修改。</p>
+      </section>
+
+      <section className="hc-card">
+        <h2 className="hc-section-title">社区头像</h2>
+        <div className="hc-profile-avatar-row">
+          <Avatar
+            name={community.name}
+            color={community.theme.primary}
+            image={avatarImage}
+            size={56}
+          />
+          <div className="hc-profile-avatar-actions">
+            <input
+              ref={avatarRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              hidden
+              onChange={(event) => void uploadAvatar(event.target.files?.[0])}
+            />
+            <button
+              type="button"
+              className="hc-text-button"
+              disabled={busy !== ''}
+              onClick={() => avatarRef.current?.click()}
+            >
+              {busy === 'avatar' ? '处理中…' : avatarImage ? '换一张' : '上传社区头像'}
+            </button>
+            {avatarImage ? (
+              <button
+                type="button"
+                className="hc-text-button"
+                disabled={busy !== ''}
+                onClick={() => void removeAvatar()}
+              >
+                移除图片
+              </button>
+            ) : null}
+          </div>
+        </div>
+        <p className="hc-hint">
+          会压到 512px / 约 256KB；显示在切换器、消息列表和社区页。没有图片时用主题色 + 名字首字。
+        </p>
       </section>
 
       <section className="hc-card">

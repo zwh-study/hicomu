@@ -13,12 +13,12 @@ type Access = { ok: true } | { ok: false; status: 403 | 404 }
  * Non-members get 404 (not 403) so a private community's existence is not confirmed;
  * a member who is not owner/admin gets 403.
  */
-async function inviteAccess(communityId: string, username: string): Promise<Access> {
+async function inviteAccess(spaceId: string, username: string): Promise<Access> {
   // A non-UUID id cannot name a community; check this before `getMembership`, which
   // throws `invalid_community_id` on malformed ids.
-  const community = await getCommunityById(communityId)
+  const community = await getCommunityById(spaceId)
   if (!community) return { ok: false, status: 404 }
-  const membership = await getMembership(communityId, username)
+  const membership = await getMembership(spaceId, username)
   if (!membership) return { ok: false, status: 404 }
   if (membership.role !== 'owner' && membership.role !== 'admin') return { ok: false, status: 403 }
   return { ok: true }
@@ -64,7 +64,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const { id } = await context.params
     const access = await inviteAccess(id, user.username)
     if (!access.ok) return accessError(access)
-    const code = await mintInvite({ communityId: id, actor: user.username })
+    const code = await mintInvite({ spaceId: id, actor: user.username })
     return json({ code }, { status: 201 })
   } catch (error) {
     const code = (error as Error).message

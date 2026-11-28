@@ -6,7 +6,7 @@ import { clampContentVisibility } from './visibility'
 import { appendCommunityAudit } from './audit'
 import { findUser } from './users'
 import type {
-  Community,
+  Space,
   Content,
   ContentView,
   ContentVisibility,
@@ -21,21 +21,22 @@ type ContentEvent =
   // `by` is never read by the reducer. It is nulled whenever recording the hider would
   // narrow down the author of an anonymous post (see hideContent).
   | { type: 'hide'; id: string; at: number; by: string | null }
+  | { type: 'unhide'; id: string; at: number; by: string | null }
 
 const MAX_BODY_LENGTH = 100_000
 const MAX_MEDIA = 9
 const DEFAULT_LIST_LIMIT = 30
 
-function fileOf(communityId: string, pluginId: string): string {
-  return p.communityContent(communityId, pluginId)
+function fileOf(spaceId: string, pluginId: string): string {
+  return p.spaceContent(spaceId, pluginId)
 }
 
-function assertSameCommunity(community: Community, item: Content): void {
-  if (item.communityId !== community.id) throw new Error('community_mismatch')
+function assertSameCommunity(community: Space, item: Content): void {
+  if (item.spaceId !== community.id) throw new Error('community_mismatch')
 }
 
-export async function loadContent(communityId: string, pluginId: string): Promise<Content[]> {
-  const events = await readJsonl<ContentEvent>(fileOf(communityId, pluginId))
+export async function loadContent(spaceId: string, pluginId: string): Promise<Content[]> {
+  const events = await readJsonl<ContentEvent>(fileOf(spaceId, pluginId))
   const byId = new Map<string, Content>()
   for (const event of events) {
     if (event.type === 'create') {
@@ -49,21 +50,24 @@ export async function loadContent(communityId: string, pluginId: string): Promis
     } else if (event.type === 'hide') {
       const item = byId.get(event.id)
       if (item) item.hiddenAt = event.at
+    } else if (event.type === 'unhide') {
+      const item = byId.get(event.id)
+      if (item) item.hiddenAt = null
     }
   }
   return [...byId.values()].sort((a, b) => b.createdAt - a.createdAt)
 }
 
-export function canModerate(community: Community, membership: Membership | null): boolean {
+export function canModerate(community: Space, membership: Membership | null): boolean {
   return (
     membership !== null &&
-    membership.communityId === community.id &&
+    membership.spaceId === community.id &&
     (membership.role === 'owner' || membership.role === 'admin')
   )
 }
 
 export async function createContent(input: {
-  community: Community
+  community: Space
   plugin: PluginManifest
   author: User
   body: string
@@ -84,7 +88,7 @@ export async function createContent(input: {
   const visibility: ContentVisibility = input.anonymous && clamped === 'public' ? 'members' : clamped
   const item: Content = {
     id: id(),
-    communityId: input.community.id,
+    spaceId: input.community.id,
     pluginId: input.plugin.id,
     authorUsername: input.author.username,
     anonymous: input.anonymous,
@@ -100,7 +104,7 @@ export async function createContent(input: {
 }
 
 export async function updateContent(input: {
-  community: Community
+  community: Space
   item: Content
   actor: User
   body: string
@@ -122,7 +126,7 @@ export async function updateContent(input: {
 }
 
 export async function hideContent(input: {
-  community: Community
+  community: Space
   item: Content
   actor: User
   membership: Membership | null
@@ -158,6 +162,39 @@ export async function hideContent(input: {
 }
 
 /**
+ * Undo a hide. Moderators only: a hidden post is a moderation decision, so the author
+ * must not be able to quietly put it back — and the UI never offers it to them.
+ *
+ * Already visible → no-op, so a double click cannot append duplicate events.
+ */
+export async function restoreContent(input: {
+  community: Space
+  item: Content
+  actor: User
+  membership: Membership | null
+}): Promise<void> {
+  assertSameCommunity(input.community, input.item)
+  if (!canModerate(input.community, input.membership)) throw new Error('forbidden')
+  if (input.item.hiddenAt === null) return
+
+  // Same anonymity rule as hide: nothing stored should narrow down the author.
+  const by = input.item.anonymous ? null : input.actor.username
+  await appendJsonl(fileOf(input.community.id, input.item.pluginId), {
+    type: 'unhide',
+    id: input.item.id,
+    at: Date.now(),
+    by,
+  } satisfies ContentEvent)
+
+  await appendCommunityAudit(input.community.id, {
+    actor: input.actor.username,
+    action: 'content.restore',
+    targetType: 'content',
+    targetId: input.item.id,
+  })
+}
+
+/**
  * The product's core promise: an anonymous post never carries its author back to anyone
  * but the author themselves. Site admins get no exception here either — revealing an
  * author requires the explicit, audited unmask route (Task 11), never a read projection.
@@ -165,7 +202,7 @@ export async function hideContent(input: {
 export async function projectContent(
   item: Content,
   viewer: User,
-  _community: Community,
+  _community: Space,
   _membership: Membership | null,
 ): Promise<ContentView> {
   const isAuthor = viewer.username === item.authorUsername
@@ -176,7 +213,7 @@ export async function projectContent(
   const author = hideAuthor ? null : await findUser(item.authorUsername)
   return {
     id: item.id,
-    communityId: item.communityId,
+    spaceId: item.spaceId,
     pluginId: item.pluginId,
     authorUsername: hideAuthor ? null : item.authorUsername,
     authorName: hideAuthor ? null : author?.displayName ?? item.authorUsername,
@@ -192,7 +229,7 @@ export async function projectContent(
 }
 
 export async function listContentView(input: {
-  community: Community
+  community: Space
   pluginId: string
   viewer: User
   membership?: Membership | null
@@ -208,8 +245,10 @@ export async function listContentView(input: {
       : input.membership
   const moderator = canModerate(input.community, membership)
   const visible = items.filter((item) => {
-    // Hidden posts stay visible to moderators and to their own author only.
-    if (item.hiddenAt && !moderator && item.authorUsername !== input.viewer.username) return false
+    // A hidden post disappears from the plain feed — including its author's. Moderators
+    // keep seeing it (greyed out) because they are the ones who can restore it; for the
+    // author, "hide my own post" is the 删除 action and the row is simply gone.
+    if (item.hiddenAt && !moderator) return false
     if (input.before && item.createdAt >= input.before) return false
     return true
   })

@@ -1,6 +1,11 @@
 export type SiteRole = 'admin' | 'user'
 export type CommunityRole = 'owner' | 'admin' | 'builder' | 'member'
 export type CommunityVisibility = 'private' | 'unlisted' | 'public'
+/** Homes use their own three-level visibility; `friends` reuses the DM relation table. */
+export type HomeVisibility = 'self' | 'friends' | 'public'
+export type SpaceKind = 'community' | 'home'
+/** `Space` is the technical container; the union is narrowed by `kind`. */
+export type SpaceVisibility = CommunityVisibility | HomeVisibility
 export type ContentVisibility = 'members' | 'public'
 export type PrefTheme = 'system' | 'light' | 'dark'
 export type PrefDensity = 'comfortable' | 'compact'
@@ -17,6 +22,8 @@ export interface User {
   username: string
   displayName: string
   avatarColor: string
+  /** Our own `/api/avatars/<file>` URL, or null for the colour+initial fallback. */
+  avatarImage?: string | null
   passwordHash: string
   passwordSalt: string
   siteRole: SiteRole
@@ -28,17 +35,22 @@ export interface PublicUser {
   username: string
   displayName: string
   avatarColor: string
+  avatarImage: string | null
   siteRole: SiteRole
 }
 
-export interface Community {
+export interface Space {
   id: string
+  /** Communities have a membership table and join plugins; homes have neither. */
+  kind: SpaceKind
   slug: string
   name: string
   intro: string
   cover: string | null
+  /** Community logo, uploaded through its own media route; null uses the theme colour. */
+  avatarImage?: string | null
   ownerUsername: string
-  visibility: CommunityVisibility
+  visibility: SpaceVisibility
   templateId: string
   theme: Theme
   createdAt: number
@@ -46,7 +58,7 @@ export interface Community {
 }
 
 export interface Membership {
-  communityId: string
+  spaceId: string
   username: string
   role: CommunityRole
   joinedAt: number
@@ -59,10 +71,10 @@ export interface PluginInstall {
   config: Record<string, unknown>
 }
 
-export interface CommunityManifest {
+export interface SpaceManifest {
   plugins: PluginInstall[]
   layout: string[]
-  visibility: CommunityVisibility
+  visibility: SpaceVisibility
   theme: Theme
 }
 
@@ -93,7 +105,7 @@ export interface PluginManifest {
 
 export interface Content {
   id: string
-  communityId: string
+  spaceId: string
   pluginId: string
   authorUsername: string
   anonymous: boolean
@@ -107,7 +119,7 @@ export interface Content {
 
 export interface ContentView {
   id: string
-  communityId: string
+  spaceId: string
   pluginId: string
   /** Identity — never rendered as a label. */
   authorUsername: string | null
@@ -125,7 +137,7 @@ export interface ContentView {
 
 export interface InviteCode {
   code: string
-  communityId: string
+  spaceId: string
   createdBy: string
   expiresAt: number
   maxUses: number
@@ -142,7 +154,7 @@ export interface SiteInvite {
 
 export interface DMRelation {
   pair: string
-  originCommunityId: string
+  originSpaceId: string
   createdAt: number
 }
 
@@ -167,6 +179,8 @@ export interface DMMessage {
   from: string
   body: string
   ts: number
+  /** Images uploaded to this conversation's own media scope; at most MAX_CHAT_IMAGES. */
+  media?: string[]
   /** Present when this message quotes another. */
   quote?: MessageRef
   /** Present when this message was forwarded from elsewhere. */
@@ -203,12 +217,14 @@ export interface ChatPrefs {
 export interface Prefs {
   theme: PrefTheme
   density: PrefDensity
-  perCommunity: Record<string, { theme?: PrefTheme; density?: PrefDensity; hiddenModules?: string[] }>
+  /** Whether the public-content feed (探索) is shown on the 社区 landing page. */
+  explore: boolean
+  perSpace: Record<string, { theme?: PrefTheme; density?: PrefDensity; hiddenModules?: string[] }>
 }
 
 export interface Report {
   id: string
-  communityId: string
+  spaceId: string
   pluginId: string
   contentId: string
   reporter: string
@@ -220,7 +236,7 @@ export interface Report {
 export interface AuditEvent {
   id: string
   scope: 'site' | 'community'
-  communityId?: string
+  spaceId?: string
   actor: string
   action: string
   targetType: string

@@ -24,6 +24,7 @@ export function CreateCommunityForm() {
   const [name, setName] = useState('')
   const [slug, setSlug] = useState('')
   const [intro, setIntro] = useState('')
+  const [visibility, setVisibility] = useState<'private' | 'unlisted' | 'public'>('private')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const router = useRouter()
@@ -43,7 +44,7 @@ export function CreateCommunityForm() {
       const res = await fetch('/api/communities', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name: name.trim(), slug: slug.trim(), intro: intro.trim() }),
+        body: JSON.stringify({ name: name.trim(), slug: slug.trim(), intro: intro.trim(), visibility }),
       })
       if (!res.ok) {
         setError(await errorText(res, '创建失败，请稍后再试'))
@@ -60,7 +61,7 @@ export function CreateCommunityForm() {
         await fetch('/api/prefs/current-community', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ communityId: created.id }),
+          body: JSON.stringify({ spaceId: created.id }),
         })
       } catch {
         // The cookie is a convenience only.
@@ -114,6 +115,18 @@ export function CreateCommunityForm() {
             maxLength={300}
           />
         </label>
+        <label className="hc-field">
+          可见性
+          <select
+            className="hc-input"
+            value={visibility}
+            onChange={(event) => setVisibility(event.target.value as 'private' | 'unlisted' | 'public')}
+          >
+            <option value="private">私密（只有成员可见）</option>
+            <option value="unlisted">非公开（知道地址的人可申请）</option>
+            <option value="public">公开（内容可进入探索）</option>
+          </select>
+        </label>
         {error ? (
           <p className="hc-error" role="alert">
             {error}
@@ -122,7 +135,7 @@ export function CreateCommunityForm() {
         <button className="hc-button" type="submit" disabled={busy || !filled}>
           {busy ? '创建中…' : '创建'}
         </button>
-        <p className="hc-hint">地址创建后不可修改。</p>
+        <p className="hc-hint">地址创建后不可修改。公开社区里，每条内容还可以单独选择是否公开。</p>
       </form>
     </section>
   )

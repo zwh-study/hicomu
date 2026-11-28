@@ -25,18 +25,22 @@ export function AppearanceForm({ initial }: { initial: Prefs }) {
   const [error, setError] = useState('')
   const router = useRouter()
 
-  async function save(patch: Pick<Prefs, 'theme' | 'density'>) {
+  async function save(patch: Pick<Prefs, 'theme' | 'density' | 'explore'>) {
     const previous = prefs
     const next = { ...prefs, ...patch }
     setPrefs(next)
     setStatus('saving')
     setError('')
     try {
-      // Send only the two global fields: the server keeps `perCommunity` untouched.
+      // Send only the global fields: the server keeps `perSpace` untouched.
       const res = await fetch('/api/prefs', {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ theme: next.theme, density: next.density }),
+        body: JSON.stringify({
+          theme: next.theme,
+          density: next.density,
+          explore: next.explore,
+        }),
       })
       if (!res.ok) {
         setPrefs(previous)
@@ -62,7 +66,13 @@ export function AppearanceForm({ initial }: { initial: Prefs }) {
           className="hc-input"
           value={prefs.theme}
           disabled={status === 'saving'}
-          onChange={(event) => save({ theme: event.target.value as Prefs['theme'], density: prefs.density })}
+          onChange={(event) =>
+            save({
+              theme: event.target.value as Prefs['theme'],
+              density: prefs.density,
+              explore: prefs.explore,
+            })
+          }
         >
           <option value="system">跟随系统</option>
           <option value="light">浅色</option>
@@ -75,13 +85,37 @@ export function AppearanceForm({ initial }: { initial: Prefs }) {
           className="hc-input"
           value={prefs.density}
           disabled={status === 'saving'}
-          onChange={(event) => save({ theme: prefs.theme, density: event.target.value as Prefs['density'] })}
+          onChange={(event) =>
+            save({
+              theme: prefs.theme,
+              density: event.target.value as Prefs['density'],
+              explore: prefs.explore,
+            })
+          }
         >
           <option value="comfortable">舒适</option>
           <option value="compact">紧凑</option>
         </select>
       </label>
-      <p className="hc-hint">只影响你自己看到的样子，不会改动社区设置。社区内的明暗以你的选择为准。</p>
+      <label className="hc-checkbox">
+        <input
+          type="checkbox"
+          checked={prefs.explore}
+          disabled={status === 'saving'}
+          onChange={(event) =>
+            save({
+              theme: prefs.theme,
+              density: prefs.density,
+              explore: event.target.checked,
+            })
+          }
+        />
+        显示「探索」tab（公开内容信息流）
+      </label>
+      <p className="hc-hint">
+        只影响你自己看到的样子，不会改动社区设置。社区内的明暗以你的选择为准；关掉后
+        导航里的「探索」会隐藏，访问 /explore 也会提示已关闭。
+      </p>
       {status === 'saved' ? <p className="hc-hint">已保存。</p> : null}
       {error ? (
         <p className="hc-error" role="alert">

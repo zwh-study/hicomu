@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import type { Community, CommunityRole } from '@/lib/types'
+import type { Space, CommunityRole } from '@/lib/types'
 import { activeTab, NAV_TABS } from './BottomTabs'
 import { CommunitySwitcher } from './CommunitySwitcher'
 
@@ -19,19 +19,24 @@ export function SideNav({
   current,
   communities,
   roles,
+  routes,
+  showExplore = true,
 }: {
-  current: Community | null
-  communities: Community[]
+  current: Space | null
+  communities: Space[]
   roles: Record<string, CommunityRole>
+  routes: Record<string, string[]>
+  showExplore?: boolean
 }) {
   const pathname = usePathname() || ''
   const active = activeTab(pathname)
+  const tabs = showExplore ? NAV_TABS : NAV_TABS.filter((tab) => tab.href !== '/explore')
 
   return (
     <nav className="hc-side" aria-label="主导航">
       <div className="hc-side-head">
         {current ? (
-          <CommunitySwitcher current={current} communities={communities} roles={roles} />
+          <CommunitySwitcher current={current} communities={communities} roles={roles} routes={routes} />
         ) : (
           <Link href="/communities" className="hc-side-brand">
             HiComu
@@ -40,7 +45,7 @@ export function SideNav({
       </div>
 
       <div className="hc-side-items">
-        {NAV_TABS.map((tab) => {
+        {tabs.map((tab) => {
           const on = tab === active
           return (
             <Link

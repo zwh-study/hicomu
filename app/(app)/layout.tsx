@@ -1,28 +1,64 @@
-import { requireUser } from '@/lib/session'
+import { cookies } from 'next/headers'
+import { optionalUser } from '@/lib/session'
 import { listCommunitiesForUser, getMembership } from '@/lib/communities'
 import { getPrefs } from '@/lib/prefs'
+import { getEnabledPlugins } from '@/lib/plugins/host'
 import { publicUser } from '@/lib/users'
 import { Shell } from '@/components/Shell'
-import type { CommunityRole } from '@/lib/types'
+import type { CommunityRole, Prefs } from '@/lib/types'
+
+const GUEST_PREFS: Prefs = {
+  theme: 'system',
+  density: 'comfortable',
+  explore: true,
+  perSpace: {},
+}
 
 /**
- * Server shell for every signed-in screen. Data is fetched here and handed to the
- * client `Shell`, which matches the URL against the community list to pick the theme
- * (a server layout cannot read `usePathname`).
+ * Server shell for the main screens. It no longer requires a session: guests can walk
+ * the shell (社区 feed / 消息 / 我的), while each page decides what a guest may see.
+ * The selected-community cookie is passed down so DMs can wear that community's colours
+ * even though the DM URL itself is personal.
  */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const user = await requireUser()
-  const communities = await listCommunitiesForUser(user.username)
-  const prefs = await getPrefs(user.username)
+  const user = await optionalUser()
+  const communities = user ? await listCommunitiesForUser(user.username) : []
+  const prefs = user ? await getPrefs(user.username) : GUEST_PREFS
 
   const roles: Record<string, CommunityRole> = {}
-  for (const community of communities) {
-    const membership = await getMembership(community.id, user.username)
-    if (membership) roles[community.id] = membership.role
+  /** Which plugin nav routes the switcher may preserve when changing community. */
+  const routes: Record<string, string[]> = {}
+  if (user) {
+    for (const community of communities) {
+      const membership = await getMembership(community.id, user.username)
+      if (membership) roles[community.id] = membership.role
+      try {
+        const plugins = await getEnabledPlugins(community.id)
+        routes[community.id] = [
+          ...new Set(
+            plugins.flatMap((plugin) =>
+              plugin.surfaces.flatMap((surface) => (surface.type === 'nav' ? [surface.route] : [])),
+            ),
+          ),
+        ]
+      } catch {
+        // A broken manifest must not take the whole shell down.
+        routes[community.id] = []
+      }
+    }
   }
 
+  const selectedSpaceId = (await cookies()).get('hicomu_current_community')?.value ?? null
+
   return (
-    <Shell user={publicUser(user)} communities={communities} roles={roles} prefs={prefs}>
+    <Shell
+      user={user ? publicUser(user) : null}
+      communities={communities}
+      roles={roles}
+      routes={routes}
+      prefs={prefs}
+      selectedSpaceId={selectedSpaceId}
+    >
       {children}
     </Shell>
   )

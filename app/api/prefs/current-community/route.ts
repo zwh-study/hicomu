@@ -19,7 +19,7 @@ export async function POST(request: Request) {
     return apiError('unauthorized', '未登录', 401)
   }
 
-  let body: { communityId?: string }
+  let body: { spaceId?: string }
   try {
     const parsed = (await request.json()) as unknown
     if (!parsed || typeof parsed !== 'object') return apiError('invalid_input', '请求格式错误', 400)
@@ -28,14 +28,14 @@ export async function POST(request: Request) {
     return apiError('invalid_input', '请求格式错误', 400)
   }
 
-  if (typeof body.communityId !== 'string' || !body.communityId) {
+  if (typeof body.spaceId !== 'string' || !body.spaceId) {
     return apiError('invalid_input', '缺少社区 id', 400)
   }
 
   return new Response(JSON.stringify({ ok: true }), {
     headers: {
       'content-type': 'application/json',
-      'set-cookie': `hicomu_current_community=${encodeURIComponent(body.communityId)}; Path=/; SameSite=Lax; Max-Age=${30 * 24 * 60 * 60}`,
+      'set-cookie': `hicomu_current_community=${encodeURIComponent(body.spaceId)}; Path=/; SameSite=Lax; Max-Age=${30 * 24 * 60 * 60}`,
     },
   })
 }

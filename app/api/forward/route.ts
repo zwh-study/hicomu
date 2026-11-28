@@ -19,7 +19,7 @@ import { listCommunitiesForUser, getMembership } from '../../../lib/communities'
 const MAX_TARGETS = 10
 const MAX_BODY = 4000
 
-type Target = { kind: 'dm'; threadId: string } | { kind: 'group'; communityId: string }
+type Target = { kind: 'dm'; threadId: string } | { kind: 'group'; spaceId: string }
 
 function parseTargets(raw: unknown): Target[] | null {
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_TARGETS) return null
@@ -29,7 +29,7 @@ function parseTargets(raw: unknown): Target[] | null {
     const { kind, id } = item as { kind?: unknown; id?: unknown }
     if (typeof id !== 'string' || !id) return null
     if (kind === 'dm') out.push({ kind: 'dm', threadId: id })
-    else if (kind === 'group') out.push({ kind: 'group', communityId: id })
+    else if (kind === 'group') out.push({ kind: 'group', spaceId: id })
     else return null
   }
   return out
@@ -84,13 +84,13 @@ export async function POST(request: Request) {
         const peer = thread.a === user.username ? thread.b : thread.a
         await sendDM({ from: user.username, to: peer, body: text })
       } else {
-        const membership = await getMembership(target.communityId, user.username)
+        const membership = await getMembership(target.spaceId, user.username)
         if (!membership) throw new Error('not_a_member')
-        await sendChatMessage({ communityId: target.communityId, username: user.username, body: text })
+        await sendChatMessage({ spaceId: target.spaceId, username: user.username, body: text })
       }
       sent += 1
     } catch {
-      failed.push(target.kind === 'dm' ? target.threadId : target.communityId)
+      failed.push(target.kind === 'dm' ? target.threadId : target.spaceId)
     }
   }
 

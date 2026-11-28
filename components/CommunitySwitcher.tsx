@@ -1,11 +1,12 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import Link from 'next/link'
-import type { Community, CommunityRole } from '@/lib/types'
+import type { Space, CommunityRole } from '@/lib/types'
+import { Avatar } from './Avatar'
 
-function visibilityLabel(visibility: Community['visibility']): string {
+function visibilityLabel(visibility: Space['visibility']): string {
   if (visibility === 'private') return '私密'
   if (visibility === 'unlisted') return '未列出'
   return '公开'
@@ -27,13 +28,17 @@ export function CommunitySwitcher({
   current,
   communities,
   roles,
+  routes,
 }: {
-  current: Community
-  communities: Community[]
+  current: Space
+  communities: Space[]
   roles: Record<string, CommunityRole>
+  /** Enabled plugin nav routes per space id; used to preserve the current module. */
+  routes: Record<string, string[]>
 }) {
   const [open, setOpen] = useState(false)
   const router = useRouter()
+  const pathname = usePathname() || ''
   const triggerRef = useRef<HTMLButtonElement>(null)
   const sheetRef = useRef<HTMLDivElement>(null)
 
@@ -74,7 +79,7 @@ export function CommunitySwitcher({
     }
   }, [open])
 
-  async function switchTo(community: Community) {
+  async function switchTo(community: Space) {
     setOpen(false)
     if (community.id !== current.id) {
       // Remember the last visited community for the /communities landing redirect.
@@ -83,13 +88,24 @@ export function CommunitySwitcher({
         await fetch('/api/prefs/current-community', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ communityId: community.id }),
+          body: JSON.stringify({ spaceId: community.id }),
         })
       } catch {
         // ignore — the cookie is a convenience only
       }
     }
-    router.push(`/c/${community.slug}`)
+    // On the personal pages (消息 / 探索 / 我的) the switcher is a theme selector: apply
+    // the chosen community's colours in place instead of ejecting the user into a portal.
+    if (!pathname.startsWith('/c/')) {
+      router.refresh()
+      return
+    }
+    // Preserve the current plugin: switching from the group chat must land in the new
+    // community's group chat (the old behaviour always went to the portal, which felt
+    // like a detour). If the target has no such plugin, fall back to its portal.
+    const module = pathname.match(/^\/c\/[^/]+\/([^/]+)/)?.[1] ?? null
+    const keep = module && routes[community.id]?.includes(module) ? `/${module}` : ''
+    router.push(`/c/${community.slug}${keep}`)
     router.refresh()
   }
 
@@ -103,9 +119,7 @@ export function CommunitySwitcher({
         aria-haspopup="dialog"
         aria-expanded={open}
       >
-        <span className="hc-avatar" style={{ background: current.theme.primary }} aria-hidden="true">
-          {current.name.slice(0, 1)}
-        </span>
+        <Avatar name={current.name} color={current.theme.primary} image={current.avatarImage} />
         <span className="hc-switcher-name">{current.name}</span>
         <span className="hc-switcher-caret" aria-hidden="true">
           ⌄
@@ -132,13 +146,11 @@ export function CommunitySwitcher({
                   onClick={() => switchTo(community)}
                   aria-current={active ? 'true' : undefined}
                 >
-                  <span
-                    className="hc-avatar"
-                    style={{ background: community.theme.primary }}
-                    aria-hidden="true"
-                  >
-                    {community.name.slice(0, 1)}
-                  </span>
+                  <Avatar
+                    name={community.name}
+                    color={community.theme.primary}
+                    image={community.avatarImage}
+                  />
                   <span className="hc-community-meta">
                     <span className="hc-community-name">{community.name}</span>
                     <span className="hc-community-tags">

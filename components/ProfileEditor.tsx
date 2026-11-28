@@ -1,0 +1,192 @@
+'use client'
+
+import { useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { Avatar } from './Avatar'
+import { compressAvatarImage } from '@/lib/image-compress'
+
+async function errorText(res: Response, fallback: string): Promise<string> {
+  try {
+    const data = (await res.json()) as { message?: unknown }
+    if (typeof data.message === 'string' && data.message) return data.message
+  } catch {
+    // Non-JSON body — keep the fallback.
+  }
+  return fallback
+}
+
+/**
+ * One place to edit the identity every surface reads: display name, avatar colour and
+ * an uploaded avatar image. The image is compressed client-side (512px / ~256KB) and
+ * stored globally under /api/avatars; the colour is the fallback when no image is set.
+ */
+export function ProfileEditor({
+  initial,
+}: {
+  initial: {
+    username: string
+    displayName: string
+    avatarColor: string
+    avatarImage: string | null
+  }
+}) {
+  const [displayName, setDisplayName] = useState(initial.displayName)
+  const [avatarColor, setAvatarColor] = useState(initial.avatarColor)
+  const [avatarImage, setAvatarImage] = useState<string | null>(initial.avatarImage)
+  const [busy, setBusy] = useState<'image' | 'save' | 'remove' | null>(null)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const fileRef = useRef<HTMLInputElement | null>(null)
+  const router = useRouter()
+
+  async function upload(file: File | undefined) {
+    if (!file || busy) return
+    setError('')
+    setMessage('')
+    setBusy('image')
+    try {
+      const prepared = await compressAvatarImage(file)
+      const form = new FormData()
+      form.append('file', prepared)
+      const res = await fetch('/api/avatars', { method: 'POST', body: form })
+      if (!res.ok) {
+        setError(await errorText(res, '头像上传失败'))
+        return
+      }
+      const data = (await res.json()) as { url?: unknown }
+      if (typeof data.url !== 'string') {
+        setError('头像上传失败')
+        return
+      }
+      setAvatarImage(data.url)
+      setMessage('头像已更新')
+      router.refresh()
+    } catch (cause) {
+      setError((cause as Error).message === 'too_large' ? '图片太大，换一张试试' : '有图片处理失败，换一张试试')
+    } finally {
+      setBusy(null)
+      if (fileRef.current) fileRef.current.value = ''
+    }
+  }
+
+  async function removeImage() {
+    if (busy) return
+    setError('')
+    setMessage('')
+    setBusy('remove')
+    try {
+      const res = await fetch('/api/avatars', { method: 'DELETE' })
+      if (!res.ok) {
+        setError(await errorText(res, '移除失败，请稍后再试'))
+        return
+      }
+      setAvatarImage(null)
+      setMessage('已恢复为颜色头像')
+      router.refresh()
+    } catch {
+      setError('网络异常，请稍后再试')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function save() {
+    if (busy || !displayName.trim()) return
+    setError('')
+    setMessage('')
+    setBusy('save')
+    try {
+      const res = await fetch('/api/auth/me', {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ displayName, avatarColor }),
+      })
+      if (!res.ok) {
+        setError(await errorText(res, '保存失败，请稍后再试'))
+        return
+      }
+      setMessage('资料已保存')
+      router.refresh()
+    } catch {
+      setError('网络异常，请稍后再试')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <section className="hc-card hc-profile-editor">
+      <h2 className="hc-section-title">编辑资料</h2>
+      <div className="hc-profile-avatar-row">
+        <Avatar name={displayName || initial.username} color={avatarColor} image={avatarImage} size={56} />
+        <div className="hc-profile-avatar-actions">
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            hidden
+            onChange={(event) => void upload(event.target.files?.[0])}
+          />
+          <button
+            type="button"
+            className="hc-text-button"
+            disabled={busy !== null}
+            onClick={() => fileRef.current?.click()}
+          >
+            {busy === 'image' ? '处理中…' : avatarImage ? '换一张' : '上传头像'}
+          </button>
+          {avatarImage ? (
+            <button
+              type="button"
+              className="hc-text-button"
+              disabled={busy !== null}
+              onClick={() => void removeImage()}
+            >
+              {busy === 'remove' ? '移除中…' : '移除图片'}
+            </button>
+          ) : null}
+        </div>
+        <span className="hc-hint">图片会压到 512px / 约 256KB；没有图片时用颜色 + 名字首字。</span>
+      </div>
+
+      <label className="hc-field">
+        显示名
+        <input
+          className="hc-input"
+          value={displayName}
+          maxLength={32}
+          onChange={(event) => setDisplayName(event.target.value)}
+          placeholder="别人看到的名字"
+        />
+      </label>
+      <label className="hc-field">
+        头像颜色
+        <span className="hc-profile-color-row">
+          <input
+            className="hc-color-input"
+            type="color"
+            value={avatarColor}
+            onChange={(event) => setAvatarColor(event.target.value)}
+            aria-label="头像颜色"
+          />
+          <span className="hc-color-value">{avatarColor}</span>
+        </span>
+      </label>
+      <p className="hc-hint">用户名 @{initial.username} 是身份，不可修改；显示名和头像颜色/图片全站统一。</p>
+      {error ? (
+        <p className="hc-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {message ? <p className="hc-hint hc-hint-strong">{message}</p> : null}
+      <button
+        className="hc-button"
+        type="button"
+        disabled={busy !== null || !displayName.trim()}
+        onClick={() => void save()}
+      >
+        {busy === 'save' ? '保存中…' : '保存资料'}
+      </button>
+    </section>
+  )
+}

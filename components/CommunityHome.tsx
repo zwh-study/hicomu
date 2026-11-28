@@ -1,6 +1,7 @@
 import Link from 'next/link'
-import type { Community, CommunityManifest, Membership, PluginManifest, Prefs } from '@/lib/types'
+import type { Space, SpaceManifest, Membership, PluginManifest, Prefs } from '@/lib/types'
 import { CommunityViewSettings } from './CommunityViewSettings'
+import { Avatar } from './Avatar'
 import { NavCounter } from './NavCounter'
 
 // The pinned "社区大群" entry points at the built-in chat plugin; that plugin's own
@@ -17,7 +18,7 @@ function routeOf(plugin: PluginManifest): string {
 }
 
 /** Owner-configured order from `manifest.layout`; anything unlisted trails the rest. */
-function layoutIndex(manifest: CommunityManifest, pluginId: string): number {
+function layoutIndex(manifest: SpaceManifest, pluginId: string): number {
   const index = manifest.layout.indexOf(pluginId)
   return index === -1 ? Number.MAX_SAFE_INTEGER : index
 }
@@ -35,10 +36,10 @@ export function CommunityHome({
   hiddenModules,
   prefs,
 }: {
-  community: Community
+  community: Space
   membership: Membership
   memberCount: number
-  manifest: CommunityManifest
+  manifest: SpaceManifest
   plugins: PluginManifest[]
   hiddenModules: string[]
   prefs: Prefs
@@ -61,7 +62,15 @@ export function CommunityHome({
           background: `linear-gradient(135deg, ${community.theme.primary}, ${community.theme.primary}99)`,
         }}
       >
-        <h1>{community.name}</h1>
+        <span className="hc-hero-title">
+          <Avatar
+            name={community.name}
+            color={community.theme.primary}
+            image={community.avatarImage}
+            size={48}
+          />
+          <h1>{community.name}</h1>
+        </span>
         <p>{community.intro || '欢迎来到这个社区。'}</p>
         <span className="hc-member-count">{memberCount} 位成员</span>
       </header>
@@ -91,7 +100,7 @@ export function CommunityHome({
         </Link>
       ))}
 
-      <CommunityViewSettings communityId={community.id} plugins={ordered} initialPrefs={prefs} />
+      <CommunityViewSettings spaceId={community.id} plugins={ordered} initialPrefs={prefs} />
 
       {isAdmin ? (
         <Link className="hc-admin-link" href={`/c/${community.slug}/settings`}>

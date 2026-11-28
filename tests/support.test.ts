@@ -30,10 +30,15 @@ const PNG_MAGIC_ONLY = Buffer.from([0x89, 0x50, 0x4e, 0x47])
 
 describe('support services', () => {
   it('stores global and per-community prefs', async () => {
-    expect(await getPrefs('alice')).toEqual({ theme: 'system', density: 'comfortable', perCommunity: {} })
-    const prefs = await updatePrefs('alice', { theme: 'dark', perCommunity: { c1: { hiddenModules: ['feed'] } } })
+    expect(await getPrefs('alice')).toEqual({
+      theme: 'system',
+      density: 'comfortable',
+      explore: true,
+      perSpace: {},
+    })
+    const prefs = await updatePrefs('alice', { theme: 'dark', perSpace: { c1: { hiddenModules: ['feed'] } } })
     expect(prefs.theme).toBe('dark')
-    expect(prefs.perCommunity.c1.hiddenModules).toEqual(['feed'])
+    expect(prefs.perSpace.c1.hiddenModules).toEqual(['feed'])
   })
 
   it('rejects invalid pref values and keeps existing prefs on partial updates', async () => {
@@ -42,56 +47,60 @@ describe('support services', () => {
     expect(prefs.theme).toBe('dark')
     expect(prefs.density).toBe('compact')
     await expect(updatePrefs('alice', { theme: 'neon' as never })).rejects.toThrow('invalid_prefs')
+    await expect(updatePrefs('alice', { explore: 'yes' as never })).rejects.toThrow('invalid_prefs')
+    const hidden = await updatePrefs('alice', { explore: false })
+    expect(hidden.explore).toBe(false)
+    expect((await updatePrefs('alice', { density: 'compact' })).explore).toBe(false)
   })
 
   it('merges per-community prefs instead of replacing them', async () => {
-    await updatePrefs('alice', { perCommunity: { c1: { hiddenModules: ['feed'] } } })
-    await updatePrefs('alice', { perCommunity: { c2: { density: 'compact' } } })
+    await updatePrefs('alice', { perSpace: { c1: { hiddenModules: ['feed'] } } })
+    await updatePrefs('alice', { perSpace: { c2: { density: 'compact' } } })
     let prefs = await getPrefs('alice')
-    expect(prefs.perCommunity.c1.hiddenModules).toEqual(['feed'])
-    expect(prefs.perCommunity.c2.density).toBe('compact')
+    expect(prefs.perSpace.c1.hiddenModules).toEqual(['feed'])
+    expect(prefs.perSpace.c2.density).toBe('compact')
 
     // Patching one community must not wipe another key on the same community.
-    prefs = await updatePrefs('alice', { perCommunity: { c1: { density: 'compact' } } })
-    expect(prefs.perCommunity.c1.hiddenModules).toEqual(['feed'])
-    expect(prefs.perCommunity.c1.density).toBe('compact')
-    expect(prefs.perCommunity.c2.density).toBe('compact')
+    prefs = await updatePrefs('alice', { perSpace: { c1: { density: 'compact' } } })
+    expect(prefs.perSpace.c1.hiddenModules).toEqual(['feed'])
+    expect(prefs.perSpace.c1.density).toBe('compact')
+    expect(prefs.perSpace.c2.density).toBe('compact')
   })
 
   it('caps per-community prefs', async () => {
     const tooManyModules = { c1: { hiddenModules: Array.from({ length: 51 }, (_, i) => `m${i}`) } }
-    await expect(updatePrefs('alice', { perCommunity: tooManyModules })).rejects.toThrow('prefs_too_large')
+    await expect(updatePrefs('alice', { perSpace: tooManyModules })).rejects.toThrow('prefs_too_large')
 
     const tooManyCommunities: Record<string, { theme: 'dark' }> = {}
     for (let i = 0; i < 201; i++) tooManyCommunities[`c${i}`] = { theme: 'dark' }
-    await expect(updatePrefs('alice', { perCommunity: tooManyCommunities })).rejects.toThrow('prefs_too_large')
+    await expect(updatePrefs('alice', { perSpace: tooManyCommunities })).rejects.toThrow('prefs_too_large')
 
     const bigModules = { c1: { hiddenModules: Array.from({ length: 40 }, () => 'x'.repeat(1000)) } }
-    await expect(updatePrefs('alice', { perCommunity: bigModules })).rejects.toThrow('prefs_too_large')
+    await expect(updatePrefs('alice', { perSpace: bigModules })).rejects.toThrow('prefs_too_large')
   })
 
   it('saves and reads a png, and rejects svg and oversized files', async () => {
     const community = await createCommunity({ owner: 'alice', name: 'Media', slug: 'media-test' })
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-    const saved = await saveMedia({ communityId: community.id, uploader: 'alice', bytes: png, mime: 'image/png' })
+    const saved = await saveMedia({ spaceId: community.id, uploader: 'alice', bytes: png, mime: 'image/png' })
     expect(saved.url).toMatch(/^\/api\/media\//)
     const read = await readMedia(community.id, path.basename(saved.url))
     expect(read.mime).toBe('image/png')
-    await expect(saveMedia({ communityId: community.id, uploader: 'alice', bytes: png, mime: 'image/svg+xml' })).rejects.toThrow('unsupported_media')
-    await expect(saveMedia({ communityId: community.id, uploader: 'alice', bytes: Buffer.alloc(6 * 1024 * 1024 + 1), mime: 'image/png' })).rejects.toThrow('media_too_large')
+    await expect(saveMedia({ spaceId: community.id, uploader: 'alice', bytes: png, mime: 'image/svg+xml' })).rejects.toThrow('unsupported_media')
+    await expect(saveMedia({ spaceId: community.id, uploader: 'alice', bytes: Buffer.alloc(6 * 1024 * 1024 + 1), mime: 'image/png' })).rejects.toThrow('media_too_large')
   })
 
   it('sniffs magic bytes instead of trusting the declared mime', async () => {
     const community = await createCommunity({ owner: 'alice', name: 'Media', slug: 'media-sniff' })
     const html = Buffer.from('<html><script>alert(1)</script></html>')
-    await expect(saveMedia({ communityId: community.id, uploader: 'alice', bytes: html, mime: 'image/png' })).rejects.toThrow('unsupported_media')
-    await expect(saveMedia({ communityId: community.id, uploader: 'alice', bytes: PNG, mime: 'image/jpeg' })).rejects.toThrow('unsupported_media')
-    await expect(saveMedia({ communityId: community.id, uploader: 'alice', bytes: Buffer.from('<?xml version="1.0"?><svg/>'), mime: 'image/svg+xml' })).rejects.toThrow('unsupported_media')
+    await expect(saveMedia({ spaceId: community.id, uploader: 'alice', bytes: html, mime: 'image/png' })).rejects.toThrow('unsupported_media')
+    await expect(saveMedia({ spaceId: community.id, uploader: 'alice', bytes: PNG, mime: 'image/jpeg' })).rejects.toThrow('unsupported_media')
+    await expect(saveMedia({ spaceId: community.id, uploader: 'alice', bytes: Buffer.from('<?xml version="1.0"?><svg/>'), mime: 'image/svg+xml' })).rejects.toThrow('unsupported_media')
 
     // Only the 4-byte PNG magic prefix followed by HTML must not pass as a PNG.
     await expect(
       saveMedia({
-        communityId: community.id,
+        spaceId: community.id,
         uploader: 'alice',
         bytes: Buffer.concat([PNG_MAGIC_ONLY, Buffer.from('<html><script>alert(1)</script>')]),
         mime: 'image/png',
@@ -99,16 +108,16 @@ describe('support services', () => {
     ).rejects.toThrow('unsupported_media')
 
     // Truncated signatures (shorter than the checks read) must fail cleanly, not RangeError.
-    await expect(saveMedia({ communityId: community.id, uploader: 'alice', bytes: PNG.subarray(0, 7), mime: 'image/png' })).rejects.toThrow('unsupported_media')
-    await expect(saveMedia({ communityId: community.id, uploader: 'alice', bytes: PNG_MAGIC_ONLY, mime: 'image/png' })).rejects.toThrow('unsupported_media')
-    await expect(saveMedia({ communityId: community.id, uploader: 'alice', bytes: Buffer.from('GIFxx'), mime: 'image/gif' })).rejects.toThrow('unsupported_media')
+    await expect(saveMedia({ spaceId: community.id, uploader: 'alice', bytes: PNG.subarray(0, 7), mime: 'image/png' })).rejects.toThrow('unsupported_media')
+    await expect(saveMedia({ spaceId: community.id, uploader: 'alice', bytes: PNG_MAGIC_ONLY, mime: 'image/png' })).rejects.toThrow('unsupported_media')
+    await expect(saveMedia({ spaceId: community.id, uploader: 'alice', bytes: Buffer.from('GIFxx'), mime: 'image/gif' })).rejects.toThrow('unsupported_media')
 
     // A bare `GIF` prefix is not a GIF; only GIF87a/GIF89a are.
     await expect(
-      saveMedia({ communityId: community.id, uploader: 'alice', bytes: Buffer.from('GIFxxx<html>'), mime: 'image/gif' }),
+      saveMedia({ spaceId: community.id, uploader: 'alice', bytes: Buffer.from('GIFxxx<html>'), mime: 'image/gif' }),
     ).rejects.toThrow('unsupported_media')
     await expect(
-      saveMedia({ communityId: community.id, uploader: 'alice', bytes: Buffer.from('GIF87a\0\0'), mime: 'image/gif' }),
+      saveMedia({ spaceId: community.id, uploader: 'alice', bytes: Buffer.from('GIF87a\0\0'), mime: 'image/gif' }),
     ).resolves.toMatchObject({ bytes: 8 })
 
     for (const [bytes, mime] of [
@@ -116,7 +125,7 @@ describe('support services', () => {
       [WEBP, 'image/webp'],
       [GIF, 'image/gif'],
     ] as const) {
-      const saved = await saveMedia({ communityId: community.id, uploader: 'alice', bytes: bytes as Buffer, mime })
+      const saved = await saveMedia({ spaceId: community.id, uploader: 'alice', bytes: bytes as Buffer, mime })
       const read = await readMedia(community.id, path.basename(saved.url))
       expect(read.mime).toBe(mime)
     }
@@ -127,8 +136,8 @@ describe('support services', () => {
     // Make the audit target a directory so appendFile fails with EISDIR.
     const { mkdir } = await import('node:fs/promises')
     const { p } = await import('../lib/paths')
-    await mkdir(p.communityAudit(community.id), { recursive: true })
-    const saved = await saveMedia({ communityId: community.id, uploader: 'alice', bytes: PNG, mime: 'image/png' })
+    await mkdir(p.spaceAudit(community.id), { recursive: true })
+    const saved = await saveMedia({ spaceId: community.id, uploader: 'alice', bytes: PNG, mime: 'image/png' })
     expect(saved.url).toMatch(/^\/api\/media\//)
     expect((await readMedia(community.id, path.basename(saved.url))).mime).toBe('image/png')
   })
@@ -136,7 +145,7 @@ describe('support services', () => {
   it('refuses unknown communities and path-traversal media names', async () => {
     const community = await createCommunity({ owner: 'alice', name: 'Media', slug: 'media-guard' })
     await expect(
-      saveMedia({ communityId: '00000000-0000-4000-8000-000000000000', uploader: 'alice', bytes: PNG, mime: 'image/png' }),
+      saveMedia({ spaceId: '00000000-0000-4000-8000-000000000000', uploader: 'alice', bytes: PNG, mime: 'image/png' }),
     ).rejects.toThrow('unknown_community')
     for (const bad of ['../users.json', 'a.png/../users.json', 'x.png\u0000', 'x.svg', 'x.html', 'sub/dir.png']) {
       await expect(readMedia(community.id, bad)).rejects.toThrow('not_found')
@@ -147,7 +156,7 @@ describe('support services', () => {
   it('creates, lists, and resolves reports', async () => {
     const community = await createCommunity({ owner: 'alice', name: 'Reports', slug: 'reports-test' })
     const report = await createReport({
-      communityId: community.id,
+      spaceId: community.id,
       pluginId: 'feed',
       contentId: 'c1',
       reporter: 'bob',
@@ -162,14 +171,14 @@ describe('support services', () => {
     const community = await createCommunity({ owner: 'alice', name: 'Reports', slug: 'reports-rules' })
     const other = await createCommunity({ owner: 'alice', name: 'Other', slug: 'reports-other' })
     await expect(
-      createReport({ communityId: '  ', pluginId: 'feed', contentId: 'c1', reporter: 'bob', reason: 'spam' }),
+      createReport({ spaceId: '  ', pluginId: 'feed', contentId: 'c1', reporter: 'bob', reason: 'spam' }),
     ).rejects.toThrow('invalid_community_id')
     await expect(
-      createReport({ communityId: community.id, pluginId: 'feed', contentId: 'c1', reporter: 'bob', reason: '   ' }),
+      createReport({ spaceId: community.id, pluginId: 'feed', contentId: 'c1', reporter: 'bob', reason: '   ' }),
     ).rejects.toThrow('invalid_reason')
     await expect(
       createReport({
-        communityId: '00000000-0000-4000-8000-000000000000',
+        spaceId: '00000000-0000-4000-8000-000000000000',
         pluginId: 'feed',
         contentId: 'c1',
         reporter: 'bob',
@@ -183,14 +192,14 @@ describe('support services', () => {
     hidden.hiddenAt = Date.now()
     await saveCommunities(communities)
     await expect(
-      createReport({ communityId: community.id, pluginId: 'feed', contentId: 'c1', reporter: 'bob', reason: 'spam' }),
+      createReport({ spaceId: community.id, pluginId: 'feed', contentId: 'c1', reporter: 'bob', reason: 'spam' }),
     ).rejects.toThrow('community_not_found')
     hidden.hiddenAt = null
     await saveCommunities(communities)
 
     for (let i = 0; i < 5; i++) {
       await createReport({
-        communityId: community.id,
+        spaceId: community.id,
         pluginId: 'feed',
         contentId: `c${i}`,
         reporter: 'bob',
@@ -198,7 +207,7 @@ describe('support services', () => {
       })
     }
     await createReport({
-      communityId: other.id,
+      spaceId: other.id,
       pluginId: 'feed',
       contentId: 'elsewhere',
       reporter: 'bob',
@@ -207,7 +216,7 @@ describe('support services', () => {
 
     const all = await listReports(community.id)
     expect(all).toHaveLength(5)
-    expect(all.every((item) => item.communityId === community.id)).toBe(true)
+    expect(all.every((item) => item.spaceId === community.id)).toBe(true)
     expect(all[0].reason).toBe('noise 4')
     expect((await listReports(community.id, 2)).map((item) => item.reason)).toEqual(['noise 4', 'noise 3'])
 
@@ -220,7 +229,7 @@ describe('support services', () => {
   it('resolves a report older than the list cap via the uncapped lookup', async () => {
     const community = await createCommunity({ owner: 'alice', name: 'Many', slug: 'reports-many' })
     const oldest = await createReport({
-      communityId: community.id,
+      spaceId: community.id,
       pluginId: 'feed',
       contentId: 'oldest',
       reporter: 'bob',
@@ -229,7 +238,7 @@ describe('support services', () => {
     // One past the default list cap, so `listReports` can no longer see `oldest`.
     for (let i = 0; i < 105; i++) {
       await createReport({
-        communityId: community.id,
+        spaceId: community.id,
         pluginId: 'feed',
         contentId: `filler-${i}`,
         reporter: 'bob',

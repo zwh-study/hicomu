@@ -9,7 +9,7 @@ import { loadUsers } from '@/lib/users'
 import { CommunitySettings } from '@/components/CommunitySettings'
 
 /**
- * Community 管理后台. Owner/admin only — everyone else gets the same 404 as a bad slug, so
+ * Space 管理后台. Owner/admin only — everyone else gets the same 404 as a bad slug, so
  * the page's existence (and the invite codes it loads) never leaks to a member.
  *
  * Invite codes are read here unconditionally because the gate above has already run. The

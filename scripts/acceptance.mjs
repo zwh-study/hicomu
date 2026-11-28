@@ -150,7 +150,7 @@ const run = async () => {
 
   let aliceCookie = null
   let bobCookie = null
-  let communityId = null
+  let spaceId = null
   let inviteCode = null
   let postId = null
 
@@ -166,12 +166,12 @@ const run = async () => {
       body: { name: '验收社区', slug: `accept-${runId}`, visibility: 'private' },
     })
     expect(created.status === 201, `create community → ${created.status}`)
-    communityId = created.json?.community?.id
-    expect(typeof communityId === 'string', 'no community id in response')
+    spaceId = created.json?.community?.id
+    expect(typeof spaceId === 'string', 'no community id in response')
     expect(created.json?.community?.visibility === 'private', 'community is not private')
     expect(created.json?.community?.ownerUsername === alice, 'creator is not the owner')
 
-    const invite = await call(`/api/communities/${communityId}/invites`, {
+    const invite = await call(`/api/communities/${spaceId}/invites`, {
       method: 'POST',
       cookie: aliceCookie,
       body: {},
@@ -188,26 +188,26 @@ const run = async () => {
     bobCookie = bobReg.cookie
     expect(!!bobCookie, 'register returned no session cookie')
 
-    const joined = await call(`/api/communities/${communityId}/join`, {
+    const joined = await call(`/api/communities/${spaceId}/join`, {
       method: 'POST',
       cookie: bobCookie,
       body: { code: inviteCode },
     })
     expect(joined.status === 200, `join with invite code → ${joined.status}`)
 
-    const view = await call(`/api/communities/${communityId}`, { cookie: bobCookie })
+    const view = await call(`/api/communities/${spaceId}`, { cookie: bobCookie })
     expect(view.status === 200 && view.json?.access === 'member', `community GET as member → ${view.status}`)
     expect(view.json?.membership?.username === bob, 'membership not visible to the new member')
 
-    const chat = await call(`/api/communities/${communityId}/chat`, { cookie: bobCookie })
+    const chat = await call(`/api/communities/${spaceId}/chat`, { cookie: bobCookie })
     expect(chat.status === 200 && Array.isArray(chat.json?.messages), `group chat GET → ${chat.status}`)
-    const feed = await call(`/api/communities/${communityId}/content/feed`, { cookie: bobCookie })
+    const feed = await call(`/api/communities/${spaceId}/content/feed`, { cookie: bobCookie })
     expect(feed.status === 200 && Array.isArray(feed.json?.items), `feed GET → ${feed.status}`)
     return 'joined; membership visible; chat and feed readable'
   })
 
   await runCheck(3, 'anonymous post hides its author from other members', async () => {
-    const post = await call(`/api/communities/${communityId}/content/feed`, {
+    const post = await call(`/api/communities/${spaceId}/content/feed`, {
       method: 'POST',
       cookie: bobCookie,
       body: { body: '匿名验收帖', anonymous: true },
@@ -216,11 +216,11 @@ const run = async () => {
     postId = post.json?.item?.id
     expect(typeof postId === 'string', 'no post id in response')
 
-    const own = await call(`/api/communities/${communityId}/content/feed`, { cookie: bobCookie })
+    const own = await call(`/api/communities/${spaceId}/content/feed`, { cookie: bobCookie })
     const ownItem = own.json?.items?.find((item) => item.id === postId)
     expect(ownItem?.authorUsername === bob && ownItem?.mine === true, 'the author cannot see their own authorship')
 
-    const ownerView = await call(`/api/communities/${communityId}/content/feed`, { cookie: aliceCookie })
+    const ownerView = await call(`/api/communities/${spaceId}/content/feed`, { cookie: aliceCookie })
     const ownerItem = ownerView.json?.items?.find((item) => item.id === postId)
     expect(ownerItem?.authorUsername === null, `owner sees authorUsername ${JSON.stringify(ownerItem?.authorUsername)}`)
     expect(ownerItem?.anonymous === true && ownerItem?.mine === false, 'post not flagged anonymous to the owner')
@@ -232,13 +232,13 @@ const run = async () => {
     const dm1 = await call('/api/dm', {
       method: 'POST',
       cookie: bobCookie,
-      body: { to: alice, body: '验收私聊一', originCommunityId: communityId },
+      body: { to: alice, body: '验收私聊一', originSpaceId: spaceId },
     })
     expect(dm1.status === 201, `DM while both are members → ${dm1.status} (${dm1.json?.error ?? ''})`)
 
-    const left = await call(`/api/communities/${communityId}/leave`, { method: 'POST', cookie: bobCookie, body: {} })
+    const left = await call(`/api/communities/${spaceId}/leave`, { method: 'POST', cookie: bobCookie, body: {} })
     expect(left.status === 200, `leave → ${left.status}`)
-    const gone = await call(`/api/communities/${communityId}`, { cookie: bobCookie })
+    const gone = await call(`/api/communities/${spaceId}`, { cookie: bobCookie })
     expect(gone.status === 404, `community GET after leaving → ${gone.status} (expected 404)`)
 
     const dm2 = await call('/api/dm', {
@@ -263,24 +263,24 @@ const run = async () => {
   })
 
   await runCheck(5, 'disabling the feed plugin 404s its API; re-enabling restores the data', async () => {
-    const disable = await call(`/api/communities/${communityId}/plugins`, {
+    const disable = await call(`/api/communities/${spaceId}/plugins`, {
       method: 'PATCH',
       cookie: aliceCookie,
       body: { pluginId: 'feed', enabled: false },
     })
     expect(disable.status === 200, `disable feed → ${disable.status} (${disable.json?.error ?? ''})`)
 
-    const gone = await call(`/api/communities/${communityId}/content/feed`, { cookie: aliceCookie })
+    const gone = await call(`/api/communities/${spaceId}/content/feed`, { cookie: aliceCookie })
     expect(gone.status === 404, `feed GET while disabled → ${gone.status} (expected 404)`)
 
-    const enable = await call(`/api/communities/${communityId}/plugins`, {
+    const enable = await call(`/api/communities/${spaceId}/plugins`, {
       method: 'PATCH',
       cookie: aliceCookie,
       body: { pluginId: 'feed', enabled: true },
     })
     expect(enable.status === 200, `re-enable feed → ${enable.status}`)
 
-    const back = await call(`/api/communities/${communityId}/content/feed`, { cookie: aliceCookie })
+    const back = await call(`/api/communities/${spaceId}/content/feed`, { cookie: aliceCookie })
     const restored = back.json?.items?.find((item) => item.id === postId)
     expect(back.status === 200 && !!restored, `feed GET after re-enable → ${back.status}, post restored: ${!!restored}`)
     return 'disabled → 404; re-enabled → the anonymous post is still there'
@@ -291,9 +291,9 @@ const run = async () => {
     expect(eveReg.status === 201, `register ${eve} → ${eveReg.status}`)
     const eveCookie = eveReg.cookie
 
-    const view = await call(`/api/communities/${communityId}`, { cookie: eveCookie })
+    const view = await call(`/api/communities/${spaceId}`, { cookie: eveCookie })
     expect(view.status === 404, `community GET as non-member → ${view.status} (expected 404)`)
-    const feed = await call(`/api/communities/${communityId}/content/feed`, { cookie: eveCookie })
+    const feed = await call(`/api/communities/${spaceId}/content/feed`, { cookie: eveCookie })
     expect(feed.status === 404, `content GET as non-member → ${feed.status} (expected 404)`)
     return 'both community GET and content GET return 404'
   })
@@ -303,7 +303,7 @@ const run = async () => {
     const asBob = await call('/api/admin/unmask', {
       method: 'POST',
       cookie: bobCookie,
-      body: { communityId, pluginId: 'feed', contentId: postId, reason: 'acceptance' },
+      body: { spaceId, pluginId: 'feed', contentId: postId, reason: 'acceptance' },
     })
     expect(asBob.status === 403, `unmask as plain user → ${asBob.status} (expected 403)`)
 
@@ -316,7 +316,7 @@ const run = async () => {
     const unmask = await call('/api/admin/unmask', {
       method: 'POST',
       cookie: aliceCookie,
-      body: { communityId, pluginId: 'feed', contentId: postId, reason: 'acceptance' },
+      body: { spaceId, pluginId: 'feed', contentId: postId, reason: 'acceptance' },
     })
     expect(unmask.status === 200, `unmask as site admin → ${unmask.status} (${unmask.json?.error ?? ''})`)
     expect(unmask.json?.authorUsername === bob, `unmasked author is ${JSON.stringify(unmask.json?.authorUsername)} (expected ${bob})`)

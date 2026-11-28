@@ -22,7 +22,7 @@ export async function POST(request: Request) {
   }
   if (user.siteRole !== 'admin') return apiError('forbidden', '只有站点管理员可以揭开', 403)
 
-  let body: { communityId?: string; pluginId?: string; contentId?: string; reason?: string }
+  let body: { spaceId?: string; pluginId?: string; contentId?: string; reason?: string }
   try {
     const parsed = (await request.json()) as unknown
     if (!parsed || typeof parsed !== 'object') return apiError('invalid_input', '请求格式错误', 400)
@@ -32,26 +32,26 @@ export async function POST(request: Request) {
   }
 
   if (
-    typeof body.communityId !== 'string' ||
+    typeof body.spaceId !== 'string' ||
     typeof body.pluginId !== 'string' ||
     typeof body.contentId !== 'string' ||
-    !body.communityId ||
+    !body.spaceId ||
     !body.pluginId ||
     !body.contentId
   ) {
     return apiError('invalid_input', '缺少字段', 400)
   }
 
-  // Shape checks before any filesystem access: a crafted communityId/pluginId must
+  // Shape checks before any filesystem access: a crafted spaceId/pluginId must
   // never reach `path.join` inside `loadContent` (path traversal).
   const COMMUNITY_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
   const PLUGIN_ID_RE = /^[a-z0-9-]{1,32}$/
-  if (!COMMUNITY_ID_RE.test(body.communityId) || !PLUGIN_ID_RE.test(body.pluginId)) {
+  if (!COMMUNITY_ID_RE.test(body.spaceId) || !PLUGIN_ID_RE.test(body.pluginId)) {
     return apiError('not_found', '内容不存在', 404)
   }
 
   try {
-    const item = (await loadContent(body.communityId, body.pluginId)).find(
+    const item = (await loadContent(body.spaceId, body.pluginId)).find(
       (content) => content.id === body.contentId,
     )
     if (!item) return apiError('not_found', '内容不存在', 404)
@@ -60,7 +60,7 @@ export async function POST(request: Request) {
       action: 'content.unmask',
       targetType: 'content',
       targetId: item.id,
-      meta: { communityId: body.communityId, reason: typeof body.reason === 'string' ? body.reason : '' },
+      meta: { spaceId: body.spaceId, reason: typeof body.reason === 'string' ? body.reason : '' },
     })
     return json({ authorUsername: item.authorUsername })
   } catch (error) {

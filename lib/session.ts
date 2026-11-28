@@ -41,11 +41,16 @@ export async function requireUserFromRequest(request: Request): Promise<User> {
   return user
 }
 
-export async function requireUser(): Promise<User> {
+/** Cookie lookup without redirecting: public pages need to know whether a viewer exists. */
+export async function optionalUser(): Promise<User | null> {
   const store = await cookies()
   const token = store.get(COOKIE_NAME)?.value
   const username = token ? verifySession(token) : null
-  const user = username ? await findUser(username) : null
+  return username ? findUser(username) : null
+}
+
+export async function requireUser(): Promise<User> {
+  const user = await optionalUser()
   if (!user) redirect('/login')
   await touchLastSeen(user.username)
   return user

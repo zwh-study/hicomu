@@ -4,29 +4,35 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { POST as register } from '../app/api/auth/register/route'
 import { POST as login } from '../app/api/auth/login/route'
-import { GET as me } from '../app/api/auth/me/route'
+import { GET as me, PATCH as patchMe } from '../app/api/auth/me/route'
 import { GET as listCommunities, POST as createCommunityRoute } from '../app/api/communities/route'
 import { POST as leave } from '../app/api/communities/[id]/leave/route'
 import { GET as getInvites, POST as mintInviteRoute } from '../app/api/communities/[id]/invites/route'
-import { addMember, createCommunity } from '../lib/communities'
+import { addMember, createCommunity, leaveCommunity } from '../lib/communities'
 import { signSession } from '../lib/auth'
 import { mintSiteInvite } from '../lib/site-invites'
 import { createUser, createAdminUser } from '../lib/users'
 import { POST as createFeedPost, GET as listFeed } from '../app/api/communities/[id]/content/[plugin]/route'
 import { POST as sendChat, GET as listChat } from '../app/api/communities/[id]/chat/route'
 import { POST as sendDirect, GET as listThreadsRoute } from '../app/api/dm/route'
+import { POST as createDirect } from '../app/api/dm/create/route'
+import { POST as uploadDMMedia } from '../app/api/dm-media/[threadId]/route'
+import { GET as readDMMediaRoute } from '../app/api/dm-media/[threadId]/[file]/route'
 import { GET as listDirect, POST as sendInThread } from '../app/api/dm/[threadId]/route'
 import { GET as listContactsRoute } from '../app/api/contacts/route'
+import { GET as listFriendsRoute, POST as addFriendRoute } from '../app/api/friends/route'
 import { GET as getPrefsRoute, PATCH as patchPrefs } from '../app/api/prefs/route'
 import { POST as setCurrentCommunity } from '../app/api/prefs/current-community/route'
 import { POST as unmask } from '../app/api/admin/unmask/route'
-import { GET as readMediaRoute } from '../app/api/media/[communityId]/[file]/route'
+import { GET as readMediaRoute } from '../app/api/media/[spaceId]/[file]/route'
 import { GET as getCommunityRoute, PATCH as patchCommunity } from '../app/api/communities/[id]/route'
 import { GET as listMembersRoute } from '../app/api/communities/[id]/members/route'
 import { PATCH as patchMember } from '../app/api/communities/[id]/members/[username]/route'
 import { GET as listPluginsRoute, PATCH as patchPlugins } from '../app/api/communities/[id]/plugins/route'
 import { PATCH as patchContent, DELETE as deleteContent } from '../app/api/communities/[id]/content/[plugin]/[contentId]/route'
 import { POST as uploadMedia } from '../app/api/communities/[id]/media/route'
+import { POST as uploadAvatar, DELETE as deleteAvatar } from '../app/api/avatars/route'
+import { GET as readAvatarRoute } from '../app/api/avatars/[file]/route'
 import { GET as listReportsRoute, POST as createReportRoute, PATCH as resolveReportRoute } from '../app/api/communities/[id]/reports/route'
 import { mintInvite } from '../lib/joins'
 import { listSiteAudit } from '../lib/audit'
@@ -215,7 +221,7 @@ async function makeCommunityWithMember(owner: string, member: string, slug: stri
     }),
   )
   const community = (await res.json()).community
-  const invite = await mintInvite({ communityId: community.id, actor: owner })
+  const invite = await mintInvite({ spaceId: community.id, actor: owner })
   await (await import('../app/api/communities/[id]/join/route')).POST(
     req(`/api/communities/${community.id}/join`, {
       method: 'POST',
@@ -242,7 +248,7 @@ describe('content, chat, dm, media APIs', () => {
       }),
     )
     const community = (await createRes.json()).community
-    const invite = await mintInvite({ communityId: community.id, actor: 'alice2' })
+    const invite = await mintInvite({ spaceId: community.id, actor: 'alice2' })
     await (await import('../app/api/communities/[id]/join/route')).POST(
       req(`/api/communities/${community.id}/join`, {
         method: 'POST',
@@ -303,7 +309,7 @@ describe('content, chat, dm, media APIs', () => {
       req('/api/dm', {
         method: 'POST',
         headers: { 'content-type': 'application/json', cookie: ownerCookie },
-        body: JSON.stringify({ to: 'bob3', body: 'hello', originCommunityId: community.id }),
+        body: JSON.stringify({ to: 'bob3', body: 'hello', originSpaceId: community.id }),
       }),
     )
     expect(dmRes.status).toBe(201)
@@ -313,6 +319,195 @@ describe('content, chat, dm, media APIs', () => {
       await listDirect(req(`/api/dm/${threadId}`, { headers: { cookie: memberCookie } }), { params: Promise.resolve({ threadId }) })
     ).json()
     expect(messages.messages[0].body).toBe('hello')
+  })
+
+  it('opens a DM thread without a first message', async () => {
+    const { community, ownerCookie, memberCookie } = await makeCommunityWithMember('alice6', 'bob6', 'dm-open-route')
+    const res = await createDirect(
+      req('/api/dm/create', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: ownerCookie },
+        body: JSON.stringify({ to: 'bob6', originSpaceId: community.id }),
+      }),
+    )
+    expect(res.status).toBe(201)
+    const opened = (await res.json()) as { threadId?: unknown }
+    expect(typeof opened.threadId).toBe('string')
+
+    const threads = await (await listThreadsRoute(req('/api/dm', { headers: { cookie: memberCookie } }))).json()
+    expect(threads.threads.map((thread: { id: string }) => thread.id)).toContain(opened.threadId)
+    const messages = await (
+      await listDirect(
+        req(`/api/dm/${opened.threadId as string}`, { headers: { cookie: memberCookie } }),
+        { params: Promise.resolve({ threadId: opened.threadId as string }) },
+      )
+    ).json()
+    expect(messages.messages).toEqual([])
+  })
+
+  it('keeps DM media readable only by the two participants', async () => {
+    const { community, ownerCookie, memberCookie } = await makeCommunityWithMember('alice7', 'bob7', 'dm-media-route')
+    const opened = await createDirect(
+      req('/api/dm/create', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: ownerCookie },
+        body: JSON.stringify({ to: 'bob7', originSpaceId: community.id }),
+      }),
+    )
+    const { threadId } = (await opened.json()) as { threadId: string }
+
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
+    const form = new FormData()
+    form.set('file', new File([png], 'x.png', { type: 'image/png' }))
+    const upload = await uploadDMMedia(
+      req(`/api/dm-media/${threadId}`, { method: 'POST', headers: { cookie: ownerCookie }, body: form }),
+      { params: Promise.resolve({ threadId }) },
+    )
+    expect(upload.status).toBe(201)
+    const saved = (await upload.json()) as { url: string }
+    expect(saved.url.startsWith(`/api/dm-media/${threadId}/`)).toBe(true)
+    const file = saved.url.split('/').pop() as string
+    const mediaCtx = { params: Promise.resolve({ threadId, file }) }
+
+    const asOwner = await readDMMediaRoute(req(saved.url, { headers: { cookie: ownerCookie } }), mediaCtx)
+    expect(asOwner.status).toBe(200)
+    expect(asOwner.headers.get('content-type')).toBe('image/png')
+    const asPeer = await readDMMediaRoute(req(saved.url, { headers: { cookie: memberCookie } }), mediaCtx)
+    expect(asPeer.status).toBe(200)
+
+    await registerAndLogin('eve7')
+    const outsiderCookie = cookieFor('eve7')
+    const asOutsider = await readDMMediaRoute(req(saved.url, { headers: { cookie: outsiderCookie } }), mediaCtx)
+    expect(asOutsider.status).toBe(404)
+    const anon = await readDMMediaRoute(req(saved.url), mediaCtx)
+    expect(anon.status).toBe(404)
+
+    const outsiderForm = new FormData()
+    outsiderForm.set('file', new File([png], 'x.png', { type: 'image/png' }))
+    const outsiderUpload = await uploadDMMedia(
+      req(`/api/dm-media/${threadId}`, { method: 'POST', headers: { cookie: outsiderCookie }, body: outsiderForm }),
+      { params: Promise.resolve({ threadId }) },
+    )
+    expect(outsiderUpload.status).toBe(403)
+  })
+
+  it('adds private friends and keeps them after leaving the community', async () => {
+    const { community, ownerCookie } = await makeCommunityWithMember('alice13', 'bob13', 'friends-route')
+    await registerAndLogin('eve13')
+    const eveCookie = cookieFor('eve13')
+
+    const added = await addFriendRoute(post('/api/friends', JSON.stringify({ username: 'bob13' }), ownerCookie))
+    expect(added.status).toBe(200)
+    const listed = await (await listFriendsRoute(req('/api/friends', { headers: { cookie: ownerCookie } }))).json()
+    expect(listed.friends.map((friend: { username: string }) => friend.username)).toContain('bob13')
+
+    // The relation lives in dm-relations.json, not in the membership table.
+    await leaveCommunity(community.id, 'bob13')
+    const afterLeave = await (await listFriendsRoute(req('/api/friends', { headers: { cookie: ownerCookie } }))).json()
+    expect(afterLeave.friends.map((friend: { username: string }) => friend.username)).toContain('bob13')
+
+    const outsider = await addFriendRoute(post('/api/friends', JSON.stringify({ username: 'alice13' }), eveCookie))
+    expect(outsider.status).toBe(403)
+    const self = await addFriendRoute(post('/api/friends', JSON.stringify({ username: 'alice13' }), ownerCookie))
+    expect(self.status).toBe(400)
+  })
+
+  it('serves public-community media to guests', async () => {
+    const ownerCookie = await registerAndLogin('alice14')
+    const created = await createCommunityRoute(
+      req('/api/communities', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: ownerCookie },
+        body: JSON.stringify({ name: 'Public', slug: 'public-media-route', visibility: 'public' }),
+      }),
+    )
+    const community = (await created.json()).community
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
+    const saved = await saveMedia({ spaceId: community.id, uploader: 'alice14', bytes: png, mime: 'image/png' })
+    const file = saved.url.split('/').pop()!
+    const mediaCtx = { params: Promise.resolve({ spaceId: community.id, file }) }
+
+    const anon = await readMediaRoute(req(saved.url), mediaCtx)
+    expect(anon.status).toBe(200)
+    expect(anon.headers.get('content-type')).toBe('image/png')
+    expect(anon.headers.get('cache-control')).toContain('public')
+  })
+
+  it('uploads an avatar, edits the profile, and serves the image globally', async () => {
+    const cookie = await registerAndLogin('avatar1')
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
+    const form = new FormData()
+    form.set('file', new File([png], 'a.png', { type: 'image/png' }))
+    const uploaded = await uploadAvatar(
+      req('/api/avatars', { method: 'POST', headers: { cookie }, body: form }),
+    )
+    expect(uploaded.status).toBe(201)
+    const { url } = (await uploaded.json()) as { url: string }
+    expect(url).toMatch(/^\/api\/avatars\/[a-f0-9-]+\.png$/)
+
+    // Avatars are displayed next to public content, so the read is guest-readable.
+    const file = url.split('/').pop() as string
+    const anon = await readAvatarRoute(req(url), { params: Promise.resolve({ file }) })
+    expect(anon.status).toBe(200)
+    expect(anon.headers.get('content-type')).toBe('image/png')
+
+    const meAfterUpload = await (await me(req('/api/auth/me', { headers: { cookie } }))).json()
+    expect(meAfterUpload.user.avatarImage).toBe(url)
+
+    const patched = await patchMe(
+      req('/api/auth/me', {
+        method: 'PATCH',
+        headers: { cookie, 'content-type': 'application/json' },
+        body: JSON.stringify({ displayName: 'New Name', avatarColor: '#112233' }),
+      }),
+    )
+    expect(patched.status).toBe(200)
+    const patchedBody = (await patched.json()) as { user: { displayName: string; avatarColor: string } }
+    expect(patchedBody.user.displayName).toBe('New Name')
+    expect(patchedBody.user.avatarColor).toBe('#112233')
+
+    const removed = await deleteAvatar(req('/api/avatars', { method: 'DELETE', headers: { cookie } }))
+    expect(removed.status).toBe(200)
+    const meAfterRemove = await (await me(req('/api/auth/me', { headers: { cookie } }))).json()
+    expect(meAfterRemove.user.avatarImage).toBeNull()
+  })
+
+  it('stores a community avatar only from its own media scope', async () => {
+    const { community, ownerCookie } = await makeCommunityWithMember('alice15', 'bob15', 'community-avatar-route')
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
+    const saved = await saveMedia({ spaceId: community.id, uploader: 'alice15', bytes: png, mime: 'image/png' })
+
+    const patched = await patchCommunity(
+      req(`/api/communities/${community.id}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json', cookie: ownerCookie },
+        body: JSON.stringify({ avatarImage: saved.url }),
+      }),
+      ctx(community.id),
+    )
+    expect(patched.status).toBe(200)
+    expect((await patched.json()).community.avatarImage).toBe(saved.url)
+
+    const foreign = await patchCommunity(
+      req(`/api/communities/${community.id}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json', cookie: ownerCookie },
+        body: JSON.stringify({ avatarImage: '/api/media/11111111-2222-3333-4444-555555555555/x.png' }),
+      }),
+      ctx(community.id),
+    )
+    expect(foreign.status).toBe(400)
+
+    const cleared = await patchCommunity(
+      req(`/api/communities/${community.id}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json', cookie: ownerCookie },
+        body: JSON.stringify({ avatarImage: null }),
+      }),
+      ctx(community.id),
+    )
+    expect(cleared.status).toBe(200)
+    expect((await cleared.json()).community.avatarImage).toBeNull()
   })
 
   it('binds the DM sender to the session user, not the body `from`', async () => {
@@ -468,9 +663,9 @@ describe('content, chat, dm, media APIs', () => {
     await registerAndLogin('outsider9')
     const outsiderCookie = cookieFor('outsider9')
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
-    const saved = await saveMedia({ communityId: community.id, uploader: 'bob9', bytes: png, mime: 'image/png' })
+    const saved = await saveMedia({ spaceId: community.id, uploader: 'bob9', bytes: png, mime: 'image/png' })
     const file = saved.url.split('/').pop()!
-    const mediaCtx = { params: Promise.resolve({ communityId: community.id, file }) }
+    const mediaCtx = { params: Promise.resolve({ spaceId: community.id, file }) }
     const asMember = await readMediaRoute(req(saved.url, { headers: { cookie: memberCookie } }), mediaCtx)
     expect(asMember.status).toBe(200)
     expect(asMember.headers.get('content-type')).toBe('image/png')
@@ -607,13 +802,13 @@ describe('content, chat, dm, media APIs', () => {
 
   it('sets the current-community cookie and rejects anonymous callers', async () => {
     await registerAndLogin('alice17')
-    const anon = await setCurrentCommunity(req('/api/prefs/current-community', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ communityId: 'x' }) }))
+    const anon = await setCurrentCommunity(req('/api/prefs/current-community', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ spaceId: 'x' }) }))
     expect(anon.status).toBe(401)
     const ok = await setCurrentCommunity(
       req('/api/prefs/current-community', {
         method: 'POST',
         headers: { 'content-type': 'application/json', cookie: cookieFor('alice17') },
-        body: JSON.stringify({ communityId: 'abc' }),
+        body: JSON.stringify({ spaceId: 'abc' }),
       }),
     )
     expect(ok.status).toBe(200)
@@ -632,7 +827,7 @@ describe('content, chat, dm, media APIs', () => {
       contentCtx(community.id, 'feed'),
     )
     const item = (await postRes.json()).item
-    const payload = JSON.stringify({ communityId: community.id, pluginId: 'feed', contentId: item.id, reason: 'abuse' })
+    const payload = JSON.stringify({ spaceId: community.id, pluginId: 'feed', contentId: item.id, reason: 'abuse' })
 
     // A regular member is forbidden.
     const asMember = await unmask(
@@ -656,7 +851,7 @@ describe('content, chat, dm, media APIs', () => {
       req('/x', {
         method: 'POST',
         headers: { 'content-type': 'application/json', cookie },
-        body: JSON.stringify({ communityId: '00000000-0000-0000-0000-000000000000', pluginId: '../../foo', contentId: 'x' }),
+        body: JSON.stringify({ spaceId: '00000000-0000-0000-0000-000000000000', pluginId: '../../foo', contentId: 'x' }),
       }),
     )
     expect(traversal.status).toBe(404)
@@ -665,7 +860,7 @@ describe('content, chat, dm, media APIs', () => {
       req('/x', {
         method: 'POST',
         headers: { 'content-type': 'application/json', cookie },
-        body: JSON.stringify({ communityId: '../../../etc', pluginId: 'feed', contentId: 'x' }),
+        body: JSON.stringify({ spaceId: '../../../etc', pluginId: 'feed', contentId: 'x' }),
       }),
     )
     expect(badCommunity.status).toBe(404)
@@ -790,7 +985,7 @@ describe('content, chat, dm, media APIs', () => {
       req('/api/dm', {
         method: 'POST',
         headers: { 'content-type': 'application/json', cookie: ownerCookie },
-        body: JSON.stringify({ to: 'bob19', body: 'first', originCommunityId: community.id }),
+        body: JSON.stringify({ to: 'bob19', body: 'first', originSpaceId: community.id }),
       }),
     )
     const threads = await (await listThreadsRoute(req('/api/dm', { headers: { cookie: memberCookie } }))).json()

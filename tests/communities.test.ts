@@ -2,21 +2,26 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createUser } from '../lib/users'
+import { createUser, findUser } from '../lib/users'
 import {
   addMember,
   createCommunity,
+  createHome,
   getCommunityById,
   getCommunityBySlug,
+  getHomeForUser,
   getMembership,
+  getSpaceBySlug,
   leaveCommunity,
+  loadCommunities,
   loadMembers,
   setMemberRole,
   transferOwnership,
 } from '../lib/communities'
-import { clampContentVisibility, communityAccess, joinAccessFor } from '../lib/visibility'
+import { addFriend } from '../lib/dm'
+import { clampContentVisibility, communityAccess, homeAccess, joinAccessFor, spaceAccess } from '../lib/visibility'
 import { officialPlugins } from '../lib/plugins/registry'
-import type { Community } from '../lib/types'
+import type { Space } from '../lib/types'
 
 let dir: string
 
@@ -71,9 +76,16 @@ describe('communities', () => {
   it('clamps content visibility to the community and plugin ceiling', async () => {
     const community = await createCommunity({ owner: 'alice', name: 'Vis', slug: 'vis-test' })
     expect(clampContentVisibility(community, officialPlugins.feed, 'public')).toBe('members')
-    const publicCommunity: Community = { ...community, visibility: 'public' }
-    expect(clampContentVisibility(publicCommunity, officialPlugins.feed, 'public')).toBe('members')
-    expect(clampContentVisibility(publicCommunity, { ...officialPlugins.feed, visibility: { default: 'members', max: 'public' } }, 'public')).toBe('public')
+    const publicCommunity: Space = { ...community, visibility: 'public' }
+    // The feed plugin now supports public items in public communities (探索).
+    expect(clampContentVisibility(publicCommunity, officialPlugins.feed, 'public')).toBe('public')
+    expect(
+      clampContentVisibility(
+        publicCommunity,
+        { ...officialPlugins.feed, visibility: { default: 'members', max: 'members' } },
+        'public',
+      ),
+    ).toBe('members')
     expect(clampContentVisibility(publicCommunity, officialPlugins.feed, 'garbage' as never)).toBe('members')
     expect(
       clampContentVisibility(publicCommunity, { ...officialPlugins.feed, visibility: { default: 'members', max: 'nope' as never } }, 'public'),
@@ -98,5 +110,45 @@ describe('communities', () => {
     expect(joinAccessFor(community, [])).toBe('none')
     expect(joinAccessFor({ visibility: 'unlisted' }, undefined)).toBe('join-page')
     expect(joinAccessFor({ visibility: 'public' }, undefined)).toBe('public')
+  })
+})
+
+describe('spaces (M1.5)', () => {
+  it('creates a home with no membership table, one per user, sharing the slug namespace', async () => {
+    const home = await createHome({ owner: 'alice', name: 'Alice Home', slug: 'alice-home' })
+    expect(home.kind).toBe('home')
+    expect(home.visibility).toBe('self')
+    expect(await getMembership(home.id, 'alice')).toBeNull()
+    expect((await getHomeForUser('alice'))?.id).toBe(home.id)
+    expect((await getSpaceBySlug('alice-home'))?.id).toBe(home.id)
+    // `/c/<home>` must not resolve as a community.
+    expect(await getCommunityBySlug('alice-home')).toBeNull()
+
+    await expect(createHome({ owner: 'alice', slug: 'second-home' })).rejects.toThrow('home_exists')
+    await expect(createHome({ owner: 'bob', slug: 'alice-home' })).rejects.toThrow('slug_taken')
+
+    const community = await createCommunity({ owner: 'bob', name: 'Bob Comm', slug: 'bob-community' })
+    await expect(createHome({ owner: 'alice', slug: 'bob-community' })).rejects.toThrow('slug_taken')
+    expect((await loadCommunities()).map((space) => space.id)).toEqual([community.id])
+  })
+
+  it('enforces home visibility: owner, friends, public, none', async () => {
+    await createUser({ username: 'carol', password: 'password123', displayName: 'Carol', avatarColor: '#ef4444' })
+    const community = await createCommunity({ owner: 'alice', name: 'Access', slug: 'access-community' })
+    await addMember(community.id, 'bob')
+    await addFriend('alice', 'bob', community.id)
+
+    const home = await createHome({ owner: 'alice', slug: 'alice-home', visibility: 'friends' })
+    const alice = (await findUser('alice'))!
+    const bob = (await findUser('bob'))!
+    const carol = (await findUser('carol'))!
+
+    expect(await homeAccess(home, alice)).toBe('owner')
+    expect(await homeAccess(home, bob)).toBe('friend')
+    expect(await homeAccess(home, carol)).toBe('none')
+    expect(await spaceAccess(home, bob)).toBe('friend')
+    expect(await homeAccess({ ...home, visibility: 'public' }, carol)).toBe('public')
+    expect(await homeAccess({ ...home, visibility: 'self' }, bob)).toBe('none')
+    expect(await homeAccess(home, null)).toBe('none')
   })
 })

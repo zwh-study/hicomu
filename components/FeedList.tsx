@@ -30,11 +30,11 @@ function publishedAt(ts: number): string {
 }
 
 export function FeedList({
-  communityId,
+  spaceId,
   items,
   canModerate,
 }: {
-  communityId: string
+  spaceId: string
   items: ContentView[]
   canModerate: boolean
 }) {
@@ -47,11 +47,34 @@ export function FeedList({
     setError('')
     setBusyId(contentId)
     try {
-      const res = await fetch(`/api/communities/${communityId}/content/feed/${contentId}`, {
+      const res = await fetch(`/api/communities/${spaceId}/content/feed/${contentId}`, {
         method: 'DELETE',
       })
       if (!res.ok) {
         setError('操作失败，请稍后再试')
+        return
+      }
+      router.refresh()
+    } catch {
+      setError('操作失败，请稍后再试')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  /** Undo a hide. Only moderators are offered this button (the server enforces it). */
+  async function restore(contentId: string) {
+    if (busyId) return
+    setError('')
+    setBusyId(contentId)
+    try {
+      const res = await fetch(`/api/communities/${spaceId}/content/feed/${contentId}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'restore' }),
+      })
+      if (!res.ok) {
+        setError(res.status === 403 ? '只有站长/管理员可以恢复' : '操作失败，请稍后再试')
         return
       }
       router.refresh()
@@ -70,7 +93,7 @@ export function FeedList({
     <div className="hc-feed">
       {error ? <p className="hc-error">{error}</p> : null}
       {items.map((item) => {
-        const images = item.media.filter((url) => isLocalMedia(url, communityId))
+        const images = item.media.filter((url) => isLocalMedia(url, spaceId))
         return (
           <article key={item.id} className={item.hiddenAt ? 'hc-post hc-post-hidden' : 'hc-post'}>
             <header className="hc-post-head">
@@ -90,7 +113,18 @@ export function FeedList({
               </div>
             ) : null}
             <footer className="hc-post-foot">
+              {item.visibility === 'public' ? <span className="hc-badge">公开</span> : null}
               {item.hiddenAt ? <span className="hc-badge">已隐藏</span> : null}
+              {item.hiddenAt && canModerate ? (
+                <button
+                  type="button"
+                  className="hc-text-button"
+                  disabled={busyId === item.id}
+                  onClick={() => restore(item.id)}
+                >
+                  {busyId === item.id ? '恢复中…' : '恢复'}
+                </button>
+              ) : null}
               {!item.hiddenAt && (item.mine || canModerate) ? (
                 <button
                   type="button"

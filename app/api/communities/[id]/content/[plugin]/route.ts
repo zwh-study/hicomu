@@ -3,7 +3,7 @@ import { requireUserFromRequest } from '../../../../../../lib/session'
 import { getCommunityById, getMembership } from '../../../../../../lib/communities'
 import { assertPluginEnabled } from '../../../../../../lib/plugins/host'
 import { createContent, listContentView } from '../../../../../../lib/content'
-import type { Community } from '../../../../../../lib/types'
+import type { Space } from '../../../../../../lib/types'
 
 // `plugin` comes from a URL segment and feeds a filesystem path join; reject anything
 // outside the id shape before any handler gets near `loadContent`.
@@ -17,7 +17,7 @@ const MEDIA_URL_RE = /^\/api\/media\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
  * Non-members see a private community as non-existent (404) but a non-private one as
  * merely not-a-member (403), matching the existing invite routes.
  */
-function nonMemberError(community: Community): Response {
+function nonMemberError(community: Space): Response {
   return community.visibility === 'private'
     ? apiError('not_found', '社区不存在', 404)
     : apiError('not_a_member', '不是成员', 403)

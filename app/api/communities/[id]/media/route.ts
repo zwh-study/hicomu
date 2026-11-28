@@ -34,7 +34,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const file = form.get('file')
     if (!(file instanceof File)) return apiError('invalid_input', '缺少文件', 400)
     const saved = await saveMedia({
-      communityId: id,
+      spaceId: id,
       uploader: user.username,
       bytes: Buffer.from(await file.arrayBuffer()),
       mime: file.type,

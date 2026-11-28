@@ -9,16 +9,16 @@ import type { PluginManifest, Prefs } from '@/lib/types'
  * own prefs are written — the community's configuration is never touched.
  */
 export function CommunityViewSettings({
-  communityId,
+  spaceId,
   plugins,
   initialPrefs,
 }: {
-  communityId: string
+  spaceId: string
   plugins: PluginManifest[]
   initialPrefs: Prefs
 }) {
   const [hidden, setHidden] = useState<string[]>(
-    initialPrefs.perCommunity[communityId]?.hiddenModules ?? [],
+    initialPrefs.perSpace[spaceId]?.hiddenModules ?? [],
   )
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const router = useRouter()
@@ -34,7 +34,7 @@ export function CommunityViewSettings({
         headers: { 'content-type': 'application/json' },
         // Send only this community's entry: the server shallow-merges per community, so
         // sibling communities and this one's theme setting survive untouched.
-        body: JSON.stringify({ perCommunity: { [communityId]: { hiddenModules: next } } }),
+        body: JSON.stringify({ perSpace: { [spaceId]: { hiddenModules: next } } }),
       })
       if (!res.ok) {
         setHidden(previous)

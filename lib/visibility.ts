@@ -1,16 +1,49 @@
-import type { Community, ContentVisibility, Membership, PluginManifest, User } from './types'
+import { getMembership } from './communities'
+import { areFriends } from './dm'
+import type { Space, ContentVisibility, Membership, PluginManifest, User } from './types'
 
 export type CommunityAccess = 'member' | 'public' | 'join-page' | 'none'
 
 export function communityAccess(
   _user: User | null,
-  community: Community,
+  community: Space,
   membership: Membership | null,
 ): CommunityAccess {
   if (membership) return 'member'
   if (community.visibility === 'public') return 'public'
   if (community.visibility === 'unlisted') return 'join-page'
   return 'none'
+}
+
+export type HomeAccess = 'owner' | 'friend' | 'public' | 'none'
+
+/**
+ * Who may view a home. `friends` reuses the DM relation table — the same two-way
+ * relation the contacts page calls friends — rather than creating a second friend list.
+ */
+export async function homeAccess(home: Space, viewer: User | null): Promise<HomeAccess> {
+  if (viewer && viewer.username === home.ownerUsername) return 'owner'
+  if (home.visibility === 'public') return 'public'
+  if (home.visibility === 'friends' && viewer) {
+    if (await areFriends(home.ownerUsername, viewer.username)) return 'friend'
+  }
+  return 'none'
+}
+
+/**
+ * The single entry point for "may this viewer see this space?".
+ *
+ * Communities keep their membership-based answer (member / public / join-page / none);
+ * homes use owner / friend / public / none. Call sites decide what to render, but the
+ * access values themselves only come from here and `communityAccess`.
+ */
+export async function spaceAccess(
+  space: Space,
+  viewer: User | null,
+): Promise<HomeAccess | CommunityAccess> {
+  if (space.kind === 'home') return homeAccess(space, viewer)
+  const membership = viewer ? await getMembership(space.id, viewer.username) : null
+  return communityAccess(viewer, space, membership)
 }
 
 export type NonMemberAccess = 'public' | 'join-page' | 'join' | 'none'
@@ -22,7 +55,7 @@ export type NonMemberAccess = 'public' | 'join-page' | 'join' | 'none'
  * communities never leak their existence.
  */
 export function joinAccessFor(
-  community: Pick<Community, 'visibility'>,
+  community: Pick<Space, 'visibility'>,
   rawInvite: string | string[] | undefined,
 ): NonMemberAccess {
   if (community.visibility === 'public') return 'public'
@@ -31,12 +64,12 @@ export function joinAccessFor(
   return typeof invite === 'string' && invite.trim().length > 0 ? 'join' : 'none'
 }
 
-export function contentCeiling(community: Community): ContentVisibility {
+export function contentCeiling(community: Space): ContentVisibility {
   return community.visibility === 'public' ? 'public' : 'members'
 }
 
 export function clampContentVisibility(
-  community: Community,
+  community: Space,
   manifest: PluginManifest,
   requested: ContentVisibility,
 ): ContentVisibility {

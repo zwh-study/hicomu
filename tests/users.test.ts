@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createAdminUser, createUser, findUser, isValidPassword, isValidUsername, publicUser } from '../lib/users'
+import { createAdminUser, createUser, findUser, isValidPassword, isValidUsername, publicUser, updateProfile } from '../lib/users'
 import { consumeSiteInvite, mintSiteInvite } from '../lib/site-invites'
 
 let dir: string
@@ -90,5 +90,29 @@ describe('users', () => {
     expect(isValidUsername('BAD NAME')).toBe(false)
     expect(isValidPassword('password')).toBe(true)
     expect(isValidPassword('short')).toBe(false)
+  })
+
+  it('updates display name, avatar colour and avatar image with validation', async () => {
+    await createUser({ username: 'alice', password: 'password123', displayName: 'Alice', avatarColor: '#3b82f6' })
+    const url = '/api/avatars/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.png'
+    const updated = await updateProfile('alice', {
+      displayName: '  Alice New  ',
+      avatarColor: '#112233',
+      avatarImage: url,
+    })
+    expect(updated.displayName).toBe('Alice New')
+    expect(updated.avatarColor).toBe('#112233')
+    expect(updated.avatarImage).toBe(url)
+    expect(publicUser(updated).avatarImage).toBe(url)
+
+    await expect(updateProfile('alice', { displayName: '   ' })).rejects.toThrow('invalid_display_name')
+    await expect(updateProfile('alice', { avatarColor: 'red' })).rejects.toThrow('invalid_avatar_color')
+    await expect(updateProfile('alice', { avatarImage: 'https://evil.test/x.png' })).rejects.toThrow(
+      'invalid_avatar_image',
+    )
+
+    const cleared = await updateProfile('alice', { avatarImage: null })
+    expect(cleared.avatarImage).toBeNull()
+    expect((await findUser('alice'))?.displayName).toBe('Alice New')
   })
 })

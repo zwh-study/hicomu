@@ -37,8 +37,12 @@ export default async function FeedPage({ params }: { params: Promise<{ slug: str
         </Link>
       </div>
       <h1 className="hc-page-title">动态</h1>
-      <FeedComposer communityId={community.id} supportsAnonymous={plugin.supportsAnonymous} />
-      <FeedList communityId={community.id} items={items} canModerate={canModerate} />
+      <FeedComposer
+        spaceId={community.id}
+        supportsAnonymous={plugin.supportsAnonymous}
+        supportsPublic={community.visibility === 'public'}
+      />
+      <FeedList spaceId={community.id} items={items} canModerate={canModerate} />
     </section>
   )
 }

@@ -86,6 +86,12 @@ export function LoginForm() {
           用邀请码注册
         </Link>
       </p>
+      <p className="hc-hint">
+        先不登录？
+        <Link className="hc-link" href="/explore">
+          逛逛公开内容
+        </Link>
+      </p>
     </section>
   )
 }

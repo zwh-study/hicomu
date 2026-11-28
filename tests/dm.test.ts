@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createUser } from '../lib/users'
 import { addMember, createCommunity, leaveCommunity } from '../lib/communities'
-import { addFriend, areFriends, listDMMessages, listThreads, pairKey, sendDM } from '../lib/dm'
+import { addFriend, areFriends, listDMMessages, listDMMessagesPage, listThreads, openDM, pairKey, sendDM } from '../lib/dm'
 import { listContacts } from '../lib/contacts'
 
 let dir: string
@@ -26,7 +26,7 @@ describe('dm', () => {
   it('lets members of the same community DM each other', async () => {
     const community = await createCommunity({ owner: 'alice', name: 'DM', slug: 'dm-test' })
     await addMember(community.id, 'bob')
-    await sendDM({ from: 'alice', to: 'bob', body: 'hi', originCommunityId: community.id })
+    await sendDM({ from: 'alice', to: 'bob', body: 'hi', originSpaceId: community.id })
     expect(await areFriends('alice', 'bob')).toBe(true)
     const threads = await listThreads('alice')
     expect(threads).toHaveLength(1)
@@ -37,7 +37,7 @@ describe('dm', () => {
   it('keeps the DM relationship after leaving the community', async () => {
     const community = await createCommunity({ owner: 'alice', name: 'DM2', slug: 'dm-test-2' })
     await addMember(community.id, 'bob')
-    await sendDM({ from: 'alice', to: 'bob', body: 'hi', originCommunityId: community.id })
+    await sendDM({ from: 'alice', to: 'bob', body: 'hi', originSpaceId: community.id })
     await addMember(community.id, 'eve')
     await leaveCommunity(community.id, 'bob')
     await leaveCommunity(community.id, 'eve')
@@ -52,7 +52,7 @@ describe('dm', () => {
     const community = await createCommunity({ owner: 'alice', name: 'Contacts', slug: 'contacts-test' })
     await addMember(community.id, 'bob')
     await addMember(community.id, 'eve')
-    await sendDM({ from: 'alice', to: 'bob', body: 'hi', originCommunityId: community.id })
+    await sendDM({ from: 'alice', to: 'bob', body: 'hi', originSpaceId: community.id })
     const contacts = await listContacts('alice')
     expect(contacts.friends.map((user) => user.username)).toContain('bob')
     expect(contacts.communityMembers.map((user) => user.username).sort()).toEqual(['eve'])
@@ -86,6 +86,37 @@ describe('dm details', () => {
     expect((await listDMMessages(threads[0].id, 'bob')).map((message) => message.body)).toEqual(['hello'])
   })
 
+  it('opens an empty thread without a first message, idempotently', async () => {
+    const community = await createCommunity({ owner: 'alice', name: 'Open', slug: 'open-test' })
+    await addMember(community.id, 'bob')
+
+    const first = await openDM({ from: 'alice', to: 'bob', originSpaceId: community.id })
+    expect(typeof first.threadId).toBe('string')
+    expect(await areFriends('alice', 'bob')).toBe(true)
+
+    const threads = await listThreads('alice')
+    expect(threads).toHaveLength(1)
+    expect(threads[0].id).toBe(first.threadId)
+    expect(await listDMMessages(first.threadId, 'alice')).toEqual([])
+
+    // Re-opening from the other side returns the same thread, not a second one.
+    const second = await openDM({ from: 'bob', to: 'alice' })
+    expect(second.threadId).toBe(first.threadId)
+    expect(await listThreads('bob')).toHaveLength(1)
+
+    // A thread that already has messages is reused too.
+    await sendDM({ from: 'alice', to: 'bob', body: 'first words' })
+    const third = await openDM({ from: 'alice', to: 'bob' })
+    expect(third.threadId).toBe(first.threadId)
+    expect(await listThreads('alice')).toHaveLength(1)
+  })
+
+  it('rejects opening against self, strangers, and unknown users', async () => {
+    await expect(openDM({ from: 'alice', to: 'alice' })).rejects.toThrow('cannot_dm_self')
+    await expect(openDM({ from: 'alice', to: 'bob' })).rejects.toThrow('dm_not_allowed')
+    await expect(openDM({ from: 'alice', to: 'nobody' })).rejects.toThrow('user_not_found')
+  })
+
   it('creates a relation on an explicit addFriend, independent of any message', async () => {
     const community = await createCommunity({ owner: 'alice', name: 'Add', slug: 'add-friend-test' })
     await addMember(community.id, 'bob')
@@ -106,9 +137,9 @@ describe('dm details', () => {
     const community = await createCommunity({ owner: 'alice', name: 'Order', slug: 'order-test' })
     await addMember(community.id, 'bob')
     await addMember(community.id, 'eve')
-    await sendDM({ from: 'alice', to: 'bob', body: 'one', originCommunityId: community.id })
+    await sendDM({ from: 'alice', to: 'bob', body: 'one', originSpaceId: community.id })
     await new Promise((resolve) => setTimeout(resolve, 5))
-    await sendDM({ from: 'alice', to: 'eve', body: 'two', originCommunityId: community.id })
+    await sendDM({ from: 'alice', to: 'eve', body: 'two', originSpaceId: community.id })
     const threads = await listThreads('alice')
     expect(threads.map((thread) => thread.b)).toEqual(['eve', 'bob'])
     await sendDM({ from: 'alice', to: 'bob', body: 'three' })
@@ -118,10 +149,70 @@ describe('dm details', () => {
   it('does not show friends as community members once they leave every shared community', async () => {
     const community = await createCommunity({ owner: 'alice', name: 'Leave2', slug: 'leave-two-test' })
     await addMember(community.id, 'bob')
-    await sendDM({ from: 'alice', to: 'bob', body: 'hi', originCommunityId: community.id })
+    await sendDM({ from: 'alice', to: 'bob', body: 'hi', originSpaceId: community.id })
     await leaveCommunity(community.id, 'bob')
     const contacts = await listContacts('alice')
     expect(contacts.friends.map((user) => user.username)).toEqual(['bob'])
     expect(contacts.communityMembers).toEqual([])
+  })
+
+  it('accepts images with an empty body, but only from this thread', async () => {
+    const community = await createCommunity({ owner: 'alice', name: 'DMMedia', slug: 'dm-media-test' })
+    await addMember(community.id, 'bob')
+    const { threadId } = await openDM({ from: 'alice', to: 'bob', originSpaceId: community.id })
+    const file = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jpg'
+    const own = `/api/dm-media/${threadId}/${file}`
+
+    const message = await sendDM({ from: 'alice', to: 'bob', body: '', media: [own] })
+    expect(message.body).toBe('')
+    expect(message.media).toEqual([own])
+
+    await expect(sendDM({ from: 'alice', to: 'bob', body: '' })).rejects.toThrow('empty_message')
+    await expect(
+      sendDM({
+        from: 'alice',
+        to: 'bob',
+        body: 'x',
+        media: [`/api/dm-media/${'0'.repeat(32)}/${file}`],
+      }),
+    ).rejects.toThrow('invalid_media')
+    await expect(
+      sendDM({ from: 'alice', to: 'bob', body: 'x', media: [`/api/media/${community.id}/${file}`] }),
+    ).rejects.toThrow('invalid_media')
+  })
+
+  it('pages DM history backward and reports hasMore', async () => {
+    const community = await createCommunity({ owner: 'alice', name: 'DMPaging', slug: 'dm-paging-test' })
+    await addMember(community.id, 'bob')
+    const { threadId } = await openDM({ from: 'alice', to: 'bob', originSpaceId: community.id })
+    for (const body of ['one', 'two', 'three', 'four', 'five']) {
+      await sendDM({ from: 'alice', to: 'bob', body })
+    }
+
+    const first = await listDMMessagesPage({ threadId, viewer: 'alice', limit: 2 })
+    expect(first.messages.map((message) => message.body)).toEqual(['four', 'five'])
+    expect(first.hasMore).toBe(true)
+
+    const second = await listDMMessagesPage({
+      threadId,
+      viewer: 'bob',
+      limit: 2,
+      beforeMessageId: first.messages[0].id,
+    })
+    expect(second.messages.map((message) => message.body)).toEqual(['two', 'three'])
+    expect(second.hasMore).toBe(true)
+
+    const third = await listDMMessagesPage({
+      threadId,
+      viewer: 'alice',
+      limit: 2,
+      beforeMessageId: second.messages[0].id,
+    })
+    expect(third.messages.map((message) => message.body)).toEqual(['one'])
+    expect(third.hasMore).toBe(false)
+
+    await expect(
+      listDMMessagesPage({ threadId, viewer: 'eve', limit: 2 }),
+    ).rejects.toThrow('forbidden')
   })
 })

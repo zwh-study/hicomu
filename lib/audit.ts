@@ -6,14 +6,14 @@ import type { AuditEvent } from './types'
 const MAX_EVENTS = 10_000
 
 export async function appendCommunityAudit(
-  communityId: string,
-  event: Omit<AuditEvent, 'id' | 'scope' | 'communityId' | 'ts'>,
+  spaceId: string,
+  event: Omit<AuditEvent, 'id' | 'scope' | 'spaceId' | 'ts'>,
 ): Promise<void> {
-  await appendJsonl(p.communityAudit(communityId), {
+  await appendJsonl(p.spaceAudit(spaceId), {
     ...event,
     id: id(),
     scope: 'community',
-    communityId,
+    spaceId,
     ts: Date.now(),
   })
 }
@@ -24,8 +24,8 @@ export async function appendSiteAudit(
   await appendJsonl(p.siteAudit(), { ...event, id: id(), scope: 'site', ts: Date.now() })
 }
 
-export async function listCommunityAudit(communityId: string, limit = 100): Promise<AuditEvent[]> {
-  const events = await readJsonl<AuditEvent>(p.communityAudit(communityId))
+export async function listCommunityAudit(spaceId: string, limit = 100): Promise<AuditEvent[]> {
+  const events = await readJsonl<AuditEvent>(p.spaceAudit(spaceId))
   return events.slice(-limit).reverse()
 }
 

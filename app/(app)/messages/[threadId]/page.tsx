@@ -2,7 +2,7 @@ import type { Viewport } from 'next'
 import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
 import { findUser } from '@/lib/users'
-import { listDMMessages, listThreads } from '@/lib/dm'
+import { listDMMessagesPage, listThreads } from '@/lib/dm'
 import { DMChat } from '@/components/DMChat'
 import { BackLink } from '@/components/BackLink'
 
@@ -22,7 +22,8 @@ export default async function DMThreadPage({ params }: { params: Promise<{ threa
   const thread = threads.find((item) => item.id === threadId)
   if (!thread) notFound()
 
-  const messages = await listDMMessages(threadId, user.username)
+  // First screenful only; earlier pages load when the reader reaches the top.
+  const page = await listDMMessagesPage({ threadId, viewer: user.username })
   const peer = thread.a === user.username ? thread.b : thread.a
   const peerUser = await findUser(peer)
   // A username is an identifier (like a WeChat ID), never a display label.
@@ -36,7 +37,9 @@ export default async function DMThreadPage({ params }: { params: Promise<{ threa
       <h1 className="hc-page-title">{peerName}</h1>
       <DMChat
         threadId={threadId}
-        initial={messages}
+        initial={page.messages}
+        initialHasMore={page.hasMore}
+        initialReadAt={thread.readAt?.[user.username] ?? 0}
         currentUser={user.username}
         selfName={user.displayName}
         peerName={peerName}

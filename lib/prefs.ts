@@ -6,18 +6,18 @@ type PrefsFile = { prefs: Record<string, Prefs> }
 
 const THEMES: PrefTheme[] = ['system', 'light', 'dark']
 const DENSITIES: PrefDensity[] = ['comfortable', 'compact']
-const DEFAULT: Prefs = { theme: 'system', density: 'comfortable', perCommunity: {} }
+const DEFAULT: Prefs = { theme: 'system', density: 'comfortable', explore: true, perSpace: {} }
 
 const MAX_PER_COMMUNITY = 200
 const MAX_HIDDEN_MODULES = 50
 const MAX_PER_COMMUNITY_BYTES = 32 * 1024
 
-export type PrefsPatch = Partial<Pick<Prefs, 'theme' | 'density'>> & {
-  perCommunity?: Prefs['perCommunity']
+export type PrefsPatch = Partial<Pick<Prefs, 'theme' | 'density' | 'explore'>> & {
+  perSpace?: Prefs['perSpace']
 }
 
 function freshDefault(): Prefs {
-  return { ...DEFAULT, perCommunity: {} }
+  return { ...DEFAULT, perSpace: {} }
 }
 
 async function load(): Promise<PrefsFile> {
@@ -27,8 +27,9 @@ async function load(): Promise<PrefsFile> {
 function validatePatch(patch: PrefsPatch): void {
   if (patch.theme !== undefined && !THEMES.includes(patch.theme)) throw new Error('invalid_prefs')
   if (patch.density !== undefined && !DENSITIES.includes(patch.density)) throw new Error('invalid_prefs')
-  if (patch.perCommunity !== undefined) {
-    const map = patch.perCommunity
+  if (patch.explore !== undefined && typeof patch.explore !== 'boolean') throw new Error('invalid_prefs')
+  if (patch.perSpace !== undefined) {
+    const map = patch.perSpace
     if (typeof map !== 'object' || map === null || Array.isArray(map)) throw new Error('invalid_prefs')
     for (const entry of Object.values(map)) {
       if (typeof entry !== 'object' || entry === null) throw new Error('invalid_prefs')
@@ -44,21 +45,23 @@ function validatePatch(patch: PrefsPatch): void {
   }
 }
 
-function assertWithinCaps(perCommunity: Prefs['perCommunity']): void {
-  const ids = Object.keys(perCommunity)
+function assertWithinCaps(perSpace: Prefs['perSpace']): void {
+  const ids = Object.keys(perSpace)
   if (ids.length > MAX_PER_COMMUNITY) throw new Error('prefs_too_large')
-  for (const entry of Object.values(perCommunity)) {
+  for (const entry of Object.values(perSpace)) {
     if (entry.hiddenModules !== undefined && entry.hiddenModules.length > MAX_HIDDEN_MODULES) {
       throw new Error('prefs_too_large')
     }
   }
-  if (Buffer.byteLength(JSON.stringify(perCommunity), 'utf8') > MAX_PER_COMMUNITY_BYTES) {
+  if (Buffer.byteLength(JSON.stringify(perSpace), 'utf8') > MAX_PER_COMMUNITY_BYTES) {
     throw new Error('prefs_too_large')
   }
 }
 
 export async function getPrefs(username: string): Promise<Prefs> {
-  return (await load()).prefs[username] ?? freshDefault()
+  const stored = (await load()).prefs[username]
+  // Older rows predate `explore`; default it on rather than making the feed vanish.
+  return stored ? { ...freshDefault(), ...stored, perSpace: stored.perSpace ?? {} } : freshDefault()
 }
 
 export async function updatePrefs(username: string, patch: PrefsPatch): Promise<Prefs> {
@@ -67,15 +70,16 @@ export async function updatePrefs(username: string, patch: PrefsPatch): Promise<
     const data = await load()
     const current = data.prefs[username] ?? freshDefault()
     // Shallow-merge per community id: patching community A must not drop community B's entry.
-    const perCommunity: Prefs['perCommunity'] = { ...current.perCommunity }
-    for (const [communityId, entry] of Object.entries(patch.perCommunity ?? {})) {
-      perCommunity[communityId] = { ...perCommunity[communityId], ...entry }
+    const perSpace: Prefs['perSpace'] = { ...current.perSpace }
+    for (const [spaceId, entry] of Object.entries(patch.perSpace ?? {})) {
+      perSpace[spaceId] = { ...perSpace[spaceId], ...entry }
     }
-    assertWithinCaps(perCommunity)
+    assertWithinCaps(perSpace)
     const next: Prefs = {
       theme: patch.theme ?? current.theme,
       density: patch.density ?? current.density,
-      perCommunity,
+      explore: patch.explore ?? current.explore,
+      perSpace,
     }
     data.prefs[username] = next
     await writeJsonAtomic(p.prefs(), data)

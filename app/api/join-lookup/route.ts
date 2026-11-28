@@ -20,10 +20,10 @@ export async function POST(request: Request) {
     const code = typeof body.code === 'string' ? body.code.trim() : ''
     if (!code) return apiError('invalid_input', '请输入邀请码', 400)
 
-    const communityId = await lookupInviteCommunity(code)
-    if (!communityId) return apiError('invalid_invite', '邀请码无效或已过期', 404)
+    const spaceId = await lookupInviteCommunity(code)
+    if (!spaceId) return apiError('invalid_invite', '邀请码无效或已过期', 404)
 
-    const community = await getCommunityById(communityId)
+    const community = await getCommunityById(spaceId)
     if (!community || community.hiddenAt) return apiError('invalid_invite', '邀请码无效或已过期', 404)
 
     return json({

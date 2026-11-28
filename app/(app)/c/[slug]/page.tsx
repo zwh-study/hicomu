@@ -10,7 +10,7 @@ import { JoinCard } from '@/components/JoinCard'
 import type { PluginManifest } from '@/lib/types'
 
 /**
- * Community home (portal). Access rules from the design spec §3.6:
+ * Space home (portal). Access rules from the design spec §3.6:
  *   - private + non-member  → 404 (the community's existence stays hidden)
  *   - unlisted + non-member → minimal intro + join card (`?invite=` prefills the code)
  *   - public  + non-member  → minimal intro + join card (full public browse is M5)
@@ -38,7 +38,7 @@ export default async function CommunityPage({
     const code = Array.isArray(privateInvite) ? privateInvite[0] : privateInvite
     return (
       <JoinCard
-        communityId={community.id}
+        spaceId={community.id}
         communityName={community.name}
         intro={community.intro}
         initialCode={typeof code === 'string' ? code.slice(0, 128) : ''}
@@ -52,7 +52,7 @@ export default async function CommunityPage({
     const invite = Array.isArray(rawInvite) ? rawInvite[0] : rawInvite
     return (
       <JoinCard
-        communityId={community.id}
+        spaceId={community.id}
         communityName={community.name}
         intro={community.intro}
         initialCode={typeof invite === 'string' ? invite.slice(0, 128) : ''}
@@ -72,7 +72,7 @@ export default async function CommunityPage({
     .filter((plugin): plugin is PluginManifest => Boolean(plugin))
   const members = await loadMembers(community.id)
   const prefs = await getPrefs(user.username)
-  const hiddenModules = prefs.perCommunity[community.id]?.hiddenModules ?? []
+  const hiddenModules = prefs.perSpace[community.id]?.hiddenModules ?? []
 
   return (
     <CommunityHome
