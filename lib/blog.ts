@@ -17,6 +17,7 @@ export async function listBlogPosts(input: {
   limit?: number
   before?: number
   users?: Map<string, User>
+  excludeHidden?: boolean
 }): Promise<ContentView[]> {
   return listContentView({
     community: input.community,
@@ -27,6 +28,7 @@ export async function listBlogPosts(input: {
     before: input.before,
     parentId: null,
     users: input.users,
+    excludeHidden: input.excludeHidden,
   })
 }
 

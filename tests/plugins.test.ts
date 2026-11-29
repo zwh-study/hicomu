@@ -28,6 +28,8 @@ describe('official plugins', () => {
       'join-request',
       'open-join',
       'qa',
+      'space-header',
+      'text-block',
     ])
   })
 
@@ -62,14 +64,23 @@ describe('plugin host', () => {
     const manifest = await loadCommunityManifest(community.id)
     expect(joinPluginId(manifest)).toBe('invite-code')
     const enabled = await getEnabledPlugins(community.id)
-    expect(enabled.map((plugin) => plugin.id).sort()).toEqual(['chat', 'feed', 'invite-code'])
+    expect(enabled.map((plugin) => plugin.id).sort()).toEqual([
+      'chat',
+      'feed',
+      'invite-code',
+      'space-header',
+    ])
     await expect(assertPluginEnabled(community.id, 'nope')).rejects.toThrow('plugin_disabled')
   })
 
   it('round-trips enable/disable and refuses to disable core plugins', async () => {
     const community = await createCommunity({ owner: 'alice', name: 'Toggles', slug: 'toggle-test' })
     await setPluginEnabled(community.id, 'feed', false)
-    expect((await getEnabledPlugins(community.id)).map((plugin) => plugin.id).sort()).toEqual(['chat', 'invite-code'])
+    expect((await getEnabledPlugins(community.id)).map((plugin) => plugin.id).sort()).toEqual([
+      'chat',
+      'invite-code',
+      'space-header',
+    ])
     await expect(assertPluginEnabled(community.id, 'feed')).rejects.toThrow('plugin_disabled')
     await setPluginEnabled(community.id, 'feed', true)
     expect((await assertPluginEnabled(community.id, 'feed')).id).toBe('feed')
@@ -92,6 +103,7 @@ describe('plugin host', () => {
     expect(manifest.layout).toContain('feed')
     const states = await getInstalledPluginStates(community.id)
     expect(states.map((state) => [state.plugin.id, state.enabled])).toEqual([
+      ['space-header', true],
       ['invite-code', true],
       ['chat', true],
       ['feed', true],
@@ -112,11 +124,12 @@ describe('plugin host', () => {
     ])
     const manifest = await loadCommunityManifest(community.id)
     expect(manifest.plugins.map((install) => [install.id, install.enabled])).toEqual([
+      ['space-header', true],
       ['invite-code', true],
       ['chat', true],
       ['feed', true],
     ])
-    expect(manifest.layout).toEqual(['chat', 'feed'])
+    expect(manifest.layout).toEqual(['space-header', 'chat', 'feed'])
   })
 
   it('skips registry-orphaned installs when resolving the join plugin', async () => {

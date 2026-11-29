@@ -124,8 +124,14 @@ describe('templates', () => {
     expect((await getMembership(community.id, 'alice'))?.role).toBe('owner')
     const template = await exportCommunityTemplate(community)
     const parsed = parseTemplate(JSON.parse(JSON.stringify(template)))
-    expect(parsed.plugins.map((plugin) => plugin.id)).toEqual(['invite-code', 'chat', 'feed', 'blog'])
-    expect(parsed.layout).toEqual(['chat', 'feed', 'blog'])
+    expect(parsed.plugins.map((plugin) => plugin.id)).toEqual([
+      'space-header',
+      'invite-code',
+      'chat',
+      'feed',
+      'blog',
+    ])
+    expect(parsed.layout).toEqual(['space-header', 'chat', 'feed', 'blog'])
     // Every id in an exported template is still an official plugin.
     expect(parsed.plugins.every((plugin) => officialPlugins[plugin.id])).toBe(true)
   })

@@ -3,16 +3,8 @@ import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
 import { getCommunityBySlug, getMembership, loadMembers } from '@/lib/communities'
 import { listInvites, listJoinRequests } from '@/lib/joins'
-import {
-  getInstalledPluginStates,
-  isJoinPlugin,
-  joinPluginId,
-  loadCommunityManifest,
-  type InstalledPluginState,
-} from '@/lib/plugins/host'
+import { joinPluginId, loadCommunityManifest } from '@/lib/plugins/host'
 import { listReports } from '@/lib/reports'
-import { officialPlugins } from '@/lib/plugins/registry'
-import { effectivePreset, resolvePortalModules } from '@/lib/portal'
 import { loadUsers } from '@/lib/users'
 import { CommunitySettings } from '@/components/CommunitySettings'
 
@@ -39,23 +31,6 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
     displayName: users.get(member.username)?.displayName ?? member.username,
   }))
 
-  // A plugin that was installed and later removed from the registry throws here; a
-  // settings page must still render, so drop the orphans instead of 500ing.
-  let plugins: InstalledPluginState[] = []
-  try {
-    plugins = await getInstalledPluginStates(community.id)
-  } catch {
-    plugins = []
-  }
-  const installedIds = new Set(plugins.map((state) => state.plugin.id))
-  const availablePlugins = Object.values(officialPlugins).filter(
-    (plugin) =>
-      plugin.kind === 'official' &&
-      !installedIds.has(plugin.id) &&
-      !isJoinPlugin(plugin) &&
-      !plugin.core,
-  )
-
   const manifest = await loadCommunityManifest(community.id)
 
   // The active join plugin drives which join section the settings page shows. A manifest
@@ -66,13 +41,6 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
   } catch {
     activeJoinPlugin = ''
   }
-  const portalPreset = effectivePreset(manifest)
-  const portalModules = resolvePortalModules(manifest, []).map((module) => ({
-    pluginId: module.plugin.id,
-    name: module.plugin.name,
-    mode: module.mode,
-    limit: module.limit,
-  }))
   const joinRequests = (await listJoinRequests(community.id)).map((request) => ({
     ...request,
     displayName: users.get(request.username)?.displayName ?? request.username,
@@ -92,11 +60,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
         inviteCodes={await listInvites(community.id)}
         joinPluginId={activeJoinPlugin}
         joinRequests={joinRequests}
-        portalPreset={portalPreset}
-        portalModules={portalModules}
         members={members}
-        plugins={plugins}
-        availablePlugins={availablePlugins}
         reports={await listReports(community.id)}
       />
     </section>

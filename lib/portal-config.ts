@@ -1,70 +1,132 @@
+import { randomUUID } from 'node:crypto'
 import { officialPlugins } from './plugins/registry'
-import type { PluginManifest, PortalConfig, PortalPreset, SpaceManifest } from './types'
+import { textBlockText } from './text-block'
+import {
+  DEFAULT_PORTAL_LIMIT,
+  MAX_MODULE_CONFIG_BYTES,
+  MAX_MODULE_TITLE,
+  MAX_PORTAL_LIMIT,
+  MAX_PORTAL_MODULES,
+  MODULE_ID_RE,
+  PORTAL_PRESETS,
+  clampPortalLimit,
+  defaultModuleConfig,
+  isPortalModuleMode,
+  isPortalPreset,
+  isValidModulePlugin,
+  layoutFromPortal,
+  makeModule,
+  moduleModesFor,
+  pluginHasModule,
+  starterModules,
+} from './portal-modules'
+import type { PluginManifest, PortalConfig, PortalModule, PortalModuleMode, PortalPreset, SpaceManifest } from './types'
 
 /**
- * Pure community-home configuration rules. Kept apart from `lib/portal.ts` so templates
- * can validate `portal` without dragging in the host/content layers (and without a
- * circular import through communities).
+ * Persistence/validation for space home modules. The ordered instance list is the truth;
+ * `preset` only records which starter produced it. Legacy manifests (`layout: string[]`
+ * or M2.6 modules without ids) are converted in memory with deterministic ids so an
+ * inline edit can find the same instance it rendered.
  */
 
-export const PORTAL_PRESETS: PortalPreset[] = ['entry', 'stream', 'grid', 'hc']
-export const DEFAULT_PORTAL_LIMIT = 5
-export const MAX_PORTAL_LIMIT = 20
-export const MAX_PORTAL_MODULES = 30
+export type ResolvedPortalModuleKind = 'community' | 'home'
 
-const PLUGIN_ID_RE = /^[a-z0-9-]{1,32}$/
-const STREAM_PLUGIN_IDS = new Set(['feed', 'blog', 'qa'])
-
-export function isPortalPreset(value: unknown): value is PortalPreset {
-  return value === 'entry' || value === 'stream' || value === 'grid' || value === 'hc'
+export interface ResolvedPortalModule {
+  id: string
+  plugin: PluginManifest
+  mode: PortalModuleMode
+  title?: string
+  limit: number
+  config: Record<string, unknown>
 }
 
-function clampLimit(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_PORTAL_LIMIT
-  return Math.max(1, Math.min(MAX_PORTAL_LIMIT, Math.floor(value)))
+export {
+  DEFAULT_PORTAL_LIMIT,
+  MAX_PORTAL_LIMIT,
+  MAX_PORTAL_MODULES,
+  PORTAL_PRESETS,
+  clampPortalLimit,
+  defaultModuleConfig,
+  isPortalPreset,
+  layoutFromPortal,
+  makeModule,
+  moduleModesFor,
+  starterModules,
+}
+export type { PortalPreset }
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function isStreamPlugin(pluginId: string): boolean {
-  return STREAM_PLUGIN_IDS.has(pluginId)
+function configBytes(value: unknown): number {
+  try {
+    return JSON.stringify(value).length
+  } catch {
+    return Number.POSITIVE_INFINITY
+  }
 }
 
-function hasHomeModule(plugin: PluginManifest): boolean {
-  return plugin.surfaces.some((surface) => surface.type === 'home-module')
-}
-
-/**
- * Strict parser for writes. Unknown plugin ids and malformed modules fail the whole
- * config instead of producing a half-valid home. Duplicate plugin ids are folded into
- * the first occurrence (v1: one module per plugin).
- */
-export function parsePortalConfig(raw: unknown): PortalConfig {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('invalid_portal')
-  const candidate = raw as { preset?: unknown; modules?: unknown }
-  if (!isPortalPreset(candidate.preset)) throw new Error('invalid_portal')
-  if (!Array.isArray(candidate.modules) || candidate.modules.length > MAX_PORTAL_MODULES) {
+function parseModule(raw: unknown, seenIds: Set<string>): PortalModule {
+  if (!isRecord(raw)) throw new Error('invalid_portal')
+  const pluginId = raw.pluginId
+  if (typeof pluginId !== 'string' || !isValidModulePlugin(pluginId)) {
     throw new Error('invalid_portal')
   }
 
-  const modules: PortalConfig['modules'] = []
-  const seen = new Set<string>()
-  for (const entry of candidate.modules) {
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error('invalid_portal')
-    const module = entry as { pluginId?: unknown; mode?: unknown; limit?: unknown }
-    if (typeof module.pluginId !== 'string' || !PLUGIN_ID_RE.test(module.pluginId)) {
-      throw new Error('invalid_portal')
-    }
-    if (!officialPlugins[module.pluginId] || !hasHomeModule(officialPlugins[module.pluginId])) {
-      throw new Error('invalid_portal')
-    }
-    if (seen.has(module.pluginId)) continue
-    seen.add(module.pluginId)
-    const mode = module.mode === 'stream' && isStreamPlugin(module.pluginId) ? 'stream' : 'entry'
-    modules.push({ pluginId: module.pluginId, mode, limit: clampLimit(module.limit) })
+  const modes = moduleModesFor(pluginId)
+  const requested = isPortalModuleMode(raw.mode) ? raw.mode : undefined
+  const mode: PortalModuleMode = requested && modes.includes(requested) ? requested : modes[0]
+
+  let id: string
+  if (typeof raw.id === 'string' && MODULE_ID_RE.test(raw.id) && !seenIds.has(raw.id)) {
+    id = raw.id
+  } else {
+    id = randomUUID()
   }
-  return { preset: candidate.preset, modules }
+  seenIds.add(id)
+
+  if (raw.title !== undefined && typeof raw.title !== 'string') throw new Error('invalid_portal')
+  if (typeof raw.title === 'string' && [...raw.title].length > MAX_MODULE_TITLE) {
+    throw new Error('invalid_portal')
+  }
+  if (raw.config !== undefined && !isRecord(raw.config)) throw new Error('invalid_portal')
+  if (raw.config !== undefined && configBytes(raw.config) > MAX_MODULE_CONFIG_BYTES) {
+    throw new Error('invalid_portal')
+  }
+
+  const config = {
+    ...defaultModuleConfig(pluginId, mode),
+    ...(isRecord(raw.config) ? raw.config : {}),
+  }
+  const title = typeof raw.title === 'string' ? raw.title.trim() : ''
+
+  return {
+    id,
+    pluginId,
+    mode,
+    ...(title ? { title } : {}),
+    limit: clampPortalLimit(raw.limit),
+    config,
+  }
 }
 
-/** Tolerant loader for manifests: a bad saved config falls back to the entry list. */
+/** Strict parser for writes. Unknown plugins/modes fail the whole config. */
+export function parsePortalConfig(raw: unknown): PortalConfig {
+  if (!isRecord(raw)) throw new Error('invalid_portal')
+  if (raw.preset !== undefined && !isPortalPreset(raw.preset)) throw new Error('invalid_portal')
+  if (!Array.isArray(raw.modules) || raw.modules.length > MAX_PORTAL_MODULES) {
+    throw new Error('invalid_portal')
+  }
+  const seenIds = new Set<string>()
+  const modules = raw.modules.map((module) => parseModule(module, seenIds))
+  return {
+    ...(isPortalPreset(raw.preset) ? { preset: raw.preset } : {}),
+    modules,
+  }
+}
+
+/** Tolerant loader for manifests/templates: a malformed config falls back to legacy. */
 export function normalizePortalConfig(raw: unknown): PortalConfig | null {
   try {
     return parsePortalConfig(raw)
@@ -73,60 +135,175 @@ export function normalizePortalConfig(raw: unknown): PortalConfig | null {
   }
 }
 
-export interface ResolvedPortalModule {
-  plugin: PluginManifest
-  mode: 'entry' | 'stream'
-  limit: number
+/** New-format manifests carry instance ids; M2.6 and earlier do not. */
+export function isStoredPortal(raw: unknown): raw is PortalConfig {
+  return (
+    isRecord(raw) &&
+    Array.isArray(raw.modules) &&
+    raw.modules.every(
+      (module) => isRecord(module) && typeof module.id === 'string' && MODULE_ID_RE.test(module.id),
+    )
+  )
+}
+
+interface LegacyModuleLike {
+  pluginId: string
+  mode?: unknown
+  limit?: unknown
 }
 
 /**
- * Effective modules for a member's home: installed + enabled + home-module plugins,
- * ordered by the portal config (or legacy `layout`), with chat removed (it is pinned),
- * viewer-hidden modules removed, and unlisted modules trailing as entry links.
+ * Convert a legacy home into module instances with stable ids. The header/chat cards used
+ * to be preset-driven chrome; here they become ordinary modules so the first save (or
+ * inline text edit) turns the whole page into the explicit list model.
  */
+export function legacyPortalModules(
+  manifest: SpaceManifest,
+  kind: ResolvedPortalModuleKind,
+): PortalModule[] {
+  const preset = manifest.portal?.preset ?? 'entry'
+  const modules: PortalModule[] = []
+
+  modules.push(
+    makeModule({
+      id: 'legacy-space-header',
+      pluginId: 'space-header',
+      mode: 'header',
+      config: { style: preset === 'hc' ? 'hc' : 'hero' },
+    }),
+  )
+  if (
+    kind === 'community' &&
+    manifest.plugins.some((install) => install.id === 'chat' && install.enabled)
+  ) {
+    modules.push(makeModule({ id: 'legacy-chat', pluginId: 'chat', mode: 'chat' }))
+  }
+
+  const source: LegacyModuleLike[] = Array.isArray(manifest.portal?.modules)
+    ? manifest.portal.modules
+    : manifest.layout.map((pluginId) => ({ pluginId, mode: 'entry', limit: DEFAULT_PORTAL_LIMIT }))
+
+  let textAdded = false
+  source.forEach((raw, index) => {
+    if (typeof raw.pluginId !== 'string' || !officialPlugins[raw.pluginId]) return
+    if (raw.pluginId === 'chat' || raw.pluginId === 'space-header') return
+    const plugin = officialPlugins[raw.pluginId]
+    if (!pluginHasModule(plugin)) return
+
+    if (raw.pluginId === 'text-block') {
+      const install = manifest.plugins.find((entry) => entry.id === 'text-block')
+      modules.push(
+        makeModule({
+          id: `legacy-text-${index}`,
+          pluginId: 'text-block',
+          mode: 'text',
+          limit: clampPortalLimit(raw.limit),
+          config: { text: textBlockText(install?.config) },
+        }),
+      )
+      textAdded = true
+      return
+    }
+
+    const modes = moduleModesFor(raw.pluginId)
+    // A legacy home always showed the personal blog as a stream, not an entry link.
+    const stream =
+      (raw.mode === 'stream' || (kind === 'home' && raw.pluginId === 'blog')) &&
+      modes.includes('stream')
+    modules.push(
+      makeModule({
+        id: `legacy-${index}-${raw.pluginId}`,
+        pluginId: raw.pluginId,
+        mode: stream ? 'stream' : 'entry',
+        limit: clampPortalLimit(raw.limit),
+        config: stream
+          ? { layout: preset === 'grid' || (preset === 'hc' && raw.pluginId === 'blog') ? 'grid' : 'list' }
+          : {},
+      }),
+    )
+  })
+
+  // M2.5 rendered an installed text block even when it was not part of the legacy layout.
+  if (!textAdded) {
+    const install = manifest.plugins.find((entry) => entry.id === 'text-block' && entry.enabled)
+    if (install) {
+      modules.push(
+        makeModule({
+          id: 'legacy-text-install',
+          pluginId: 'text-block',
+          mode: 'text',
+          config: { text: textBlockText(install.config) },
+        }),
+      )
+    }
+  }
+
+  // The old home always drew header → text block(s) → blog stream, regardless of layout.
+  if (kind === 'home') {
+    const header = modules.filter((module) => module.pluginId === 'space-header')
+    const text = modules.filter((module) => module.pluginId === 'text-block')
+    const rest = modules.filter(
+      (module) => module.pluginId !== 'space-header' && module.pluginId !== 'text-block',
+    )
+    return [...header, ...text, ...rest]
+  }
+  return modules
+}
+
+/**
+ * Effective, renderable modules for a space home: installed + enabled, ordered exactly
+ * as saved, with personal hidden instances removed. A stored module list is never
+ * auto-appended to — adding modules is an explicit edit.
+ */
+/**
+ * The list the settings editor starts from. Unlike the render path it keeps modules of
+ * installed-but-disabled plugins, so saving an unrelated layout change does not silently
+ * delete them; the resolver hides them from the page until the plugin is re-enabled.
+ */
+export function portalModulesForEdit(
+  manifest: SpaceManifest,
+  kind: ResolvedPortalModuleKind = 'community',
+): PortalModule[] {
+  const stored = isStoredPortal(manifest.portal) ? normalizePortalConfig(manifest.portal) : null
+  return stored?.modules ?? legacyPortalModules(manifest, kind)
+}
+
 export function resolvePortalModules(
   manifest: SpaceManifest,
   hiddenModules: string[] = [],
+  kind: ResolvedPortalModuleKind = 'community',
 ): ResolvedPortalModule[] {
-  const enabled = new Map(
-    manifest.plugins
-      .filter((install) => install.enabled)
-      .map((install) => [install.id, install] as const),
-  )
+  const stored = isStoredPortal(manifest.portal) ? normalizePortalConfig(manifest.portal) : null
+  const source = stored?.modules ?? legacyPortalModules(manifest, kind)
   const hidden = new Set(hiddenModules)
-  const source = manifest.portal?.modules ?? manifest.layout.map((pluginId) => ({
-    pluginId,
-    mode: 'entry' as const,
-    limit: DEFAULT_PORTAL_LIMIT,
-  }))
-  const seen = new Set<string>()
   const out: ResolvedPortalModule[] = []
 
-  const push = (pluginId: string, mode: 'entry' | 'stream', limit: number): void => {
-    if (seen.has(pluginId) || hidden.has(pluginId)) return
-    seen.add(pluginId)
-    // Chat's home-module surface exists only as metadata; the portal pins it separately.
-    if (pluginId === 'chat') return
-    const install = enabled.get(pluginId)
-    const plugin = install ? officialPlugins[pluginId] : undefined
-    if (!plugin || !hasHomeModule(plugin)) return
-    const effectiveMode = mode === 'stream' && isStreamPlugin(pluginId) ? 'stream' : 'entry'
-    out.push({ plugin, mode: effectiveMode, limit: clampLimit(limit) })
-  }
+  source.forEach((module, index) => {
+    // Personal hiding used to key on pluginId; keep that working for all instances, and
+    // allow hiding a single instance by its id.
+    if (hidden.has(module.id) || hidden.has(module.pluginId)) return
+    const install = manifest.plugins.find((entry) => entry.id === module.pluginId)
+    if (install && !install.enabled) return
+    // The header predates its plugin install; a legacy page must keep its identity even
+    // before the owner saves once. Other module types require a real install.
+    if (!install && module.pluginId !== 'space-header') return
+    const plugin = officialPlugins[module.pluginId]
+    if (!plugin || !pluginHasModule(plugin)) return
+    const modes = moduleModesFor(module.pluginId)
+    const mode: PortalModuleMode = modes.includes(module.mode) ? module.mode : modes[0]
+    out.push({
+      id: MODULE_ID_RE.test(module.id) ? module.id : `legacy-${index}-${module.pluginId}`,
+      plugin,
+      mode,
+      ...(module.title ? { title: module.title } : {}),
+      limit: clampPortalLimit(module.limit),
+      config: module.config,
+    })
+  })
 
-  for (const module of source) push(module.pluginId, module.mode, module.limit)
-  // A newly installed plugin should not disappear just because the owner has not edited
-  // the structured config yet.
-  for (const install of manifest.plugins) {
-    if (install.enabled) push(install.id, 'entry', DEFAULT_PORTAL_LIMIT)
-  }
   return out
 }
 
 export function effectivePreset(manifest: SpaceManifest): PortalPreset {
   return manifest.portal?.preset ?? 'entry'
-}
-
-export function layoutFromPortal(portal: PortalConfig): string[] {
-  return [...new Set(portal.modules.map((module) => module.pluginId))]
 }

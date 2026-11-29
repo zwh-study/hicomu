@@ -1,0 +1,272 @@
+import Link from 'next/link'
+import type { Space, User } from '@/lib/types'
+import type { ResolvedPortalModule } from '@/lib/portal-config'
+import type { PortalStream, PortalStreamItem } from '@/lib/portal'
+import { SpaceHeader } from './SpaceHeader'
+import { TextBlock } from './TextBlock'
+import { Avatar } from './Avatar'
+import { PortalCard } from './PortalCard'
+
+function routeOf(module: ResolvedPortalModule): string {
+  const nav = module.plugin.surfaces.find((surface) => surface.type === 'nav')
+  return nav && nav.type === 'nav' ? nav.route : module.plugin.id
+}
+
+function authorLabel(item: PortalStreamItem): string {
+  if (item.anonymous) return item.mine ? '我（匿名）' : '匿名'
+  return item.authorName ?? '匿名'
+}
+
+function moduleHeading(module: ResolvedPortalModule): string {
+  if (module.title) return module.title
+  if (module.plugin.id === 'blog') return '最新文章'
+  if (module.plugin.id === 'qa') return '问答 · 大家在问'
+  return module.plugin.name
+}
+
+function streamLayout(module: ResolvedPortalModule): 'list' | 'grid' {
+  return module.config.layout === 'grid' ? 'grid' : 'list'
+}
+
+function QaShelf({
+  stream,
+  title,
+  basePath,
+}: {
+  stream: PortalStream
+  title: string
+  basePath: string
+}) {
+  if (stream.items.length === 0) return null
+  return (
+    <section className="hc-qa-shelf">
+      <header className="hc-portal-section-head">
+        <h2>{title}</h2>
+        <Link className="hc-text-button" href={`${basePath}/${stream.route}`}>
+          查看全部 →
+        </Link>
+      </header>
+      <div className="hc-qa-shelf-list">
+        {stream.items.map((item) => (
+          <Link key={item.id} className="hc-qa-shelf-row" href={item.href}>
+            <span className="hc-qa-chip hc-qa-chip-q" aria-hidden="true">
+              问
+            </span>
+            <span className="hc-qa-shelf-main">
+              <span className="hc-qa-shelf-title">{item.title ?? item.excerpt}</span>
+              <span className="hc-qa-row-meta">
+                {!item.anonymous ? (
+                  <Avatar
+                    name={item.authorName ?? '匿名'}
+                    color={item.authorColor ?? '#64748b'}
+                    image={item.authorImage}
+                    size={16}
+                  />
+                ) : null}
+                <span>{authorLabel(item)}</span>
+                <span>{item.answerCount ?? 0} 个回答</span>
+              </span>
+            </span>
+            <span className="hc-qa-row-chevron" aria-hidden="true">
+              ›
+            </span>
+          </Link>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+function StreamSection({
+  stream,
+  space,
+  title,
+  basePath,
+  layout,
+}: {
+  stream: PortalStream
+  space: Space
+  title: string
+  basePath: string
+  layout: 'list' | 'grid'
+}) {
+  if (stream.items.length === 0) return null
+  return (
+    <section className="hc-portal-section">
+      <header className="hc-portal-section-head">
+        <h2>{title}</h2>
+        <Link className="hc-text-button" href={`${basePath}/${stream.route}`}>
+          查看全部 →
+        </Link>
+      </header>
+      <div className={layout === 'grid' ? 'hc-portal-grid' : 'hc-portal-list'}>
+        {stream.items.map((item) => (
+          <PortalCard key={item.id} item={item} community={space} compact={layout === 'list'} />
+        ))}
+      </div>
+    </section>
+  )
+}
+
+function ChatEntry({
+  basePath,
+  title,
+}: {
+  basePath: string
+  title?: string
+}) {
+  return (
+    <Link className="hc-pinned" href={`${basePath}/chat`}>
+      <span className="hc-pinned-icon" aria-hidden="true">
+        #
+      </span>
+      <span className="hc-pinned-body">
+        <span>{title?.trim() || '社区大群'}</span>
+        <span className="hc-pinned-sub">所有成员都在这里</span>
+      </span>
+      <span className="hc-pinned-arrow" aria-hidden="true">
+        →
+      </span>
+    </Link>
+  )
+}
+
+function EntryLink({
+  module,
+  basePath,
+}: {
+  module: ResolvedPortalModule
+  basePath: string
+}) {
+  return (
+    <Link className="hc-module" href={`${basePath}/${routeOf(module)}`}>
+      <span className="hc-module-title">{module.title ?? module.plugin.name}</span>
+      <span className="hc-module-desc">{module.plugin.description}</span>
+      <span className="hc-module-arrow" aria-hidden="true">
+        →
+      </span>
+    </Link>
+  )
+}
+
+/** One module instance. Shared by the real page and the layout studio's live canvas. */
+export function PortalModuleView({
+  space,
+  module,
+  stream,
+  basePath,
+  memberCount = 0,
+  owner,
+  blogEnabled,
+  canWrite,
+  /** The studio shows an empty block so a freshly added module is visible. */
+  showEmpty = false,
+}: {
+  space: Space
+  module: ResolvedPortalModule
+  stream?: PortalStream
+  /** `/c/<slug>` or `/h/<slug>`. */
+  basePath: string
+  memberCount?: number
+  owner?: User | null
+  blogEnabled: boolean
+  canWrite: boolean
+  showEmpty?: boolean
+}) {
+  if (module.mode === 'header') {
+    return (
+      <SpaceHeader
+        space={space}
+        config={module.config}
+        memberCount={memberCount}
+        owner={owner}
+        basePath={basePath}
+        blogEnabled={blogEnabled}
+        canWrite={canWrite}
+      />
+    )
+  }
+  if (module.mode === 'chat') {
+    if (space.kind !== 'community') return null
+    return <ChatEntry basePath={basePath} title={module.title} />
+  }
+  if (module.mode === 'text') {
+    return (
+      <TextBlock
+        initialTitle={module.title ?? ''}
+        initialConfig={module.config}
+        showEmpty={showEmpty}
+      />
+    )
+  }
+  if (module.mode === 'entry') {
+    return <EntryLink module={module} basePath={basePath} />
+  }
+
+  if (!stream || stream.items.length === 0) {
+    if (!showEmpty) return null
+    return (
+      <section className="hc-portal-section">
+        <header className="hc-portal-section-head">
+          <h2>{moduleHeading(module)}</h2>
+        </header>
+        <p className="hc-empty-line">还没有内容，发布后会自动出现在这里。</p>
+      </section>
+    )
+  }
+  return module.plugin.id === 'qa' ? (
+    <QaShelf stream={stream} title={moduleHeading(module)} basePath={basePath} />
+  ) : (
+    <StreamSection
+      stream={stream}
+      space={space}
+      title={moduleHeading(module)}
+      basePath={basePath}
+      layout={streamLayout(module)}
+    />
+  )
+}
+
+/**
+ * Renders the ordered module list for a community or home. There is no preset branch
+ * here: the list is authoritative, duplicates are intentional, and stream slices were
+ * already partitioned by `loadPortalStreams` so later blocks never repeat earlier rows.
+ */
+export function PortalModules({
+  space,
+  modules,
+  streams,
+  basePath,
+  memberCount = 0,
+  owner,
+  blogEnabled,
+  canWrite,
+}: {
+  space: Space
+  modules: ResolvedPortalModule[]
+  streams: PortalStream[]
+  /** `/c/<slug>` or `/h/<slug>`. */
+  basePath: string
+  memberCount?: number
+  owner?: User | null
+  blogEnabled: boolean
+  canWrite: boolean
+}) {
+  return (
+    <>
+      {modules.map((module) => (
+        <PortalModuleView
+          key={module.id}
+          space={space}
+          module={module}
+          stream={streams.find((entry) => entry.moduleId === module.id)}
+          basePath={basePath}
+          memberCount={memberCount}
+          owner={owner}
+          blogEnabled={blogEnabled}
+          canWrite={canWrite}
+        />
+      ))}
+    </>
+  )
+}

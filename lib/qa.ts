@@ -17,10 +17,11 @@ export interface QaQuestionView extends ContentView {
 export async function listQaQuestions(input: {
   community: Space
   viewer: User
-  membership: Membership
+  membership: Membership | null
   limit?: number
   before?: number
   users?: Map<string, User>
+  excludeHidden?: boolean
 }): Promise<QaQuestionView[]> {
   const questions = await listContentView({
     community: input.community,
@@ -31,13 +32,14 @@ export async function listQaQuestions(input: {
     before: input.before,
     parentId: null,
     users: input.users,
+    excludeHidden: input.excludeHidden,
   })
   const moderator = canModerate(input.community, input.membership)
   const all = await loadContent(input.community.id, 'qa')
   const counts = new Map<string, number>()
   for (const item of all) {
     if (!item.parentId) continue
-    if (item.hiddenAt && !moderator) continue
+    if (item.hiddenAt && (input.excludeHidden === true || !moderator)) continue
     counts.set(item.parentId, (counts.get(item.parentId) ?? 0) + 1)
   }
   return questions.map((question) => ({

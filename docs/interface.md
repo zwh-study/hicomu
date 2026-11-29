@@ -46,6 +46,17 @@
 - `/me/settings`：外观（主题/密度）与「显示探索 tab」开关；`/me/appearance` 永久重定向到这里。
 - 右上角头像/名字是链接，点击进入 `/me`。
 
+## 返回：用 BackLink，不要用 Link 指回父页
+
+- 子页的「← 上一层」必须用 `components/BackLink`（可带 `label`，如「博客」「Alice 的小屋」），
+  不要用 `<Link>` 直接指回父页。
+- 原因：普通 Link 会 **push 一条新的父页历史**；父页自己的 BackLink 在 `router.back()` 时
+  又会回到刚 push 的子页，形成「父 ↔ 子」循环。2026-11-29 用户在家 → 写文章 → 返回 →
+  家 → 返回 上踩到过，点了很多次才回到 `/me`。
+- `BackLink` 在 `hc-nav-depth > 0` 时 `history.back()` 并递减；否则 push `fallback`。
+  `NavCounter` 只给 `<a>` 点击计数，按钮不会重复加深度。
+- 家的博客列表/详情/新建/编辑与家的设置都已按此规则改用 `BackLink`。
+
 ## 图片兜底：只拦 `<img>` 的内嵌壳
 
 - 有的浏览器类工具/壳把站嵌起来时，**只拦 `<img>` 那条网络加载路**，fetch 照常放行；

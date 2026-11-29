@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { appendCommunityAudit } from './audit'
-import { getCommunityById } from './communities'
+import { getSpaceById } from './communities'
 import { id } from './ids'
 import { p } from './paths'
 import { withLock } from './store'
@@ -123,7 +123,10 @@ export async function saveMedia(input: {
   bytes: Buffer
   mime: string
 }): Promise<{ url: string; bytes: number }> {
-  if (!(await getCommunityById(input.spaceId))) throw new Error('unknown_community')
+  // Media belongs to a Space, not specifically to a community: homes use the same
+  // directory, quota and URL shape.
+  const space = await getSpaceById(input.spaceId)
+  if (!space || space.hiddenAt) throw new Error('unknown_community')
 
   const file = await writeImage(
     p.spaceMedia(input.spaceId),

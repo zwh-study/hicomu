@@ -5,7 +5,7 @@ import { loadCommunityManifest } from '@/lib/plugins/host'
 import { communityAccess, joinAccessFor } from '@/lib/visibility'
 import { joinPluginForSpace } from '@/lib/joins'
 import { getPrefs } from '@/lib/prefs'
-import { effectivePreset, loadPortalStreams, resolvePortalModules } from '@/lib/portal'
+import { loadPortalStreams, resolvePortalModules } from '@/lib/portal'
 import { CommunityHome } from '@/components/CommunityHome'
 import { JoinCard, type JoinMode } from '@/components/JoinCard'
 
@@ -75,9 +75,9 @@ export default async function CommunityPage({
   const members = await loadMembers(community.id)
   const prefs = await getPrefs(user.username)
   const hiddenModules = prefs.perSpace[community.id]?.hiddenModules ?? []
-  const allModules = resolvePortalModules(manifest, [])
-  const modules = resolvePortalModules(manifest, hiddenModules)
-  const hasGroupChat = manifest.plugins.some((install) => install.id === 'chat' && install.enabled)
+  const allModules = resolvePortalModules(manifest, [], 'community')
+  const modules = resolvePortalModules(manifest, hiddenModules, 'community')
+  const blogEnabled = manifest.plugins.some((install) => install.id === 'blog' && install.enabled)
   const streams = await loadPortalStreams({
     community,
     viewer: user,
@@ -90,12 +90,11 @@ export default async function CommunityPage({
       community={community}
       membership={membership}
       memberCount={members.length}
-      preset={effectivePreset(manifest)}
       modules={modules}
       allModules={allModules}
       streams={streams}
-      hasGroupChat={hasGroupChat}
       prefs={prefs}
+      blogEnabled={blogEnabled}
     />
   )
 }

@@ -15,6 +15,8 @@ import { POST as createContentRoute } from '../app/api/communities/[id]/content/
 import { POST as answerRoute } from '../app/api/communities/[id]/qa/answers/route'
 import { GET as exportTemplateRoute } from '../app/api/communities/[id]/template/route'
 import { PATCH as patchPortal } from '../app/api/communities/[id]/portal/route'
+import { PATCH as patchModule } from '../app/api/communities/[id]/portal/modules/[moduleId]/route'
+import { savePortalConfig } from '../lib/portal'
 
 let dir: string
 
@@ -41,6 +43,7 @@ function cookieFor(username: string): string {
 
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) })
 const pluginCtx = (id: string, plugin: string) => ({ params: Promise.resolve({ id, plugin }) })
+const moduleCtx = (id: string, moduleId: string) => ({ params: Promise.resolve({ id, moduleId }) })
 
 function send(url: string, method: string, body: unknown, cookie: string): Request {
   return req(url, {
@@ -226,5 +229,85 @@ describe('M2 routes', () => {
       ctx(community.id),
     )
     expect(outsider.status).toBe(404)
+  })
+
+  it('edits one text-block module instance, owner/admin only', async () => {
+    const community = await createCommunity({ owner: 'alice', name: 'Text', slug: 'm2-text' })
+    await addMember(community.id, 'bob')
+    await installPlugin(community.id, 'text-block')
+    const portal = await savePortalConfig(
+      community.id,
+      {
+        preset: 'entry',
+        modules: [
+          { pluginId: 'space-header', mode: 'header' },
+          { pluginId: 'text-block', mode: 'text', config: { text: '旧文字' } },
+        ],
+      },
+      'alice',
+    )
+    const textModule = portal.modules.find((module) => module.pluginId === 'text-block')!
+    const headerModule = portal.modules.find((module) => module.pluginId === 'space-header')!
+
+    const denied = await patchModule(
+      send(
+        `/api/communities/${community.id}/portal/modules/${textModule.id}`,
+        'PATCH',
+        { title: '公告', config: { text: '成员不能改' } },
+        cookieFor('bob'),
+      ),
+      moduleCtx(community.id, textModule.id),
+    )
+    expect(denied.status).toBe(403)
+
+    const ok = await patchModule(
+      send(
+        `/api/communities/${community.id}/portal/modules/${textModule.id}`,
+        'PATCH',
+        {
+          title: '公告',
+          config: { text: '欢迎来到\n\n这里是固定文字。', align: 'center', size: 24, color: '#ff5500' },
+        },
+        cookieFor('alice'),
+      ),
+      moduleCtx(community.id, textModule.id),
+    )
+    expect(ok.status).toBe(200)
+    expect(await ok.json()).toEqual({
+      title: '公告',
+      config: { text: '欢迎来到\n\n这里是固定文字。', align: 'center', size: 24, color: '#ff5500' },
+    })
+    const stored = (await loadCommunityManifest(community.id)).portal?.modules.find(
+      (module) => module.id === textModule.id,
+    )
+    expect(stored?.title).toBe('公告')
+    expect(stored?.config).toEqual({
+      text: '欢迎来到\n\n这里是固定文字。',
+      align: 'center',
+      size: 24,
+      color: '#ff5500',
+    })
+
+    const wrongModule = await patchModule(
+      send(
+        `/api/communities/${community.id}/portal/modules/${headerModule.id}`,
+        'PATCH',
+        { title: '不是文字块', config: { text: 'x' } },
+        cookieFor('alice'),
+      ),
+      moduleCtx(community.id, headerModule.id),
+    )
+    expect(wrongModule.status).toBe(400)
+
+    const tooLong = await patchModule(
+      send(
+        `/api/communities/${community.id}/portal/modules/${textModule.id}`,
+        'PATCH',
+        { config: { text: 'x'.repeat(5001) } },
+        cookieFor('alice'),
+      ),
+      moduleCtx(community.id, textModule.id),
+    )
+    expect(tooLong.status).toBe(400)
   })
 })

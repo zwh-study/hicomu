@@ -2,19 +2,26 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import type { PluginManifest, Prefs } from '@/lib/types'
+import type { Prefs } from '@/lib/types'
+
+export interface ViewModule {
+  id: string
+  pluginId: string
+  title: string
+}
 
 /**
- * Per-community "我的视图" panel: which home modules this viewer sees. Only the viewer's
- * own prefs are written — the community's configuration is never touched.
+ * Per-community "我的视图" panel: which home module instances this viewer sees. Only the
+ * viewer's own prefs are written — the community's configuration is never touched.
+ * Legacy prefs stored plugin ids; those still hide every instance of that plugin.
  */
 export function CommunityViewSettings({
   spaceId,
-  plugins,
+  modules,
   initialPrefs,
 }: {
   spaceId: string
-  plugins: PluginManifest[]
+  modules: ViewModule[]
   initialPrefs: Prefs
 }) {
   const [hidden, setHidden] = useState<string[]>(
@@ -23,9 +30,15 @@ export function CommunityViewSettings({
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const router = useRouter()
 
-  async function toggle(pluginId: string, shown: boolean) {
+  function isHidden(module: ViewModule): boolean {
+    return hidden.includes(module.id) || hidden.includes(module.pluginId)
+  }
+
+  async function toggle(module: ViewModule, shown: boolean) {
     const previous = hidden
-    const next = shown ? previous.filter((id) => id !== pluginId) : [...previous, pluginId]
+    const next = shown
+      ? previous.filter((id) => id !== module.id && id !== module.pluginId)
+      : [...new Set([...previous, module.id])]
     setHidden(next)
     setStatus('saving')
     try {
@@ -52,20 +65,20 @@ export function CommunityViewSettings({
   return (
     <details className="hc-card hc-view-settings">
       <summary>我的视图</summary>
-      {plugins.length === 0 ? (
+      {modules.length === 0 ? (
         <p className="hc-hint">这个社区还没有可隐藏的模块。</p>
       ) : (
         <>
           <p className="hc-hint">只影响你自己。</p>
-          {plugins.map((plugin) => (
-            <label key={plugin.id} className="hc-checkbox hc-view-option">
+          {modules.map((module) => (
+            <label key={module.id} className="hc-checkbox hc-view-option">
               <input
                 type="checkbox"
-                checked={!hidden.includes(plugin.id)}
-                onChange={(event) => toggle(plugin.id, event.target.checked)}
+                checked={!isHidden(module)}
+                onChange={(event) => void toggle(module, event.target.checked)}
                 disabled={status === 'saving'}
               />
-              显示「{plugin.name}」
+              显示「{module.title}」
             </label>
           ))}
         </>

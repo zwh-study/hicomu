@@ -128,6 +128,9 @@ export function BlogEditor({
   initialMedia = [],
   initialVisibility = 'members',
   supportsPublic = false,
+  membersLabel = '成员可见',
+  apiBase = `/api/communities/${spaceId}`,
+  basePath = `/c/${slug}`,
   from,
 }: {
   spaceId: string
@@ -138,7 +141,13 @@ export function BlogEditor({
   initialMedia?: string[]
   initialVisibility?: 'members' | 'public'
   supportsPublic?: boolean
-  /** Preserve "entered from the community home" through publish/save. */
+  /** What `visibility: 'members'` means for this space (a home has no members). */
+  membersLabel?: string
+  /** `/api/communities/<id>` or `/api/homes/<id>`. */
+  apiBase?: string
+  /** `/c/<slug>` or `/h/<slug>` — where publish/save navigates back to. */
+  basePath?: string
+  /** Preserve "entered from the space home" through publish/save. */
   from?: 'home'
 }) {
   const editing = Boolean(postId)
@@ -274,7 +283,7 @@ export function BlogEditor({
       const form = new FormData()
       form.append('file', file)
       try {
-        const res = await fetch(`/api/communities/${spaceId}/media`, { method: 'POST', body: form })
+        const res = await fetch(`${apiBase}/media`, { method: 'POST', body: form })
         if (!res.ok) {
           setError('图片上传失败')
           continue
@@ -298,9 +307,7 @@ export function BlogEditor({
     setError('')
     setBusy(true)
     try {
-      const url = editing
-        ? `/api/communities/${spaceId}/content/blog/${postId}`
-        : `/api/communities/${spaceId}/content/blog`
+      const url = editing ? `${apiBase}/content/blog/${postId}` : `${apiBase}/content/blog`
       const res = await fetch(url, {
         method: editing ? 'PATCH' : 'POST',
         headers: { 'content-type': 'application/json' },
@@ -319,7 +326,7 @@ export function BlogEditor({
       const id = data?.item?.id
       if (!editing) saveDraft(spaceId, null)
       const suffix = from === 'home' ? '?from=home' : ''
-      router.push(id ? `/c/${slug}/blog/${id}${suffix}` : `/c/${slug}/blog`)
+      router.push(id ? `${basePath}/blog/${id}${suffix}` : `${basePath}/blog`)
       router.refresh()
     } catch {
       setError('发布失败，请稍后再试')
@@ -411,7 +418,7 @@ export function BlogEditor({
         <div className="hc-ed-meta">
           {editing ? (
             <span className={visibility === 'public' ? 'hc-vis-chip hc-vis-public' : 'hc-vis-chip hc-vis-members'}>
-              {visibility === 'public' ? '公开' : '成员可见'}
+              {visibility === 'public' ? '公开' : membersLabel}
             </span>
           ) : (
             <label className="hc-ed-field">
@@ -422,7 +429,7 @@ export function BlogEditor({
                   setVisibility(event.target.value === 'public' ? 'public' : 'members')
                 }
               >
-                <option value="members">成员可见</option>
+                <option value="members">{membersLabel}</option>
                 {supportsPublic ? <option value="public">公开到探索</option> : null}
               </select>
             </label>

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import type {
   Space,
@@ -8,23 +9,10 @@ import type {
   InviteCode,
   JoinRequest,
   Membership,
-  PluginManifest,
-  PortalPreset,
   Report,
 } from '@/lib/types'
-import { compressAvatarImage } from '@/lib/image-compress'
-import { isCommunityMediaUrl } from '@/lib/media-url'
-import { Avatar } from './Avatar'
 
 type Member = Membership & { displayName: string }
-type PortalModuleDraft = {
-  pluginId: string
-  name: string
-  mode: 'entry' | 'stream'
-  limit: number
-}
-
-const STREAMABLE_PLUGINS = new Set(['feed', 'blog', 'qa'])
 
 /** The API answers `{error, message}`; `message` is already user-facing Chinese. */
 async function errorText(res: Response, fallback: string): Promise<string> {
@@ -109,11 +97,7 @@ export function CommunitySettings({
   inviteCodes,
   joinPluginId,
   joinRequests,
-  portalPreset,
-  portalModules,
   members,
-  plugins,
-  availablePlugins,
   reports,
 }: {
   community: Space
@@ -121,31 +105,19 @@ export function CommunitySettings({
   inviteCodes: InviteCode[]
   joinPluginId: string
   joinRequests: (JoinRequest & { displayName: string })[]
-  portalPreset: PortalPreset
-  portalModules: PortalModuleDraft[]
   members: Member[]
-  plugins: { plugin: PluginManifest; enabled: boolean }[]
-  availablePlugins: PluginManifest[]
   reports: Report[]
 }) {
   const [name, setName] = useState(community.name)
   const [intro, setIntro] = useState(community.intro)
   const [visibility, setVisibility] = useState(community.visibility)
-  const [avatarImage, setAvatarImage] = useState<string | null>(community.avatarImage ?? null)
-  const [primary, setPrimary] = useState(community.theme.primary)
-  const avatarRef = useRef<HTMLInputElement | null>(null)
   const [invites, setInvites] = useState(inviteCodes)
   const [joinMode, setJoinMode] = useState(joinPluginId)
   const [requests, setRequests] = useState(joinRequests)
-  const [homePreset, setHomePreset] = useState<PortalPreset>(portalPreset)
-  const [homeModules, setHomeModules] = useState<PortalModuleDraft[]>(portalModules)
-  const [pluginStates, setPluginStates] = useState(plugins)
-  const [library, setLibrary] = useState(availablePlugins)
   const [minted, setMinted] = useState('')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
-  const [pendingPlugin, setPendingPlugin] = useState<string | null>(null)
   const router = useRouter()
 
   const isOwner = role === 'owner'
@@ -182,60 +154,6 @@ export function CommunitySettings({
       '基本信息已保存',
     )
     if (ok) router.refresh()
-  }
-
-  async function saveTheme() {
-    const ok = await patch(`/api/communities/${community.id}`, { primary }, '主题色已保存')
-    if (ok) router.refresh()
-  }
-
-  async function uploadAvatar(file: File | undefined) {
-    if (!file || busy) return
-    clearStatus()
-    setBusy('avatar')
-    try {
-      const prepared = await compressAvatarImage(file)
-      const form = new FormData()
-      form.append('file', prepared)
-      const res = await fetch(`/api/communities/${community.id}/media`, {
-        method: 'POST',
-        body: form,
-      })
-      if (!res.ok) {
-        setError('社区头像上传失败')
-        return
-      }
-      const data = (await res.json().catch(() => ({}))) as { url?: unknown }
-      if (!isCommunityMediaUrl(data.url, community.id)) {
-        setError('社区头像上传失败')
-        return
-      }
-      const ok = await patch(
-        `/api/communities/${community.id}`,
-        { avatarImage: data.url },
-        '社区头像已保存',
-      )
-      if (!ok) return
-      setAvatarImage(data.url)
-      router.refresh()
-    } catch {
-      setError('图片处理失败，换一张试试')
-    } finally {
-      setBusy('')
-      if (avatarRef.current) avatarRef.current.value = ''
-    }
-  }
-
-  async function removeAvatar() {
-    if (busy) return
-    const ok = await patch(
-      `/api/communities/${community.id}`,
-      { avatarImage: null },
-      '已恢复为主题色头像',
-    )
-    if (!ok) return
-    setAvatarImage(null)
-    router.refresh()
   }
 
   async function mint() {
@@ -288,122 +206,6 @@ export function CommunitySettings({
     } finally {
       setBusy('')
     }
-  }
-
-  async function setPlugin(pluginId: string, enabled: boolean) {
-    clearStatus()
-    setPendingPlugin(null)
-    setBusy(`plugin:${pluginId}`)
-    try {
-      const res = await fetch(`/api/communities/${community.id}/plugins`, {
-        method: 'PATCH',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ pluginId, enabled }),
-      })
-      if (!res.ok) {
-        setError(await errorText(res, '插件修改失败'))
-        return
-      }
-      setPluginStates((current) =>
-        current.map((state) => (state.plugin.id === pluginId ? { ...state, enabled } : state)),
-      )
-      setMessage(enabled ? '插件已启用' : '插件已停用')
-      router.refresh()
-    } catch {
-      setError('网络异常，请稍后再试')
-    } finally {
-      setBusy('')
-    }
-  }
-
-  async function installAvailable(plugin: PluginManifest) {
-    clearStatus()
-    setBusy(`install:${plugin.id}`)
-    try {
-      const res = await fetch(`/api/communities/${community.id}/plugins`, {
-        method: 'PATCH',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ pluginId: plugin.id, install: true }),
-      })
-      if (!res.ok) {
-        setError(await errorText(res, '安装插件失败'))
-        return
-      }
-      setLibrary((current) => current.filter((item) => item.id !== plugin.id))
-      setPluginStates((current) => [...current, { plugin, enabled: true }])
-      if (plugin.id !== 'chat' && plugin.surfaces.some((surface) => surface.type === 'home-module')) {
-        setHomeModules((current) =>
-          current.some((module) => module.pluginId === plugin.id)
-            ? current
-            : [...current, { pluginId: plugin.id, name: plugin.name, mode: 'entry', limit: 5 }],
-        )
-      }
-      setMessage(`已安装「${plugin.name}」`)
-      router.refresh()
-    } catch {
-      setError('网络异常，请稍后再试')
-    } finally {
-      setBusy('')
-    }
-  }
-
-  async function savePortal() {
-    clearStatus()
-    setBusy('portal')
-    try {
-      const res = await fetch(`/api/communities/${community.id}/portal`, {
-        method: 'PATCH',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          portal: {
-            preset: homePreset,
-            modules: homeModules.map((module) => ({
-              pluginId: module.pluginId,
-              mode: module.mode,
-              limit: module.limit,
-            })),
-          },
-        }),
-      })
-      if (!res.ok) {
-        setError(await errorText(res, '主页布局保存失败'))
-        return
-      }
-      setMessage('主页布局已保存')
-      router.refresh()
-    } catch {
-      setError('网络异常，请稍后再试')
-    } finally {
-      setBusy('')
-    }
-  }
-
-  function setModuleMode(pluginId: string, mode: 'entry' | 'stream') {
-    setHomeModules((current) =>
-      current.map((module) =>
-        module.pluginId === pluginId
-          ? { ...module, mode: mode === 'stream' && STREAMABLE_PLUGINS.has(pluginId) ? 'stream' : 'entry' }
-          : module,
-      ),
-    )
-  }
-
-  function setModuleLimit(pluginId: string, raw: string) {
-    const parsed = Number.parseInt(raw, 10)
-    const limit = Number.isFinite(parsed) ? Math.max(1, Math.min(20, parsed)) : 5
-    setHomeModules((current) =>
-      current.map((module) => (module.pluginId === pluginId ? { ...module, limit } : module)),
-    )
-  }
-
-  function moveModule(index: number, delta: -1 | 1) {
-    setHomeModules((current) => {
-      const target = index + delta
-      if (target < 0 || target >= current.length) return current
-      const next = [...current]
-      ;[next[index], next[target]] = [next[target], next[index]]
-      return next
-    })
   }
 
   async function changeJoinMode(next: string) {
@@ -483,11 +285,6 @@ export function CommunitySettings({
   const openReports = reports.filter((report) => report.status === 'open')
   const resolvedReports = reports.filter((report) => report.status !== 'open')
   const pendingRequests = requests.filter((request) => request.status === 'pending')
-  // Join plugins are managed by the 加入方式 selector above, not by the generic
-  // enable/disable list — a disabled active join plugin would silently break joining.
-  const manageablePlugins = pluginStates.filter(
-    ({ plugin }) => !plugin.surfaces.some((surface) => surface.type === 'join'),
-  )
 
   return (
     <div className="hc-settings">
@@ -535,153 +332,11 @@ export function CommunitySettings({
       </section>
 
       <section className="hc-card">
-        <h2 className="hc-section-title">社区头像</h2>
-        <div className="hc-profile-avatar-row">
-          <Avatar
-            name={community.name}
-            color={community.theme.primary}
-            image={avatarImage}
-            size={56}
-          />
-          <div className="hc-profile-avatar-actions">
-            <input
-              ref={avatarRef}
-              type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif"
-              hidden
-              onChange={(event) => void uploadAvatar(event.target.files?.[0])}
-            />
-            <button
-              type="button"
-              className="hc-text-button"
-              disabled={busy !== ''}
-              onClick={() => avatarRef.current?.click()}
-            >
-              {busy === 'avatar' ? '处理中…' : avatarImage ? '换一张' : '上传社区头像'}
-            </button>
-            {avatarImage ? (
-              <button
-                type="button"
-                className="hc-text-button"
-                disabled={busy !== ''}
-                onClick={() => void removeAvatar()}
-              >
-                移除图片
-              </button>
-            ) : null}
-          </div>
-        </div>
-        <p className="hc-hint">显示在切换器、消息列表和社区主页。</p>
-      </section>
-
-      <section className="hc-card">
-        <h2 className="hc-section-title">主题</h2>
-        <label className="hc-field">
-          主题色
-          <span className="hc-color-row">
-            <input
-              className="hc-color-input"
-              type="color"
-              value={primary}
-              onChange={(event) => setPrimary(event.target.value)}
-              aria-label="主题色"
-            />
-            <span className="hc-color-value">{primary}</span>
-          </span>
-        </label>
-        <div
-          className="hc-theme-preview"
-          style={{ background: `linear-gradient(135deg, ${primary}, ${primary}99)` }}
-        >
-          预览
-        </div>
-        <button className="hc-button" type="button" onClick={saveTheme} disabled={busy !== ''}>
-          保存主题色
-        </button>
-      </section>
-
-      <section className="hc-card">
-        <h2 className="hc-section-title">主页布局</h2>
-        <p className="hc-hint">选择社区主页的展示方式。</p>
-        <label className="hc-field">
-          形式
-          <select
-            className="hc-input"
-            value={homePreset}
-            onChange={(event) => setHomePreset(event.target.value as PortalPreset)}
-          >
-            <option value="entry">入口列表</option>
-            <option value="stream">单列信息流</option>
-            <option value="grid">双列卡片</option>
-            <option value="hc">HC 博客流</option>
-          </select>
-        </label>
-
-        {homeModules.length === 0 ? (
-          <p className="hc-hint">还没有可排列的模块。</p>
-        ) : (
-          <ul className="hc-plain-list">
-            {homeModules.map((module, index) => (
-              <li key={module.pluginId} className="hc-portal-settings-row">
-                <span className="hc-portal-settings-name">{module.name}</span>
-                <select
-                  className="hc-input hc-portal-mode"
-                  value={module.mode}
-                  aria-label={`${module.name} 的呈现方式`}
-                  onChange={(event) =>
-                    setModuleMode(module.pluginId, event.target.value === 'stream' ? 'stream' : 'entry')
-                  }
-                >
-                  <option value="entry">入口</option>
-                  {STREAMABLE_PLUGINS.has(module.pluginId) ? <option value="stream">信息流</option> : null}
-                </select>
-                {module.mode === 'stream' ? (
-                  <label className="hc-portal-limit">
-                    显示
-                    <input
-                      className="hc-input"
-                      type="number"
-                      min={1}
-                      max={20}
-                      value={module.limit}
-                      aria-label={`${module.name} 显示条数`}
-                      onChange={(event) => setModuleLimit(module.pluginId, event.target.value)}
-                    />
-                    条
-                  </label>
-                ) : null}
-                <span className="hc-inline-confirm">
-                  <button
-                    className="hc-text-button"
-                    type="button"
-                    disabled={index === 0}
-                    aria-label={`${module.name} 上移`}
-                    onClick={() => moveModule(index, -1)}
-                  >
-                    ↑
-                  </button>
-                  <button
-                    className="hc-text-button"
-                    type="button"
-                    disabled={index === homeModules.length - 1}
-                    aria-label={`${module.name} 下移`}
-                    onClick={() => moveModule(index, 1)}
-                  >
-                    ↓
-                  </button>
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-        <button
-          className="hc-button"
-          type="button"
-          onClick={savePortal}
-          disabled={busy === 'portal'}
-        >
-          {busy === 'portal' ? '保存中…' : '保存主页布局'}
-        </button>
+        <h2 className="hc-section-title">主页布局与主题</h2>
+        <p className="hc-hint">拖拽模块、实时预览；社区头像和主题色也在这里。</p>
+        <Link className="hc-button" href={`/c/${community.slug}/settings/layout`}>
+          打开布局与主题 →
+        </Link>
       </section>
 
       <section className="hc-card">
@@ -792,75 +447,6 @@ export function CommunitySettings({
         )}
       </section>
       ) : null}
-
-      <section className="hc-card">
-        <h2 className="hc-section-title">插件</h2>
-        <p className="hc-hint">停用后入口会隐藏，数据保留。</p>
-        <div className="hc-settings-scroll">
-        {manageablePlugins.map(({ plugin, enabled }) => (
-          <div key={plugin.id} className="hc-plugin-row">
-            <label className="hc-checkbox hc-plugin-label">
-              <input
-                type="checkbox"
-                checked={enabled}
-                disabled={plugin.core || busy === `plugin:${plugin.id}`}
-                onChange={(event) => {
-                  if (event.target.checked) {
-                    void setPlugin(plugin.id, true)
-                  } else {
-                    // Disabling is destructive: arm a confirm instead of applying now.
-                    setPendingPlugin(plugin.id)
-                  }
-                }}
-              />
-              {plugin.name}
-              {plugin.core ? '（核心）' : ''}
-            </label>
-            {pendingPlugin === plugin.id ? (
-              <span className="hc-inline-confirm">
-                <span className="hc-hint">停用「{plugin.name}」？</span>
-                <ConfirmButton
-                  label="停用"
-                  confirmLabel="再点一次确认停用"
-                  busy={busy === `plugin:${plugin.id}`}
-                  onConfirm={() => setPlugin(plugin.id, false)}
-                />
-                <button className="hc-text-button" type="button" onClick={() => setPendingPlugin(null)}>
-                  取消
-                </button>
-              </span>
-            ) : null}
-          </div>
-        ))}
-        </div>
-      </section>
-
-      <section className="hc-card">
-        <h2 className="hc-section-title">可安装插件</h2>
-        <p className="hc-hint">安装后会出现在主页和导航中。</p>
-        {library.length === 0 ? (
-          <p className="hc-hint">官方插件都装好了。</p>
-        ) : (
-          <div className="hc-settings-scroll">
-            {library.map((plugin) => (
-              <div key={plugin.id} className="hc-plugin-row">
-                <span className="hc-plugin-label">
-                  {plugin.name}
-                  <span className="hc-hint"> · {plugin.description}</span>
-                </span>
-                <button
-                  className="hc-text-button"
-                  type="button"
-                  disabled={busy === `install:${plugin.id}`}
-                  onClick={() => void installAvailable(plugin)}
-                >
-                  {busy === `install:${plugin.id}` ? '安装中…' : '安装'}
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
 
       <section className="hc-card">
         <h2 className="hc-section-title">成员</h2>

@@ -1,0 +1,711 @@
+'use client'
+
+import { useEffect, useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { SPACE_HEADER_STYLES, spaceHeaderConfig } from '@/lib/space-header'
+import {
+  MAX_TEXT_BLOCK_LENGTH,
+  TEXT_BLOCK_ALIGNS,
+  TEXT_BLOCK_SIZES,
+  textBlockConfig,
+} from '@/lib/text-block'
+import {
+  MAX_MODULE_TITLE,
+  MAX_PORTAL_LIMIT,
+  PORTAL_PRESETS,
+  clampPortalLimit,
+  makeModule,
+  moduleModesFor,
+  starterModules,
+} from '@/lib/portal-modules'
+import type {
+  PluginManifest,
+  PortalModule,
+  PortalModuleMode,
+  PortalPreset,
+  Space,
+  User,
+} from '@/lib/types'
+import type { PortalStream } from '@/lib/portal'
+import type { ResolvedPortalModule } from '@/lib/portal-config'
+import { PortalModuleView } from './PortalModules'
+
+const PRESET_LABEL: Record<PortalPreset, string> = {
+  entry: '入口列表',
+  stream: '单列信息流',
+  grid: '双列卡片',
+  hc: 'HC 风格',
+}
+
+const MODE_LABEL: Record<PortalModuleMode, string> = {
+  entry: '入口',
+  stream: '信息流',
+  header: '头部',
+  chat: '群聊入口',
+  text: '固定文字',
+}
+
+const ALIGN_LABEL: Record<string, string> = {
+  left: '左对齐',
+  center: '居中',
+  right: '右对齐',
+}
+
+function newId(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID()
+  return `m-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+function cloneModule(module: PortalModule): PortalModule {
+  return {
+    ...module,
+    id: newId(),
+    config: JSON.parse(JSON.stringify(module.config ?? {})) as Record<string, unknown>,
+  }
+}
+
+function moveTo(modules: PortalModule[], from: number, to: number): PortalModule[] {
+  if (from === to || from < 0 || to < 0 || from >= modules.length || to >= modules.length) {
+    return modules
+  }
+  const next = [...modules]
+  const [item] = next.splice(from, 1)
+  next.splice(to, 0, item)
+  return next
+}
+
+/**
+ * The layout editor IS the rendered page: modules are drawn with the real components,
+ * and each block carries its own drag handle / settings / duplicate / delete. Adding a
+ * module also installs and enables its plugin on demand — there is no separate plugin
+ * manager. Changes update the canvas immediately and auto-save in the background.
+ */
+export function PortalLayoutStudio({
+  apiBase,
+  kind,
+  space,
+  basePath,
+  memberCount = 0,
+  owner,
+  blogEnabled,
+  initialModules,
+  initialPreset,
+  catalog,
+  installedIds,
+  enabledIds,
+  streams,
+}: {
+  /** `/api/communities/<id>` or `/api/homes/<id>`. */
+  apiBase: string
+  kind: 'community' | 'home'
+  space: Space
+  basePath: string
+  memberCount?: number
+  owner?: User | null
+  blogEnabled: boolean
+  initialModules: PortalModule[]
+  initialPreset?: PortalPreset
+  /** Every module-capable plugin, installed or not; adding one installs it. */
+  catalog: PluginManifest[]
+  installedIds: string[]
+  enabledIds: string[]
+  /** Server slices for the saved list; new modules show an empty block until refresh. */
+  streams: PortalStream[]
+}) {
+  const [modules, setModules] = useState<PortalModule[]>(initialModules)
+  const [preset, setPreset] = useState<PortalPreset | undefined>(initialPreset)
+  const [installed, setInstalled] = useState<Set<string>>(new Set(installedIds))
+  const [enabled, setEnabled] = useState<Set<string>>(new Set(enabledIds))
+  const [addKey, setAddKey] = useState('')
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [busyAdd, setBusyAdd] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const [dragIndex, setDragIndex] = useState<number | null>(null)
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null)
+  const saveTimer = useRef<number | null>(null)
+  const savingRef = useRef(false)
+  const pending = useRef<{ modules: PortalModule[]; preset?: PortalPreset } | null>(null)
+  // Settings fields can fire several changes before React re-renders; always read the
+  // latest list from a ref so one field cannot overwrite another with a stale closure.
+  const modulesRef = useRef<PortalModule[]>(initialModules)
+  const presetRef = useRef<PortalPreset | undefined>(initialPreset)
+  const router = useRouter()
+
+  useEffect(() => {
+    return () => {
+      if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
+    }
+  }, [])
+
+  const catalogById = new Map(catalog.map((plugin) => [plugin.id, plugin]))
+  const addOptions = catalog.flatMap((plugin) =>
+    moduleModesFor(plugin.id).map((mode) => ({
+      key: `${plugin.id}:${mode}`,
+      pluginId: plugin.id,
+      mode,
+      label: `${plugin.name} · ${MODE_LABEL[mode]}${
+        installed.has(plugin.id) && enabled.has(plugin.id) ? '' : '（添加时安装）'
+      }`,
+    })),
+  )
+  const effectiveAddKey = addOptions.some((option) => option.key === addKey)
+    ? addKey
+    : (addOptions[0]?.key ?? '')
+
+  async function flush() {
+    if (savingRef.current) return
+    const task = pending.current
+    if (!task) {
+      setSaving(false)
+      return
+    }
+    pending.current = null
+    savingRef.current = true
+    setSaving(true)
+    setError('')
+    try {
+      const res = await fetch(`${apiBase}/portal`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          portal: {
+            ...(task.preset ? { preset: task.preset } : {}),
+            modules: task.modules.map((module) => ({
+              id: module.id,
+              pluginId: module.pluginId,
+              mode: module.mode,
+              ...(module.title ? { title: module.title } : {}),
+              limit: module.limit,
+              config: module.config,
+            })),
+          },
+        }),
+      })
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { message?: unknown } | null
+        setError(
+          typeof data?.message === 'string' && data.message
+            ? data.message
+            : '保存失败，请稍后再试',
+        )
+        return
+      }
+      setMessage('已自动保存')
+      // Refresh stream slices and the saved module props; local order stays put.
+      router.refresh()
+    } catch {
+      setError('网络异常，请稍后再试')
+    } finally {
+      savingRef.current = false
+      if (pending.current) void flush()
+      else setSaving(false)
+    }
+  }
+
+  function scheduleSave(
+    nextModules: PortalModule[],
+    nextPreset = presetRef.current,
+    delay = 450,
+  ) {
+    pending.current = { modules: nextModules, preset: nextPreset }
+    setSaving(true)
+    setMessage('')
+    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
+    saveTimer.current = window.setTimeout(() => void flush(), delay)
+  }
+
+  function commit(nextModules: PortalModule[], nextPreset = presetRef.current, delay = 450) {
+    modulesRef.current = nextModules
+    presetRef.current = nextPreset
+    setModules(nextModules)
+    setPreset(nextPreset)
+    scheduleSave(nextModules, nextPreset, delay)
+  }
+
+  function update(index: number, patch: (module: PortalModule) => PortalModule) {
+    commit(modulesRef.current.map((module, i) => (i === index ? patch(module) : module)))
+  }
+
+  function duplicate(index: number) {
+    const current = modulesRef.current
+    const next = [...current]
+    next.splice(index + 1, 0, cloneModule(current[index]))
+    commit(next, presetRef.current, 100)
+  }
+
+  function remove(index: number) {
+    commit(
+      modulesRef.current.filter((_, i) => i !== index),
+      presetRef.current,
+      100,
+    )
+  }
+
+  function applyStarter(next: PortalPreset) {
+    commit(starterModules(next, [...enabled], kind, newId), next, 100)
+  }
+
+  function onDrop(index: number) {
+    if (dragIndex === null) return
+    const current = modulesRef.current
+    const next = moveTo(current, dragIndex, index)
+    setDragIndex(null)
+    setDragOverIndex(null)
+    if (next !== current) commit(next, presetRef.current, 100)
+  }
+
+  async function ensurePlugin(pluginId: string): Promise<boolean> {
+    if (!installed.has(pluginId)) {
+      const res = await fetch(`${apiBase}/plugins`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ pluginId, install: true }),
+      })
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { message?: unknown } | null
+        setError(typeof data?.message === 'string' && data.message ? data.message : '安装插件失败')
+        return false
+      }
+      setInstalled((current) => new Set([...current, pluginId]))
+      setEnabled((current) => new Set([...current, pluginId]))
+      return true
+    }
+    if (!enabled.has(pluginId)) {
+      const res = await fetch(`${apiBase}/plugins`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ pluginId, enabled: true }),
+      })
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { message?: unknown } | null
+        setError(typeof data?.message === 'string' && data.message ? data.message : '启用插件失败')
+        return false
+      }
+      setEnabled((current) => new Set([...current, pluginId]))
+    }
+    return true
+  }
+
+  async function add() {
+    if (busyAdd) return
+    const option = addOptions.find((entry) => entry.key === effectiveAddKey)
+    if (!option) return
+    setBusyAdd(true)
+    setError('')
+    try {
+      if (!(await ensurePlugin(option.pluginId))) return
+      const next = [
+        ...modules,
+        makeModule({ id: newId(), pluginId: option.pluginId, mode: option.mode }),
+      ]
+      commit(next, preset, 100)
+      setEditingId(next[next.length - 1].id)
+    } finally {
+      setBusyAdd(false)
+    }
+  }
+
+  return (
+    <div className="hc-studio">
+      <section className="hc-card hc-studio-toolbar">
+        <div className="hc-portal-add">
+          <select
+            className="hc-input"
+            value={effectiveAddKey}
+            aria-label="选择要添加的模块"
+            onChange={(event) => setAddKey(event.target.value)}
+          >
+            {addOptions.map((option) => (
+              <option key={option.key} value={option.key}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          <button className="hc-button" type="button" disabled={busyAdd} onClick={() => void add()}>
+            {busyAdd ? '添加中…' : '添加模块'}
+          </button>
+        </div>
+        <div className="hc-portal-starters">
+          <span className="hc-hint">起始布局：</span>
+          {PORTAL_PRESETS.map((value) => (
+            <button
+              key={value}
+              className="hc-text-button"
+              type="button"
+              onClick={() => applyStarter(value)}
+            >
+              {PRESET_LABEL[value]}
+            </button>
+          ))}
+        </div>
+        <div className="hc-studio-saving">
+          <span className="hc-hint">{saving ? '保存中…' : '拖动模块排序，改动会自动保存'}</span>
+          <button
+            className="hc-text-button"
+            type="button"
+            onClick={() => {
+              pending.current = { modules, preset }
+              void flush()
+            }}
+          >
+            立即保存
+          </button>
+        </div>
+        {message ? (
+          <p className="hc-hint" role="status">
+            {message}
+          </p>
+        ) : null}
+        {error ? (
+          <p className="hc-error" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </section>
+
+      <div
+        className="hc-studio-canvas"
+        onClickCapture={(event) => {
+          // The canvas is the editor, not a navigation surface; links inside modules are
+          // inert so a stray click does not leave with unsaved changes.
+          if ((event.target as Element | null)?.closest('a')) event.preventDefault()
+        }}
+      >
+        {modules.length === 0 ? (
+          <p className="hc-empty-line">还没有模块。用上面的「添加模块」开始。</p>
+        ) : (
+          modules.map((module, index) => {
+            const plugin = catalogById.get(module.pluginId)
+            if (!plugin) {
+              return (
+                <p key={module.id} className="hc-hint">
+                  未知模块：{module.pluginId}
+                </p>
+              )
+            }
+            const resolved: ResolvedPortalModule = {
+              id: module.id,
+              plugin,
+              mode: module.mode,
+              ...(module.title ? { title: module.title } : {}),
+              limit: module.limit,
+              config: module.config,
+            }
+            const headerConfig = spaceHeaderConfig(module.config)
+            const textConfig = textBlockConfig(module.config)
+            const streamLayout = module.config.layout === 'grid' ? 'grid' : 'list'
+            const classNames = [
+              'hc-studio-block',
+              dragIndex === index ? 'hc-portal-module-dragging' : '',
+              dragOverIndex === index && dragIndex !== index ? 'hc-studio-block-drop' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')
+            return (
+              <div
+                key={module.id}
+                className={classNames}
+                onDragOver={(event) => {
+                  event.preventDefault()
+                  if (dragIndex !== null) setDragOverIndex(index)
+                }}
+                onDrop={(event) => {
+                  event.preventDefault()
+                  onDrop(index)
+                }}
+              >
+                <div className="hc-studio-block-tools">
+                  <span
+                    className="hc-drag-handle"
+                    draggable
+                    title="拖动排序"
+                    aria-label="拖动排序"
+                    onDragStart={(event) => {
+                      setDragIndex(index)
+                      event.dataTransfer.effectAllowed = 'move'
+                      event.dataTransfer.setData('text/plain', String(index))
+                    }}
+                    onDragEnd={() => {
+                      setDragIndex(null)
+                      setDragOverIndex(null)
+                    }}
+                  >
+                    ⠿
+                  </span>
+                  <button
+                    className="hc-text-button"
+                    type="button"
+                    onClick={() => setEditingId(editingId === module.id ? null : module.id)}
+                  >
+                    {editingId === module.id ? '收起' : '设置'}
+                  </button>
+                  <button className="hc-text-button" type="button" onClick={() => duplicate(index)}>
+                    复制
+                  </button>
+                  <button className="hc-text-button" type="button" onClick={() => remove(index)}>
+                    删除
+                  </button>
+                </div>
+
+                <PortalModuleView
+                  space={space}
+                  module={resolved}
+                  stream={streams.find((entry) => entry.moduleId === module.id)}
+                  basePath={basePath}
+                  memberCount={memberCount}
+                  owner={owner}
+                  blogEnabled={blogEnabled}
+                  canWrite={false}
+                  showEmpty
+                />
+
+                {editingId === module.id ? (
+                  <div className="hc-studio-block-settings">
+                    {module.mode !== 'header' ? (
+                      <label className="hc-field">
+                        标题
+                        <input
+                          className="hc-input"
+                          value={module.title ?? ''}
+                          maxLength={MAX_MODULE_TITLE}
+                          placeholder={module.mode === 'text' ? '小标题（可选）' : plugin.name}
+                          onChange={(event) =>
+                            update(index, (current) => ({
+                              ...current,
+                              ...(event.target.value ? { title: event.target.value } : { title: undefined }),
+                            }))
+                          }
+                        />
+                      </label>
+                    ) : null}
+
+                    {module.mode === 'text' ? (
+                      <>
+                        <label className="hc-field hc-studio-text-field">
+                          文字
+                          <textarea
+                            className="hc-textarea"
+                            rows={5}
+                            maxLength={MAX_TEXT_BLOCK_LENGTH}
+                            placeholder="写一段固定文字，换行会保留"
+                            value={typeof module.config.text === 'string' ? module.config.text : ''}
+                            onChange={(event) =>
+                              update(index, (current) => ({
+                                ...current,
+                                config: { ...current.config, text: event.target.value },
+                              }))
+                            }
+                          />
+                        </label>
+                        <label className="hc-field">
+                          对齐
+                          <select
+                            className="hc-input"
+                            value={textConfig.align}
+                            onChange={(event) =>
+                              update(index, (current) => ({
+                                ...current,
+                                config: { ...current.config, align: event.target.value },
+                              }))
+                            }
+                          >
+                            {TEXT_BLOCK_ALIGNS.map((value) => (
+                              <option key={value} value={value}>
+                                {ALIGN_LABEL[value]}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="hc-field">
+                          字号
+                          <select
+                            className="hc-input"
+                            value={textConfig.size}
+                            onChange={(event) =>
+                              update(index, (current) => ({
+                                ...current,
+                                config: { ...current.config, size: Number(event.target.value) },
+                              }))
+                            }
+                          >
+                            {[...new Set([...TEXT_BLOCK_SIZES, textConfig.size])]
+                              .sort((a, b) => a - b)
+                              .map((value) => (
+                                <option key={value} value={value}>
+                                  {value}px
+                                </option>
+                              ))}
+                          </select>
+                        </label>
+                        <label className="hc-checkbox">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(textConfig.color)}
+                            onChange={(event) =>
+                              update(index, (current) => ({
+                                ...current,
+                                config: {
+                                  ...current.config,
+                                  color: event.target.checked
+                                    ? (textConfig.color ?? '#3b82f6')
+                                    : null,
+                                },
+                              }))
+                            }
+                          />
+                          自定义颜色
+                        </label>
+                        {textConfig.color ? (
+                          <input
+                            className="hc-color-input"
+                            type="color"
+                            value={textConfig.color}
+                            aria-label="文字颜色"
+                            onChange={(event) =>
+                              update(index, (current) => ({
+                                ...current,
+                                config: { ...current.config, color: event.target.value },
+                              }))
+                            }
+                          />
+                        ) : null}
+                      </>
+                    ) : null}
+
+                    {moduleModesFor(plugin.id).includes('stream') ? (
+                      <label className="hc-field">
+                        呈现
+                        <select
+                          className="hc-input"
+                          value={module.mode}
+                          onChange={(event) =>
+                            update(index, (current) => ({
+                              ...current,
+                              mode: event.target.value as PortalModuleMode,
+                              config:
+                                event.target.value === 'stream' && !current.config.layout
+                                  ? { ...current.config, layout: 'list' }
+                                  : current.config,
+                            }))
+                          }
+                        >
+                          <option value="entry">入口</option>
+                          <option value="stream">信息流</option>
+                        </select>
+                      </label>
+                    ) : null}
+
+                    {module.mode === 'stream' ? (
+                      <>
+                        <label className="hc-field">
+                          条数
+                          <input
+                            className="hc-input"
+                            type="number"
+                            min={1}
+                            max={MAX_PORTAL_LIMIT}
+                            value={module.limit}
+                            onChange={(event) =>
+                              update(index, (current) => ({
+                                ...current,
+                                limit: clampPortalLimit(Number(event.target.value)),
+                              }))
+                            }
+                          />
+                        </label>
+                        <label className="hc-field">
+                          排列
+                          <select
+                            className="hc-input"
+                            value={streamLayout}
+                            onChange={(event) =>
+                              update(index, (current) => ({
+                                ...current,
+                                config: { ...current.config, layout: event.target.value },
+                              }))
+                            }
+                          >
+                            <option value="list">单列列表</option>
+                            <option value="grid">双列卡片</option>
+                          </select>
+                        </label>
+                      </>
+                    ) : null}
+
+                    {module.mode === 'header' ? (
+                      <>
+                        <label className="hc-field">
+                          样式
+                          <select
+                            className="hc-input"
+                            value={headerConfig.style}
+                            onChange={(event) =>
+                              update(index, (current) => ({
+                                ...current,
+                                config: { ...current.config, style: event.target.value },
+                              }))
+                            }
+                          >
+                            {SPACE_HEADER_STYLES.map((value) => (
+                              <option key={value} value={value}>
+                                {value === 'hero' ? '大横幅' : value === 'hc' ? 'HC 品牌条' : '简洁'}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="hc-checkbox">
+                          <input
+                            type="checkbox"
+                            checked={headerConfig.showIntro}
+                            onChange={(event) =>
+                              update(index, (current) => ({
+                                ...current,
+                                config: { ...current.config, showIntro: event.target.checked },
+                              }))
+                            }
+                          />
+                          显示简介
+                        </label>
+                        {kind === 'community' ? (
+                          <label className="hc-checkbox">
+                            <input
+                              type="checkbox"
+                              checked={headerConfig.showMemberCount}
+                              onChange={(event) =>
+                                update(index, (current) => ({
+                                  ...current,
+                                  config: { ...current.config, showMemberCount: event.target.checked },
+                                }))
+                              }
+                            />
+                            显示成员数
+                          </label>
+                        ) : null}
+                        <label className="hc-checkbox">
+                          <input
+                            type="checkbox"
+                            checked={headerConfig.showCompose}
+                            onChange={(event) =>
+                              update(index, (current) => ({
+                                ...current,
+                                config: { ...current.config, showCompose: event.target.checked },
+                              }))
+                            }
+                          />
+                          显示写文章入口
+                        </label>
+                      </>
+                    ) : null}
+
+                  </div>
+                ) : null}
+              </div>
+            )
+          })
+        )}
+      </div>
+    </div>
+  )
+}

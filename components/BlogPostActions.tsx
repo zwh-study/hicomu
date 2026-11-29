@@ -12,6 +12,8 @@ export function BlogPostActions({
   canModerate,
   hidden,
   deleteHref,
+  apiBase = `/api/communities/${spaceId}`,
+  basePath = `/c/${slug}`,
 }: {
   spaceId: string
   postId: string
@@ -21,6 +23,10 @@ export function BlogPostActions({
   hidden: boolean
   /** Where the author lands after deleting; defaults to the blog index. */
   deleteHref?: string
+  /** `/api/communities/<id>` or `/api/homes/<id>`. */
+  apiBase?: string
+  /** `/c/<slug>` or `/h/<slug>`. */
+  basePath?: string
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -31,7 +37,7 @@ export function BlogPostActions({
     setError('')
     setBusy(true)
     try {
-      const res = await fetch(`/api/communities/${spaceId}/content/blog/${postId}`, {
+      const res = await fetch(`${apiBase}/content/blog/${postId}`, {
         method,
         ...(method === 'PATCH'
           ? {
@@ -45,7 +51,7 @@ export function BlogPostActions({
         return
       }
       if (method === 'DELETE' && mine && !canModerate) {
-        router.push(deleteHref ?? `/c/${slug}/blog`)
+        router.push(deleteHref ?? `${basePath}/blog`)
         router.refresh()
         return
       }

@@ -1,21 +1,24 @@
+import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
 import { getHomeBySlug } from '@/lib/communities'
-import { spaceAccess } from '@/lib/visibility'
+import { homeAccess } from '@/lib/visibility'
+import { loadCommunityManifest } from '@/lib/plugins/host'
+import { resolvePortalModules } from '@/lib/portal-config'
+import { loadPortalStreams } from '@/lib/portal'
 import { findUser } from '@/lib/users'
 import { BackLink } from '@/components/BackLink'
-import { Avatar } from '@/components/Avatar'
+import { PortalModules } from '@/components/PortalModules'
 
-const VISIBILITY_LABEL: Record<string, string> = {
-  self: '仅自己',
-  friends: '朋友可见',
-  public: '公开',
+const ACCESS_HINT: Record<string, string> = {
+  friend: '你是主人的朋友，可以看，不能写。',
+  public: '这个家对所有人开放。',
 }
 
 /**
- * A home is the same Space container as a community, with `kind: 'home'` and no member
- * table. M1.5 only establishes the route and access rules; the home portal and its
- * plugins land in M2.5. Access comes from `spaceAccess`, never from the community rules.
+ * A home is the same Space container as a community. Its page is the same ordered
+ * module list: the `space-header` identity, the personal blog stream, fixed text blocks,
+ * and anything else the owner installs — all reorderable and reusable.
  */
 export default async function HomePage({ params }: { params: Promise<{ slug: string }> }) {
   const user = await requireUser()
@@ -23,38 +26,52 @@ export default async function HomePage({ params }: { params: Promise<{ slug: str
   const home = await getHomeBySlug(slug)
   if (!home || home.hiddenAt) notFound()
 
-  const access = await spaceAccess(home, user)
+  const access = await homeAccess(home, user)
   if (access === 'none') notFound()
 
+  const isOwner = access === 'owner'
+  const basePath = `/h/${home.slug}`
   const owner = await findUser(home.ownerUsername)
-  const ownerName = owner?.displayName ?? home.ownerUsername
+  const manifest = await loadCommunityManifest(home.id)
+  const blogEnabled = manifest.plugins.some((install) => install.id === 'blog' && install.enabled)
+  const modules = resolvePortalModules(manifest, [], 'home')
+  const streams = await loadPortalStreams({
+    community: home,
+    viewer: user,
+    membership: null,
+    modules,
+  })
 
   return (
     <section>
       <div className="hc-page-head">
-        <BackLink fallback="/me" />
+        <BackLink fallback={isOwner ? '/me' : '/communities'} />
       </div>
-      <header className="hc-card hc-home-head">
-        <Avatar
-          name={ownerName}
-          color={owner?.avatarColor}
-          image={owner?.avatarImage}
-        />
-        <span>
-          <h1 className="hc-page-title hc-home-name">{home.name}</h1>
-          <span className="hc-hint">
-            {ownerName} 的家 · {VISIBILITY_LABEL[home.visibility] ?? home.visibility}
-          </span>
-        </span>
-      </header>
-      {home.intro ? <p className="hc-hint">{home.intro}</p> : null}
-      <div className="hc-card">
-        <p className="hc-home-note">
-          {access === 'owner'
-            ? '这是你的家。'
-            : `你以${access === 'friend' ? '朋友' : '访客'}身份查看这个家。家的内容默认只有主人能写。`}
-        </p>
-      </div>
+
+      {isOwner ? (
+        <div className="hc-home-tools">
+          {blogEnabled ? (
+            <Link className="hc-button" href={`${basePath}/blog/new?from=home`}>
+              写文章
+            </Link>
+          ) : null}
+          <Link className="hc-text-button" href={`${basePath}/settings`}>
+            家的设置
+          </Link>
+        </div>
+      ) : ACCESS_HINT[access] ? (
+        <p className="hc-hint">{ACCESS_HINT[access]}</p>
+      ) : null}
+
+      <PortalModules
+        space={home}
+        modules={modules}
+        streams={streams}
+        basePath={basePath}
+        owner={owner}
+        blogEnabled={blogEnabled}
+        canWrite={isOwner}
+      />
     </section>
   )
 }

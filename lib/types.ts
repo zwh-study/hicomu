@@ -74,24 +74,34 @@ export interface PluginInstall {
 }
 
 export type PortalPreset = 'entry' | 'stream' | 'grid' | 'hc'
+/** A module instance's render shape. `header`, `chat` and `text` are single-purpose. */
+export type PortalModuleMode = 'entry' | 'stream' | 'header' | 'chat' | 'text'
 
+/**
+ * One placement on a space home. The same plugin may appear many times; `id` identifies
+ * the instance (not the plugin), so text, title, order and personal hiding are per block.
+ */
 export interface PortalModule {
+  /** Stable instance id, generated when the module is added. */
+  id: string
   pluginId: string
-  mode: 'entry' | 'stream'
-  /** How many items an embedded stream shows. Ignored for `entry`. */
+  mode: PortalModuleMode
+  /** Section/block heading; defaults to the plugin name when empty. */
+  title?: string
+  /** How many items an embedded stream shows. Ignored by non-stream modes. */
   limit: number
+  /** Per-instance config (text block text/style, header style, stream layout). */
+  config: Record<string, unknown>
 }
 
 /**
- * Owner-configured community home. Optional: manifests written before M2.6 have only
- * `layout: string[]`, which is read as an `entry` portal. `layout` stays in sync for
+ * Owner-configured space home. The ordered `modules` list is authoritative; `preset` is
+ * only the starter that seeded it (or a legacy label). Manifests before M2.6 have only
+ * `layout: string[]`, read as one entry module per plugin. `layout` stays in sync for
  * templates and older readers.
- *
- * `hc` is one preset, not the default home: it renders an HC-style blog stream, while
- * other communities can keep the entry list or a plain stream/grid.
  */
 export interface PortalConfig {
-  preset: PortalPreset
+  preset?: PortalPreset
   modules: PortalModule[]
 }
 
@@ -106,7 +116,7 @@ export interface SpaceManifest {
    * first enabled plugin with a `join` surface.
    */
   joinPluginId?: string
-  /** M2.6 community home config; absent means "entry list from layout". */
+  /** Space home module list; absent means "derive the legacy entry list from layout". */
   portal?: PortalConfig
 }
 

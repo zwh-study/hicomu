@@ -92,7 +92,7 @@ M1.5 起，社区和家是同一个 `Space` 对象，`kind` 区分：
 - `kind: 'community'`：有成员表、加入插件、`private / unlisted / public` 可见性；路由 `/c/<slug>`。
 - `kind: 'home'`：只有主人、没有成员表、`self / friends / public` 可见性；地址固定跟随主人的
   HC号，路由 `/h/<HC号>`，不可自定义。朋友判定复用私聊关系表，不另建好友系统。
-  家的门户与插件在 M2.5 接入。
+  M2.5 起，家有自己的个人页、个人博客与「家的设置」（见下）。
 
 数据落在 `data/spaces/<id>/`，索引是 `data/spaces.json`（旧的 `data/communities/` +
 `data/communities.json` 已废弃）。从 M1 数据升级：
@@ -133,20 +133,43 @@ HICOMU_DATA_DIR=/path/to/data node scripts/migrate-spaces.mjs
 M2 的测试在 `tests/blog.test.ts`、`tests/qa.test.ts`、`tests/templates.test.ts`、
 `tests/m2-routes.test.ts`；加入插件的用例在 `tests/joins.test.ts`。
 
-## 社区主页形态（M2.6，视觉+布局已实现）
+## M2.5：个人「家」
 
-社区主页不再是写死的一种样子：`SpaceManifest.portal` 可选四种形态
-`entry / stream / grid / hc`，旧的 `layout: string[]` 仍然兼容并由 `portal` 同步维护。
+- 家的首页是同一套**有序模块列表**：`space-header` 身份头部、个人博客流、固定文字块等，
+  可多块、可排序；不再写死“头像 + 最新 6 篇”。
+- 家可装三个官方插件：**空间头部**、**个人博客**（新建家自动启用）与**固定文字块**
+  （自己编辑的一段固定文字，可多块；旧家可在「家的设置」里开启）。
+- **隐私开关**在家设置里：仅自己 / 朋友可见 / 公开，改完立即生效。朋友与公开访客只能看，
+  写文章、编辑、隐藏/恢复都只属于主人；文章继承家的可见性，不单独「公开到探索」。
+- 家与社区共用内核 `Content`、媒体目录、博客 UI、模块渲染与内核投影；差异只在访问解析
+  （`homeAccess`）和版主判定（`canModerateSpace`）。
+- 路由：`/h/<HC号>`、`/h/<HC号>/blog`（列表/详情/新建/编辑）、`/h/<HC号>/settings`。
+- 测试：`tests/homes.test.ts`、`tests/home-routes.test.ts`、`tests/text-block.test.ts`。
 
-- `entry`：原来的插件入口列表（仍是可选形态之一）。
-- `stream` / `grid`：单列/双列嵌入插件内容流。
-- `hc`：HC 博客流形态（品牌条 + 封面网格 + 问答货架），M3 的社区 #1 会用这个预设。
-- 设置 → 主页布局：选形态、每个插件切入口/信息流、调顺序和条数；模板导出/导入带 `portal`。
+## 主页模块（多实例，社区与家共用）
+
+`SpaceManifest.portal.modules` 是**有序实例列表**，不是“每插件一条”。同一条目包含
+`{ id, pluginId, mode, title?, limit, config }`；同一插件可以出现多次。
+
+- 模块类型：`space-header`（头部）、`chat`（群聊入口）、`text-block`（固定文字）、
+  `feed/blog/qa`（入口或信息流）。
+- 内容流按页面顺序分区：同一插件的第二条博客流自动从第一篇之后继续取，
+  **不会重复前面已经出现的内容**；隐藏条目在切片前排除，不会占条数。
+- 固定文字每块独立存文字、标题、对齐、字号、颜色；在布局页的块「设置」里修改，
+  不再在主页上内联编辑。
+- 社区设置 / 家的设置共用独立的**「主页布局与主题」二级页**（`/c|h/<slug>/settings/layout`）：
+  **主页本身就是编辑画布**——模块用真实组件实时渲染，直接拖动块上的把手排序，块上「设置」
+  改标题/条数/样式；改动自动保存。**添加模块时自动安装/启用对应插件**，没有单独的主页
+  插件管理区。主线设置页只保留基本信息/加入/模板/成员等；社区头像与主题色也在这个页面
+  （家的主题色同页，头像仍在「我的 → 编辑资料」）。
+- 起始布局（`entry / stream / grid / hc`）只负责一键填充，保存后以模块列表为准。
+- 社区成员仍可用「我的视图」按实例隐藏；旧偏好里的插件 ID 会隐藏该插件的所有实例。
+- 模板导出/导入带完整的 `portal.modules`；旧的 `layout: string[]` 与 M2.6 的无 id
+  portal 会在首次渲染/保存时转成带稳定 id 的实例列表。
 - 主页读取复用内核 `listContentView` 的可见性/匿名投影，一次 `loadUsers()` 解析用户名。
 
-**范围边界**：M2.6 只做视觉+布局；分类、关注、点赞/评论、多级可见性、搜索排序等
-HC 功能全部记在设计文档 §13 backlog，不在 M2.6 做。群聊插件卡片仍未实现（M3/M4）。
-**M2.5 是个人「家」，不是 M3 的前置；M3 的前置是 M2.6。** 细节见
+**范围边界**：仍不做分类、关注、点赞/评论、多级可见性、搜索排序等 HC 数据能力；
+群聊引用卡片仍未实现（M3/M4）。细节见
 [`docs/customization.md`](docs/customization.md) 和 [`docs/spaces.md`](docs/spaces.md)。
 
 ## 会话（私聊 / 群聊）的实现说明

@@ -10,6 +10,7 @@ import type {
   Membership,
 } from './types'
 import { officialPlugins } from './plugins/registry'
+import { pluginHasModule, starterModules } from './portal-modules'
 import { officialTemplateAsTemplate, type Template } from './templates'
 import { DEFAULT_THEME } from './theme'
 
@@ -198,20 +199,39 @@ export async function createCommunity(input: {
     createdAt: now,
     hiddenAt: null,
   }
+  // The identity header is a module plugin, but every community gets one installed by
+  // default; a community without any header would look like a broken page.
+  const header = officialPlugins['space-header']
+  const seenPlugins = new Set<string>()
+  const installs = template.plugins
+    .filter((entry) => officialPlugins[entry.id])
+    .map((entry) => ({
+      id: entry.id,
+      version: officialPlugins[entry.id].version,
+      enabled: true,
+      config: entry.config,
+    }))
+  for (const install of installs) seenPlugins.add(install.id)
+  if (header && !seenPlugins.has(header.id)) {
+    installs.unshift({ id: header.id, version: header.version, enabled: true, config: {} })
+    seenPlugins.add(header.id)
+  }
+  const layout = [
+    ...new Set([...(header ? [header.id] : []), ...template.layout]),
+  ].filter((pluginId) => officialPlugins[pluginId] && pluginHasModule(officialPlugins[pluginId]))
+  const portal =
+    template.portal ??
+    {
+      preset: 'entry' as const,
+      modules: starterModules('entry', seenPlugins, 'community', randomUUID),
+    }
   const manifest: SpaceManifest = {
-    plugins: template.plugins
-      .filter((entry) => officialPlugins[entry.id])
-      .map((entry) => ({
-        id: entry.id,
-        version: officialPlugins[entry.id].version,
-        enabled: true,
-        config: entry.config,
-      })),
-    layout: [...template.layout],
+    plugins: installs,
+    layout,
     visibility: community.visibility,
     theme: community.theme,
     joinPluginId: template.joinPluginId,
-    ...(template.portal ? { portal: template.portal } : {}),
+    portal,
   }
   // Write all side files first; the slug-resolvable community index entry goes last so a
   // partial failure never leaves an ownerless community discoverable by slug.
@@ -271,12 +291,27 @@ export async function createHome(input: {
       createdAt: now,
       hiddenAt: null,
     }
-    // Homes start with no plugins: the portal (M2.5) is where the owner installs them.
+    // A new home starts with its identity header and personal blog enabled, and a module
+    // list that already shows them. Older homes have no plugins/portal; the legacy
+    // fallback gives them the same header and stream on first render.
+    const seeded = [officialPlugins['space-header'], officialPlugins.blog].filter(
+      (plugin): plugin is NonNullable<typeof plugin> => Boolean(plugin),
+    )
+    const seededIds = seeded.map((plugin) => plugin.id)
     const manifest: SpaceManifest = {
-      plugins: [],
-      layout: [],
+      plugins: seeded.map((plugin) => ({
+        id: plugin.id,
+        version: plugin.version,
+        enabled: true,
+        config: {},
+      })),
+      layout: seededIds,
       visibility: home.visibility,
       theme: home.theme,
+      portal: {
+        preset: 'stream',
+        modules: starterModules('stream', seededIds, 'home', randomUUID),
+      },
     }
     await writeJsonAtomic(p.spaceManifest(id), manifest)
     spaces.push(home)

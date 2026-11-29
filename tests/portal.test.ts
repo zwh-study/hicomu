@@ -15,6 +15,7 @@ import {
   parsePortalConfig,
   resolvePortalModules,
   savePortalConfig,
+  starterModules,
 } from '../lib/portal'
 import { exportCommunityTemplate } from '../lib/community-template'
 import { parseTemplate } from '../lib/templates'
@@ -57,13 +58,16 @@ describe('portal config', () => {
       ],
     })
     expect(portal.preset).toBe('hc')
-    expect(portal.modules).toEqual([
-      { pluginId: 'blog', mode: 'stream', limit: 6 },
-      // chat has no content stream; it is forced to entry and later excluded by the resolver
-      { pluginId: 'chat', mode: 'entry', limit: 20 },
-      // duplicate plugin folded into the first occurrence
-      { pluginId: 'feed', mode: 'stream', limit: 1 },
+    expect(portal.modules.map((module) => [module.pluginId, module.mode, module.limit])).toEqual([
+      ['blog', 'stream', 6],
+      // chat's only render shape is the pinned entry card
+      ['chat', 'chat', 20],
+      // The same plugin may appear again; instances are not folded.
+      ['blog', 'entry', 1],
+      ['feed', 'stream', 1],
     ])
+    expect(portal.modules[0].config).toEqual({ layout: 'list' })
+    expect(portal.modules.every((module) => module.id.length > 0)).toBe(true)
   })
 
   it('rejects malformed configs and unknown plugins', () => {
@@ -76,17 +80,86 @@ describe('portal config', () => {
     )
   })
 
-  it('resolves legacy layout, appends unlisted plugins, removes chat and hidden modules', async () => {
+  it('resolves the saved instance list in order and can hide one instance', async () => {
     const community = await setup()
+    await savePortalConfig(
+      community.id,
+      {
+        preset: 'entry',
+        modules: [
+          { pluginId: 'space-header', mode: 'header' },
+          { pluginId: 'chat', mode: 'chat' },
+          { pluginId: 'blog', mode: 'entry' },
+          { pluginId: 'blog', mode: 'stream', limit: 3 },
+        ],
+      },
+      'alice',
+    )
     const manifest = await loadCommunityManifest(community.id)
     const modules = resolvePortalModules(manifest)
     expect(modules.map((module) => [module.plugin.id, module.mode])).toEqual([
-      ['feed', 'entry'],
+      ['space-header', 'header'],
+      ['chat', 'chat'],
       ['blog', 'entry'],
-      ['qa', 'entry'],
+      ['blog', 'stream'],
     ])
-    expect(resolvePortalModules(manifest, ['blog']).map((module) => module.plugin.id)).toEqual(['feed', 'qa'])
+    const secondBlog = modules[3]
+    expect(resolvePortalModules(manifest, [secondBlog.id]).map((module) => module.plugin.id)).toEqual([
+      'space-header',
+      'chat',
+      'blog',
+    ])
+    // Legacy prefs stored plugin ids; they still hide every instance of that plugin.
+    expect(resolvePortalModules(manifest, ['blog']).map((module) => module.plugin.id)).toEqual([
+      'space-header',
+      'chat',
+    ])
     expect(effectivePreset(manifest)).toBe('entry')
+  })
+
+  it('builds an HC starter as ordinary module instances', () => {
+    let next = 0
+    const modules = starterModules(
+      'hc',
+      ['space-header', 'chat', 'blog', 'qa', 'feed'],
+      'community',
+      () => `id-${++next}`,
+    )
+    expect(modules.map((module) => [module.pluginId, module.mode])).toEqual([
+      ['space-header', 'header'],
+      ['chat', 'chat'],
+      ['blog', 'stream'],
+      ['qa', 'stream'],
+      ['feed', 'stream'],
+    ])
+    expect(modules[0].config).toMatchObject({ style: 'hc' })
+    expect(modules[2]).toMatchObject({ limit: 6, config: { layout: 'grid' } })
+  })
+
+  it('keeps a text block config on its module instance', async () => {
+    const community = await setup()
+    await installPlugin(community.id, 'text-block')
+    await savePortalConfig(
+      community.id,
+      {
+        preset: 'entry',
+        modules: [
+          { pluginId: 'space-header', mode: 'header' },
+          {
+            pluginId: 'text-block',
+            mode: 'text',
+            config: { text: '欢迎来到这个社区。', align: 'center', color: '#ff5500' },
+          },
+        ],
+      },
+      'alice',
+    )
+    const manifest = await loadCommunityManifest(community.id)
+    const module = resolvePortalModules(manifest).find((entry) => entry.plugin.id === 'text-block')
+    expect(module).toMatchObject({
+      mode: 'text',
+      config: { text: '欢迎来到这个社区。', align: 'center', color: '#ff5500' },
+    })
   })
 
   it('saves a portal and keeps the legacy layout in sync', async () => {
@@ -105,7 +178,7 @@ describe('portal config', () => {
     )
     const manifest = await loadCommunityManifest(community.id)
     expect(manifest.portal?.preset).toBe('hc')
-    expect(manifest.layout).toEqual(['blog', 'qa', 'feed', 'chat'])
+    expect(manifest.layout).toEqual(['blog', 'qa', 'feed', 'space-header', 'chat'])
     expect(effectivePreset(manifest)).toBe('hc')
     await expect(savePortalConfig(community.id, { preset: 'hc', modules: [{ pluginId: 'nope' }] }, 'alice')).rejects.toThrow(
       'invalid_portal',
@@ -185,6 +258,46 @@ describe('portal streams', () => {
     expect(qa.items[0].href).toContain('/qa/')
     const feed = streams.find((stream) => stream.pluginId === 'feed')!
     expect(feed.items[0].excerpt).toBe('动态正文')
+  })
+
+  it('partitions repeated streams of the same plugin without repeating rows', async () => {
+    const community = await setup()
+    for (const title of ['第一篇', '第二篇', '第三篇']) {
+      await createBlogPost({
+        community,
+        plugin: getPlugin('blog'),
+        author: alice,
+        title,
+        body: '正文',
+        media: [],
+        visibility: 'members',
+      })
+    }
+    await savePortalConfig(
+      community.id,
+      {
+        preset: 'stream',
+        modules: [
+          { pluginId: 'blog', mode: 'stream', limit: 2 },
+          { pluginId: 'blog', mode: 'stream', limit: 2 },
+        ],
+      },
+      'alice',
+    )
+    const manifest = await loadCommunityManifest(community.id)
+    const streams = await loadPortalStreams({
+      community,
+      viewer: alice,
+      membership: await getMembership(community.id, 'alice'),
+      modules: resolvePortalModules(manifest),
+    })
+    expect(streams).toHaveLength(2)
+    expect(streams[0].items).toHaveLength(2)
+    // The later block continues with the next unseen row, not a repeat.
+    expect(streams[1].items).toHaveLength(1)
+    const firstIds = new Set(streams[0].items.map((item) => item.id))
+    expect(streams[1].items.every((item) => !firstIds.has(item.id))).toBe(true)
+    expect(streams.map((stream) => stream.moduleId)).toHaveLength(2)
   })
 
   it('never puts hidden items on the home stream', async () => {
@@ -275,7 +388,7 @@ describe('portal templates', () => {
     })
     const manifest = await loadCommunityManifest(community.id)
     expect(manifest.portal?.preset).toBe('grid')
-    expect(manifest.layout).toEqual(['blog', 'qa'])
+    expect(manifest.layout).toEqual(['space-header', 'blog', 'qa'])
   })
 
   it('drops a portal whose plugins are not in the imported template', () => {

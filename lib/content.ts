@@ -76,6 +76,20 @@ export function canModerate(community: Space, membership: Membership | null): bo
   )
 }
 
+/**
+ * Moderation is a Space rule, not a membership rule. A home has no member table, so its
+ * owner is the only moderator — otherwise the owner could hide a post but never restore
+ * it (that action is moderator-only by design).
+ */
+export function canModerateSpace(
+  space: Space,
+  viewer: User,
+  membership: Membership | null,
+): boolean {
+  if (space.kind === 'home') return viewer.username === space.ownerUsername
+  return canModerate(space, membership)
+}
+
 export async function createContent(input: {
   community: Space
   plugin: PluginManifest
@@ -92,6 +106,11 @@ export async function createContent(input: {
   const body = input.body.trim()
   if (!body) throw new Error('empty_content')
   if (Buffer.byteLength(body, 'utf8') > MAX_BODY_LENGTH) throw new Error('content_too_long')
+  // The write gate belongs to the kernel: a home is written only by its owner. Routes
+  // also check this, but the invariant should not depend on every future caller.
+  if (input.community.kind === 'home' && input.author.username !== input.community.ownerUsername) {
+    throw new Error('forbidden')
+  }
   let title: string | undefined
   if (input.title !== undefined) {
     if (typeof input.title !== 'string') throw new Error('invalid_title')
@@ -177,7 +196,9 @@ export async function hideContent(input: {
 }): Promise<void> {
   assertSameCommunity(input.community, input.item)
   const isAuthor = input.item.authorUsername === input.actor.username
-  if (!isAuthor && !canModerate(input.community, input.membership)) throw new Error('forbidden')
+  if (!isAuthor && !canModerateSpace(input.community, input.actor, input.membership)) {
+    throw new Error('forbidden')
+  }
   // Already hidden — no duplicate event or audit row.
   if (input.item.hiddenAt !== null) return
 
@@ -218,7 +239,7 @@ export async function restoreContent(input: {
   membership: Membership | null
 }): Promise<void> {
   assertSameCommunity(input.community, input.item)
-  if (!canModerate(input.community, input.membership)) throw new Error('forbidden')
+  if (!canModerateSpace(input.community, input.actor, input.membership)) throw new Error('forbidden')
   if (input.item.hiddenAt === null) return
 
   // Same anonymity rule as hide: nothing stored should narrow down the author.
@@ -295,6 +316,11 @@ export async function listContentView(input: {
   order?: 'asc' | 'desc'
   /** Batch-loaded users for this page, so a list does not re-read users.json per row. */
   users?: Map<string, User>
+  /**
+   * Reading surfaces (home streams) pass true: a hidden row must not consume a module's
+   * limit even for a moderator. The moderation queue keeps the default false.
+   */
+  excludeHidden?: boolean
 }): Promise<ContentView[]> {
   const items = await loadContent(input.community.id, input.pluginId)
   // `undefined` means "caller did not look it up" — resolve it. An explicit `null`
@@ -303,12 +329,12 @@ export async function listContentView(input: {
     input.membership === undefined
       ? await getMembership(input.community.id, input.viewer.username)
       : input.membership
-  const moderator = canModerate(input.community, membership)
+  const moderator = canModerateSpace(input.community, input.viewer, membership)
   const visible = items.filter((item) => {
     // A hidden post disappears from the plain feed — including its author's. Moderators
     // keep seeing it (greyed out) because they are the ones who can restore it; for the
     // author, "hide my own post" is the 删除 action and the row is simply gone.
-    if (item.hiddenAt && !moderator) return false
+    if (item.hiddenAt && (input.excludeHidden === true || !moderator)) return false
     if (input.before && item.createdAt >= input.before) return false
     if (input.parentId !== undefined && (item.parentId ?? null) !== input.parentId) return false
     return true

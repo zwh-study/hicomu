@@ -1659,7 +1659,6 @@ img[data-hc-lightbox] { cursor: zoom-in; }
 .hc-settings .hc-portal-limit .hc-input { padding: 3px 6px; }
 .hc-settings .hc-color-row { gap: 8px; }
 .hc-settings .hc-color-input { width: 38px; height: 28px; }
-.hc-settings .hc-theme-preview { padding: 10px 12px; margin: 4px 0 8px; font-size: 13px; }
 .hc-settings .hc-plugin-label { min-width: 120px; }
 
 @container hc-app (min-width: 900px) {
@@ -1697,7 +1696,6 @@ img[data-hc-lightbox] { cursor: zoom-in; }
 .hc-color-row { display: flex; align-items: center; gap: 10px; }
 .hc-color-input { width: 44px; height: 32px; padding: 0; border: 1px solid rgba(15, 23, 42, .12); border-radius: 8px; background: none; cursor: pointer; }
 .hc-color-value { font-family: ui-monospace, monospace; font-size: 13px; opacity: .7; }
-.hc-theme-preview { border-radius: 12px; padding: 16px; color: #fff; font-weight: 600; margin: 4px 0 12px; }
 
 .hc-invite-row,
 .hc-member-row,
@@ -2164,6 +2162,115 @@ button.hc-back:hover { opacity: 1; }
 .hc-home-slug { display: flex; align-items: center; gap: 6px; }
 .hc-home-slug .hc-input { flex: 1; min-width: 0; }
 .hc-home-slug .hc-hint { margin: 0; flex: none; }
+
+/* Layout studio: the rendered page IS the editor; each block carries its own tools. */
+.hc-studio { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.hc-studio-toolbar { display: flex; flex-direction: column; gap: 8px; }
+.hc-studio-canvas {
+  width: 100%;
+  max-width: 980px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.hc-studio-block {
+  position: relative;
+  border-radius: 16px;
+  transition: box-shadow .15s ease;
+}
+.hc-studio-block:hover { box-shadow: 0 0 0 1px rgba(59, 130, 246, .35); }
+.hc-studio-block-tools {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+  border: 1px solid rgba(15, 23, 42, .12);
+  border-radius: 9px;
+  background: var(--hc-surface, #fff);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .12s ease;
+}
+.hc-studio-block:hover .hc-studio-block-tools,
+.hc-studio-block:focus-within .hc-studio-block-tools { opacity: 1; pointer-events: auto; }
+.hc-studio-block-tools .hc-text-button { font-size: 12px; padding: 2px 5px; }
+.hc-studio-block-drop { outline: 2px dashed var(--hc-primary, #3b82f6); outline-offset: 2px; }
+.hc-studio-block-settings {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid rgba(15, 23, 42, .1);
+  border-radius: 12px;
+  background: var(--hc-surface, #fff);
+  display: flex;
+  align-items: flex-end;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+.hc-studio-block-settings .hc-field { margin: 0; min-width: 110px; }
+.hc-studio-block-settings .hc-studio-text-field { flex-basis: 100%; }
+.hc-studio-block-settings .hc-textarea { min-height: 100px; }
+.hc-studio-block-settings .hc-checkbox { margin-bottom: 4px; }
+.hc-studio-saving { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.hc-studio-saving .hc-hint { margin: 0; }
+.hc-drag-handle {
+  cursor: grab;
+  opacity: .6;
+  padding: 0 6px;
+  user-select: none;
+  font-size: 15px;
+}
+.hc-drag-handle:active { cursor: grabbing; }
+.hc-portal-module-dragging { opacity: .45; }
+.hc-portal-module-drop { outline: 2px dashed var(--hc-primary, #3b82f6); outline-offset: 1px; }
+
+@media (max-width: 700px) {
+  .hc-studio-block-tools { opacity: 1; pointer-events: auto; }
+}
+
+/* Home module layout editor: ordered, repeatable instances. */
+.hc-portal-editor { display: flex; flex-direction: column; gap: 10px; }
+.hc-portal-starters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hc-portal-starters .hc-hint { margin: 0; }
+.hc-portal-module-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.hc-portal-module { padding: 10px 12px; }
+.hc-portal-module-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.hc-portal-module-name { font-weight: 600; font-size: 13px; }
+.hc-portal-module-head .hc-inline-confirm { display: flex; gap: 2px; flex: none; }
+.hc-portal-module-fields {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.hc-portal-module-fields .hc-field { margin: 0; min-width: 110px; }
+.hc-portal-module-fields .hc-checkbox { margin-bottom: 4px; }
+.hc-portal-add { display: flex; align-items: center; gap: 8px; }
+.hc-portal-add .hc-input { flex: 1; min-width: 0; margin: 0; }
+.hc-portal-editor-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.hc-portal-editor-foot .hc-hint { margin: 0; }
+
+/* Fixed text block plugin: one owner-edited string on a community/home portal. */
+.hc-text-block { display: flex; flex-direction: column; gap: 8px; }
+.hc-text-block-title { margin: 0; font-size: 16px; font-weight: 700; line-height: 1.5; }
+.hc-text-block-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.75;
+  font-size: 15px;
+}
+.hc-text-block-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.hc-text-block-foot .hc-hint { margin: 0; }
+.hc-text-block-input { min-height: 120px; }
+.hc-text-block-title-input { font-weight: 600; }
+.hc-text-block-controls { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.hc-text-block-align { margin: 0; min-width: 120px; }
+.hc-text-block .hc-color-input { width: 38px; height: 28px; padding: 0; }
 
 /* Friends page: username is an identifier, so it sits beside the display name quietly. */
 .hc-friend-id { margin-left: 6px; font-size: 12px; opacity: .45; font-weight: 400; }

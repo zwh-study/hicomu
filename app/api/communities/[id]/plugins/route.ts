@@ -46,7 +46,12 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     return apiError('unauthorized', '未登录', 401)
   }
 
-  let body: { pluginId?: string; enabled?: boolean; install?: boolean; joinPluginId?: string }
+  let body: {
+    pluginId?: string
+    enabled?: boolean
+    install?: boolean
+    joinPluginId?: string
+  }
   try {
     const parsed = (await request.json()) as unknown
     if (!parsed || typeof parsed !== 'object') return apiError('invalid_input', '请求格式错误', 400)
