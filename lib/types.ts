@@ -157,13 +157,13 @@ export interface Content {
   createdAt: number
   editedAt: number | null
   hiddenAt: number | null
-  /**
-   * The author moved this item to another Space. It disappears from every source list; a
-   * direct link shows the author a tombstone pointing at `movedTo*`.
-   */
-  movedAt?: number | null
-  movedToSpaceId?: string
-  movedToContentId?: string
+  /** Who hid it. Lets an author re-show a placement they hid themselves, but not one a
+   *  moderator hid. Null for legacy events that did not record the actor. */
+  hiddenBy?: string | null
+  /** Same blog published in several spaces: all copies share the original's id. */
+  originalId?: string
+  /** Placement-local copies of media: source URL → this space's URL. Reused on sync. */
+  mediaMap?: Record<string, string>
   /** Blog/Q&A titles. Optional in the kernel: a feed post has none. */
   title?: string
   /** How the body should be read. Absent means plain text. */

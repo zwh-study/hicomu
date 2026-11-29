@@ -29,13 +29,15 @@ type ContentEvent =
   // narrow down the author of an anonymous post (see hideContent).
   | { type: 'hide'; id: string; at: number; by: string | null }
   | { type: 'unhide'; id: string; at: number; by: string | null }
+  /** A shared blog's edit propagates to every space where it is published. */
   | {
-      type: 'move'
+      type: 'sync'
       id: string
       at: number
-      toSpaceId: string
-      toContentId: string
-      by: string
+      title?: string
+      body?: string
+      media?: string[]
+      mediaMap?: Record<string, string>
     }
 
 const MAX_BODY_LENGTH = 100_000
@@ -67,16 +69,24 @@ export async function loadContent(spaceId: string, pluginId: string): Promise<Co
       }
     } else if (event.type === 'hide') {
       const item = byId.get(event.id)
-      if (item) item.hiddenAt = event.at
+      if (item) {
+        item.hiddenAt = event.at
+        item.hiddenBy = event.by
+      }
     } else if (event.type === 'unhide') {
       const item = byId.get(event.id)
-      if (item) item.hiddenAt = null
-    } else if (event.type === 'move') {
+      if (item) {
+        item.hiddenAt = null
+        item.hiddenBy = null
+      }
+    } else if (event.type === 'sync') {
       const item = byId.get(event.id)
       if (item) {
-        item.movedAt = event.at
-        item.movedToSpaceId = event.toSpaceId
-        item.movedToContentId = event.toContentId
+        if (typeof event.title === 'string') item.title = event.title
+        if (typeof event.body === 'string') item.body = event.body
+        if (Array.isArray(event.media)) item.media = event.media
+        if (event.mediaMap) item.mediaMap = event.mediaMap
+        item.editedAt = event.at
       }
     }
   }
@@ -117,6 +127,8 @@ export async function createContent(input: {
   format?: 'plain' | 'markdown'
   /** Q&A answers only; the plugin wrapper checks that the parent exists. */
   parentId?: string | null
+  /** Republishing the same blog elsewhere: all copies share one original id. */
+  originalId?: string
 }): Promise<Content> {
   const body = input.body.trim()
   if (!body) throw new Error('empty_content')
@@ -159,6 +171,7 @@ export async function createContent(input: {
     ...(title ? { title } : {}),
     ...(format ? { format } : {}),
     ...(parentId ? { parentId } : {}),
+    ...(input.originalId ? { originalId: input.originalId } : {}),
   }
   await appendJsonl(fileOf(input.community.id, input.plugin.id), { type: 'create', item } satisfies ContentEvent)
   return item
@@ -312,6 +325,7 @@ export async function projectContent(
     ...(item.title !== undefined ? { title: item.title } : {}),
     ...(item.format !== undefined ? { format: item.format } : {}),
     ...(item.parentId !== undefined ? { parentId: item.parentId } : {}),
+    ...(item.originalId ? { originalId: item.originalId } : {}),
   }
 }
 
@@ -349,7 +363,6 @@ export async function listContentView(input: {
     // A hidden post disappears from the plain feed — including its author's. Moderators
     // keep seeing it (greyed out) because they are the ones who can restore it; for the
     // author, "hide my own post" is the 删除 action and the row is simply gone.
-    if (item.movedAt) return false
     if (item.hiddenAt && (input.excludeHidden === true || !moderator)) return false
     if (input.before && item.createdAt >= input.before) return false
     if (input.parentId !== undefined && (item.parentId ?? null) !== input.parentId) return false
@@ -367,42 +380,25 @@ export async function listContentView(input: {
 }
 
 /**
- * The author relocates one of their own items. The source keeps a "moved" marker (never a
- * hard delete); the caller creates the destination copy first and passes its id here.
- * Hidden and already-moved rows cannot move: moving must not become a way around
- * moderation or to duplicate the same asset.
+ * An author may take back their own hide (the "unpublish from this space" toggle in the
+ * blog editor). A moderator's hide is not reversible by the author, so `hiddenBy` must
+ * name the author.
  */
-export async function markContentMoved(input: {
+export async function unhideOwnContent(input: {
   community: Space
   item: Content
   actor: User
-  toSpace: Space
-  toContentId: string
 }): Promise<Content> {
   assertSameCommunity(input.community, input.item)
   if (input.item.authorUsername !== input.actor.username) throw new Error('forbidden')
-  if (input.item.hiddenAt !== null) throw new Error('hidden_content')
-  if (input.item.movedAt) throw new Error('already_moved')
+  if (input.item.hiddenAt === null) return input.item
+  if (input.item.hiddenBy !== input.actor.username) throw new Error('forbidden')
   const at = Date.now()
   await appendJsonl(fileOf(input.community.id, input.item.pluginId), {
-    type: 'move',
+    type: 'unhide',
     id: input.item.id,
     at,
-    toSpaceId: input.toSpace.id,
-    toContentId: input.toContentId,
     by: input.actor.username,
   } satisfies ContentEvent)
-  await appendCommunityAudit(input.community.id, {
-    actor: input.actor.username,
-    action: 'content.move',
-    targetType: 'content',
-    targetId: input.item.id,
-    meta: { toSpaceId: input.toSpace.id, toContentId: input.toContentId },
-  })
-  return {
-    ...input.item,
-    movedAt: at,
-    movedToSpaceId: input.toSpace.id,
-    movedToContentId: input.toContentId,
-  }
+  return { ...input.item, hiddenAt: null, hiddenBy: null }
 }

@@ -123,14 +123,16 @@ export function PortalLayoutStudio({
   const [preset, setPreset] = useState<PortalPreset | undefined>(initialPreset)
   const [installed, setInstalled] = useState<Set<string>>(new Set(installedIds))
   const [enabled, setEnabled] = useState<Set<string>>(new Set(enabledIds))
-  const [addKey, setAddKey] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [busyAdd, setBusyAdd] = useState(false)
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [busyAdd, setBusyAdd] = useState<string | null>(null)
   const [uploadingId, setUploadingId] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [dragIndex, setDragIndex] = useState<number | null>(null)
+  const [dragPlugin, setDragPlugin] = useState<AddOption | null>(null)
+  const dragPluginRef = useRef<AddOption | null>(null)
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null)
   const saveTimer = useRef<number | null>(null)
   const savingRef = useRef(false)
@@ -148,19 +150,15 @@ export function PortalLayoutStudio({
   }, [])
 
   const catalogById = new Map(catalog.map((plugin) => [plugin.id, plugin]))
-  const addOptions = catalog.flatMap((plugin) =>
-    moduleModesFor(plugin.id).map((mode) => ({
-      key: `${plugin.id}:${mode}`,
-      pluginId: plugin.id,
-      mode,
-      label: `${plugin.name} · ${MODE_LABEL[mode]}${
-        installed.has(plugin.id) && enabled.has(plugin.id) ? '' : '（添加时安装）'
-      }`,
-    })),
-  )
-  const effectiveAddKey = addOptions.some((option) => option.key === addKey)
-    ? addKey
-    : (addOptions[0]?.key ?? '')
+  type AddOption = { key: string; pluginId: string; mode: PortalModuleMode; label: string }
+  // One tile per plugin (label is just the plugin name). The block's own 设置 switches a
+  // stream plugin between entry/stream; two tiles for the same plugin only added noise.
+  const addOptions: AddOption[] = catalog.map((plugin) => ({
+    key: `${plugin.id}:${moduleModesFor(plugin.id)[0]}`,
+    pluginId: plugin.id,
+    mode: moduleModesFor(plugin.id)[0],
+    label: plugin.name,
+  }))
 
   async function flush() {
     if (savingRef.current) return
@@ -297,6 +295,24 @@ export function PortalLayoutStudio({
     if (next !== current) commit(next, presetRef.current, 100)
   }
 
+  /** Drop a plugin tile onto the canvas: insert at the drop position, not always last. */
+  async function addAt(option: AddOption, index: number) {
+    if (busyAdd) return
+    setBusyAdd(option.key)
+    setError('')
+    try {
+      if (!(await ensurePlugin(option.pluginId))) return
+      const current = modulesRef.current
+      const at = Math.max(0, Math.min(index, current.length))
+      const next = [...current]
+      next.splice(at, 0, makeModule({ id: newId(), pluginId: option.pluginId, mode: option.mode }))
+      commit(next, presetRef.current, 100)
+      setEditingId(next[at].id)
+    } finally {
+      setBusyAdd(null)
+    }
+  }
+
   async function ensurePlugin(pluginId: string): Promise<boolean> {
     if (!installed.has(pluginId)) {
       const res = await fetch(`${apiBase}/plugins`, {
@@ -329,44 +345,45 @@ export function PortalLayoutStudio({
     return true
   }
 
-  async function add() {
-    if (busyAdd) return
-    const option = addOptions.find((entry) => entry.key === effectiveAddKey)
-    if (!option) return
-    setBusyAdd(true)
-    setError('')
-    try {
-      if (!(await ensurePlugin(option.pluginId))) return
-      const next = [
-        ...modules,
-        makeModule({ id: newId(), pluginId: option.pluginId, mode: option.mode }),
-      ]
-      commit(next, preset, 100)
-      setEditingId(next[next.length - 1].id)
-    } finally {
-      setBusyAdd(false)
-    }
-  }
-
   return (
-    <div className="hc-studio">
-      <section className="hc-card hc-studio-toolbar">
-        <div className="hc-portal-add">
-          <select
-            className="hc-input"
-            value={effectiveAddKey}
-            aria-label="选择要添加的模块"
-            onChange={(event) => setAddKey(event.target.value)}
-          >
-            {addOptions.map((option) => (
-              <option key={option.key} value={option.key}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-          <button className="hc-button" type="button" disabled={busyAdd} onClick={() => void add()}>
-            {busyAdd ? '添加中…' : '添加模块'}
-          </button>
+    <div className="hc-studio" data-palette-open={paletteOpen ? 'true' : 'false'}>
+      <button
+        className="hc-studio-fab"
+        type="button"
+        aria-label="打开插件面板"
+        onClick={() => setPaletteOpen((value) => !value)}
+      >
+        插件
+      </button>
+      <aside className="hc-card hc-studio-palette-panel">
+        <h2 className="hc-section-title">插件</h2>
+        <p className="hc-hint">拖到主页任意位置添加；点一下加到末尾。</p>
+        <div className="hc-studio-palette">
+          {addOptions.map((option) => (
+            <button
+              key={option.key}
+              className={
+                busyAdd === option.key ? 'hc-module-tile hc-module-tile-busy' : 'hc-module-tile'
+              }
+              type="button"
+              draggable={!busyAdd}
+              onDragStart={(event) => {
+                event.dataTransfer.effectAllowed = 'copy'
+                event.dataTransfer.setData('application/x-hicomu-plugin', option.key)
+                event.dataTransfer.setData('text/plain', option.key)
+                dragPluginRef.current = option
+                setDragPlugin(option)
+              }}
+              onDragEnd={() => {
+                dragPluginRef.current = null
+                setDragPlugin(null)
+                setDragOverIndex(null)
+              }}
+              onClick={() => void addAt(option, modulesRef.current.length)}
+            >
+              {option.label}
+            </button>
+          ))}
         </div>
         <div className="hc-portal-starters">
           <span className="hc-hint">起始布局：</span>
@@ -381,19 +398,7 @@ export function PortalLayoutStudio({
             </button>
           ))}
         </div>
-        <div className="hc-studio-saving">
-          <span className="hc-hint">{saving ? '保存中…' : '拖动模块排序，改动会自动保存'}</span>
-          <button
-            className="hc-text-button"
-            type="button"
-            onClick={() => {
-              pending.current = { modules, preset }
-              void flush()
-            }}
-          >
-            立即保存
-          </button>
-        </div>
+        <p className="hc-hint">{saving ? '保存中…' : '改动会自动保存'}</p>
         {message ? (
           <p className="hc-hint" role="status">
             {message}
@@ -404,7 +409,7 @@ export function PortalLayoutStudio({
             {error}
           </p>
         ) : null}
-      </section>
+      </aside>
 
       <div
         className="hc-studio-canvas"
@@ -414,9 +419,10 @@ export function PortalLayoutStudio({
           if ((event.target as Element | null)?.closest('a')) event.preventDefault()
         }}
       >
-        {modules.length === 0 ? (
-          <p className="hc-empty-line">还没有模块。用上面的「添加模块」开始。</p>
-        ) : (
+        {modules.length === 0 && !dragPlugin ? (
+          <p className="hc-empty-line">还没有模块。把左侧的插件拖到这里（或点一下）就能添加。</p>
+        ) : null}
+        {modules.length > 0 || dragPlugin ? (
           modules.map((module, index) => {
             const plugin = catalogById.get(module.pluginId)
             if (!plugin) {
@@ -451,10 +457,21 @@ export function PortalLayoutStudio({
                 className={classNames}
                 onDragOver={(event) => {
                   event.preventDefault()
-                  if (dragIndex !== null) setDragOverIndex(index)
+                  if (dragIndex !== null || dragPluginRef.current) setDragOverIndex(index)
                 }}
                 onDrop={(event) => {
                   event.preventDefault()
+                  const pluginKey = event.dataTransfer.getData('application/x-hicomu-plugin')
+                  const option = pluginKey
+                    ? addOptions.find((entry) => entry.key === pluginKey)
+                    : dragPluginRef.current
+                  if (option) {
+                    void addAt(option, index)
+                    dragPluginRef.current = null
+                    setDragPlugin(null)
+                    setDragOverIndex(null)
+                    return
+                  }
                   onDrop(index)
                 }}
               >
@@ -814,6 +831,15 @@ export function PortalLayoutStudio({
               </div>
             )
           })
+        ) : null}
+
+        {dragPlugin && (
+          <div className="hc-studio-block hc-studio-block-drop">
+            <div className="hc-studio-block-tools">
+              <span className="hc-hint">松手添加「{dragPlugin.label}」</span>
+            </div>
+            <p className="hc-empty-line">拖到你想放的位置。</p>
+          </div>
         )}
       </div>
     </div>

@@ -135,17 +135,20 @@ HICOMU_DATA_DIR=/path/to/data node scripts/migrate-spaces.mjs
 - 群聊引用插件内容的卡片仍未实现（M3/M4），见
   [`docs/customization.md`](customization.md)。
 
-## 个人内容搬家（v1，只博客）
+## 博客多位置发布（v1，只博客）
 
-- 通道：`/me/content`「我的内容」；`/me` 有入口。列出你当前还能写的空间里的博客，以及
-  可搬去的家/社区（目标必须启用博客）。
-- **移动，不是复制**：源 Content 追加 `move` 事件，记 `movedAt/movedToSpaceId/
-  movedToContentId`；源列表、探索都过滤掉。作者打开旧链接看到「已搬到…」的墓碑，其他人 404。
-- 目标：自己的家，或自己已加入且启用博客的社区；源/目标不能相同。
-- 图片从源空间复制到目标空间并改写正文/附件 URL；源文件不回收。
-- 匿名、已隐藏、已搬过的内容不能搬；动态/问答暂不支持。
-- API：`POST /api/content/move { fromSpaceId, contentId, toSpaceId }`；数据层
-  `lib/move-blog.ts`；读取模型 `lib/personal-content.ts`。
+- 入口一：博客写作/编辑页的「发布位置」，不是「我的」里的独立功能。
+- 入口二：在某个家/社区的博客列表页点「从博客池添加」。博客池把作者已有的博客按
+  `originalId` 折叠成一条；勾选后只是把**同一篇博客**挂到当前空间，不新建文章。
+  新建博客仍然留在创建它的地方（哪里建放哪里）。
+- 同一篇博客在各空间共享 `originalId`；编辑任意一处，标题/正文同步到其他位置。
+- 取消勾选只隐藏那一处（`hiddenBy` 记作者），不是硬删；重新勾选恢复同一份，不产生重复。
+  版主隐藏的位置，作者不能重新勾上；博客池里把“已在这里”的位置置灰。
+- 图片复制到目标空间，`mediaMap` 缓存源 URL → 目标 URL，后续编辑复用，避免重复复制。
+- 目标必须启用博客且作者可写；动态/问答暂不支持。
+- API：`POST /api/blog/placements { sourceSpaceId, contentId, spaceIds }`、
+  `GET /api/blog/pool?targetSpaceId=…`、`POST /api/blog/pool/attach { targetSpaceId, items }`；
+  数据层 `lib/blog-republish.ts`。
 
 ## 回归
 
@@ -158,6 +161,9 @@ HICOMU_DATA_DIR=/path/to/data node scripts/migrate-spaces.mjs
   朋友/公开读取）；`tests/text-block.test.ts`（固定文字的解析、长度与容错读取）。
 - 主页模块：`tests/portal.test.ts`（多实例解析、起始布局、同一插件多条流的去重、
   文字块每实例 config、模板往返）。
+- 博客多位置：`tests/blog-republish.test.ts`（发布到多个空间、共享 originalId、编辑同步、
+  图片复制与 mediaMap、取消/恢复位置、版主隐藏不能被作者恢复、非作者拒绝；博客池折叠、
+  挂载、已存在跳过与接口权限）。
 
 ## 社区头像（2026-11-28）
 

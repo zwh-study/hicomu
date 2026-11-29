@@ -53,13 +53,6 @@ export default async function MePage() {
             →
           </span>
         </Link>
-        <Link className="hc-list-row" href="/me/content">
-          <span className="hc-list-main">我的内容</span>
-          <span className="hc-hint hc-me-prefs">把博客搬到自己的家或别的社区</span>
-          <span className="hc-list-arrow" aria-hidden="true">
-            →
-          </span>
-        </Link>
         <Link className="hc-list-row" href="/me/settings">
           <span className="hc-list-main">设置</span>
           <span className="hc-hint hc-me-prefs">

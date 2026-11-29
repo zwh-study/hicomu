@@ -1,13 +1,14 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { assertPluginEnabled } from '@/lib/plugins/host'
-import { getSpaceById } from '@/lib/communities'
+import { listBlogTargets, originalOf } from '@/lib/blog-republish'
 import { blogCover, blogExcerpt, getBlogPost, listBlogPosts } from '@/lib/blog'
 import { projectContent } from '@/lib/content'
 import { isLocalMedia } from './FeedComposer'
 import { BackLink } from './BackLink'
 import { MarkdownBody } from './MarkdownBody'
 import { BlogEditor } from './BlogEditor'
+import { BlogPoolPicker } from './BlogPoolPicker'
 import { BlogPostActions } from './BlogPostActions'
 import { Avatar } from './Avatar'
 import { PortalCard } from './PortalCard'
@@ -98,6 +99,7 @@ export async function SpaceBlogIndex({ ctx }: { ctx: SpaceBlogContext }) {
     <section>
       <div className="hc-page-head">
         <BackLink fallback={spaceBase} label={space.name} />
+        {canWrite ? <BlogPoolPicker spaceId={space.id} spaceName={space.name} /> : null}
       </div>
       <h1 className="hc-page-title">博客</h1>
 
@@ -175,37 +177,6 @@ export async function SpaceBlogPost({
   if (!post || post.pluginId !== 'blog' || post.parentId) notFound()
   const backHref = fromHome ? spaceBase : `${spaceBase}/blog`
 
-  // Moved rows are gone for everyone. The author gets a tombstone pointing at the new
-  // home; nobody else may confirm the old post existed.
-  if (post.movedAt) {
-    if (post.authorUsername !== viewer.username) notFound()
-    const destination = post.movedToSpaceId ? await getSpaceById(post.movedToSpaceId) : null
-    const href =
-      destination && post.movedToContentId
-        ? `${destination.kind === 'home' ? '/h' : '/c'}/${destination.slug}/blog/${post.movedToContentId}`
-        : null
-    return (
-      <section>
-        <div className="hc-page-head">
-          <BackLink fallback={backHref} label={fromHome ? space.name : '博客'} />
-        </div>
-        <div className="hc-card">
-          <p className="hc-home-note">
-            这篇博客已经搬到
-            {destination ? `「${destination.name}」` : '另一个空间'}。
-          </p>
-          {href ? (
-            <p className="hc-home-note">
-              <Link className="hc-text-button" href={href}>
-                打开新位置 →
-              </Link>
-            </p>
-          ) : null}
-        </div>
-      </section>
-    )
-  }
-
   // A hidden post is gone for readers (including its author); only moderators keep it,
   // because they are the ones who can restore it.
   if (post.hiddenAt && !canModerate) notFound()
@@ -263,11 +234,6 @@ export async function SpaceBlogPost({
               编辑
             </Link>
           ) : null}
-          {view.mine && !view.hiddenAt ? (
-            <Link className="hc-text-button" href="/me/content">
-              搬到…
-            </Link>
-          ) : null}
           <BlogPostActions
             spaceId={space.id}
             postId={view.id}
@@ -293,9 +259,10 @@ export async function SpaceBlogNew({
   ctx: SpaceBlogContext
   fromHome: boolean
 }) {
-  const { space, spaceBase, apiBase } = ctx
+  const { space, viewer, spaceBase, apiBase } = ctx
   const plugin = await assertPluginEnabled(space.id, 'blog').catch(() => null)
   if (!plugin) notFound()
+  const targets = await listBlogTargets({ author: viewer, originalId: '' })
 
   return (
     <section>
@@ -312,6 +279,7 @@ export async function SpaceBlogNew({
         basePath={spaceBase}
         supportsPublic={ctx.supportsPublic}
         membersLabel={ctx.membersLabel}
+        targets={targets}
         from={fromHome ? 'home' : undefined}
       />
     </section>
@@ -333,9 +301,10 @@ export async function SpaceBlogEdit({
   if (!plugin) notFound()
 
   const post = await getBlogPost(space.id, postId)
-  // Editing is authorship-only, and a hidden or moved post has no edit affordance.
+  // Editing is authorship-only, and a hidden post has no edit affordance.
   if (!post || post.pluginId !== 'blog' || post.parentId) notFound()
-  if (post.authorUsername !== viewer.username || post.hiddenAt || post.movedAt) notFound()
+  if (post.authorUsername !== viewer.username || post.hiddenAt) notFound()
+  const targets = await listBlogTargets({ author: viewer, originalId: originalOf(post) })
 
   return (
     <section>
@@ -357,6 +326,7 @@ export async function SpaceBlogEdit({
         initialVisibility={post.visibility}
         supportsPublic={ctx.supportsPublic}
         membersLabel={ctx.membersLabel}
+        targets={targets}
         from={fromHome ? 'home' : undefined}
       />
     </section>

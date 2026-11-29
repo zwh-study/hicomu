@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { renderMarkdown } from '@/lib/markdown'
+import type { BlogTarget } from '@/lib/blog-republish'
 import { isLocalMedia } from './FeedComposer'
 
 const MAX_TITLE = 120
@@ -15,6 +16,7 @@ interface Draft {
   title: string
   body: string
   visibility: 'members' | 'public'
+  spaceIds?: string[]
   at: number
 }
 
@@ -33,6 +35,9 @@ function loadDraft(spaceId: string): Draft | null {
       title: draft.title,
       body: draft.body,
       visibility: draft.visibility === 'public' ? 'public' : 'members',
+      spaceIds: Array.isArray(draft.spaceIds)
+        ? draft.spaceIds.filter((id): id is string => typeof id === 'string')
+        : undefined,
       at: draft.at,
     }
   } catch {
@@ -131,6 +136,7 @@ export function BlogEditor({
   membersLabel = '成员可见',
   apiBase = `/api/communities/${spaceId}`,
   basePath = `/c/${slug}`,
+  targets = [],
   from,
 }: {
   spaceId: string
@@ -147,6 +153,8 @@ export function BlogEditor({
   apiBase?: string
   /** `/c/<slug>` or `/h/<slug>` — where publish/save navigates back to. */
   basePath?: string
+  /** Spaces where this same blog can be published; source included. */
+  targets?: BlogTarget[]
   /** Preserve "entered from the space home" through publish/save. */
   from?: 'home'
 }) {
@@ -154,6 +162,13 @@ export function BlogEditor({
   const [title, setTitle] = useState(initialTitle)
   const [body, setBody] = useState(initialBody)
   const outline = outlineOf(body)
+  const [selectedSpaceIds, setSelectedSpaceIds] = useState<Set<string>>(() => {
+    const selected = new Set<string>([spaceId])
+    for (const target of targets) {
+      if (target.visible) selected.add(target.spaceId)
+    }
+    return selected
+  })
   const [visibility, setVisibility] = useState<'members' | 'public'>(initialVisibility)
   const [preview, setPreview] = useState(false)
   const [error, setError] = useState('')
@@ -173,8 +188,14 @@ export function BlogEditor({
     setTitle(draft.title)
     setBody(draft.body)
     setVisibility(draft.visibility)
+    if (draft.spaceIds) {
+      const allowed = new Set([spaceId, ...draft.spaceIds.filter((id) =>
+        targets.some((target) => target.spaceId === id && (target.spaceId === spaceId || target.restorable)),
+      )])
+      setSelectedSpaceIds(allowed)
+    }
     setDraftLoaded(true)
-  }, [editing, spaceId])
+  }, [editing, spaceId, targets])
 
   useEffect(() => {
     if (editing) return
@@ -182,14 +203,15 @@ export function BlogEditor({
       saveDraft(spaceId, null)
       return
     }
-    saveDraft(spaceId, { title, body, visibility })
+    saveDraft(spaceId, { title, body, visibility, spaceIds: [...selectedSpaceIds] })
     setDraftLoaded(true)
-  }, [body, editing, spaceId, title, visibility])
+  }, [body, editing, selectedSpaceIds, spaceId, title, visibility])
 
   function clearDraft() {
     setTitle('')
     setBody('')
     setVisibility('members')
+    setSelectedSpaceIds(new Set([spaceId]))
     setDraftLoaded(false)
     saveDraft(spaceId, null)
     bodyRef.current?.focus()
@@ -324,6 +346,21 @@ export function BlogEditor({
       }
       const data = (await res.json().catch(() => null)) as { item?: { id?: string } } | null
       const id = data?.item?.id
+      if (id && targets.length > 0) {
+        const placeRes = await fetch('/api/blog/placements', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            sourceSpaceId: spaceId,
+            contentId: id,
+            spaceIds: [...selectedSpaceIds],
+          }),
+        })
+        if (!placeRes.ok) {
+          setError('内容已保存，但发布位置更新失败；再点一次保存即可重试')
+          return
+        }
+      }
       if (!editing) saveDraft(spaceId, null)
       const suffix = from === 'home' ? '?from=home' : ''
       router.push(id ? `${basePath}/blog/${id}${suffix}` : `${basePath}/blog`)
@@ -436,6 +473,35 @@ export function BlogEditor({
           )}
           <span>支持 Markdown：## 小标题、**加粗**、- 列表、&gt; 引用</span>
         </div>
+
+        {targets.length > 1 ? (
+          <div className="hc-ed-targets">
+            <span className="hc-ed-targets-label">发布位置</span>
+            {targets.map((target) => {
+              const isSource = target.spaceId === spaceId
+              return (
+                <label key={target.spaceId} className="hc-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={isSource || selectedSpaceIds.has(target.spaceId)}
+                    disabled={isSource || !target.restorable || busy}
+                    onChange={(event) =>
+                      setSelectedSpaceIds((current) => {
+                        const next = new Set(current)
+                        if (event.target.checked) next.add(target.spaceId)
+                        else next.delete(target.spaceId)
+                        return next
+                      })
+                    }
+                  />
+                  {target.name}
+                  {isSource ? '（当前）' : ''}
+                  {!isSource && !target.restorable && !target.visible ? '（已隐藏）' : ''}
+                </label>
+              )
+            })}
+          </div>
+        ) : null}
 
         {preview ? (
           <div

@@ -2,6 +2,7 @@ import { apiError, assertSameOrigin, json } from '../../../../../../../lib/http'
 import { requireUserFromRequest } from '../../../../../../../lib/session'
 import { getCommunityById, getMembership } from '../../../../../../../lib/communities'
 import { hideContent, loadContent, restoreContent, updateContent } from '../../../../../../../lib/content'
+import { syncBlogPlacements } from '../../../../../../../lib/blog-republish'
 import { assertPluginEnabled } from '../../../../../../../lib/plugins/host'
 
 type Params = { id: string; plugin: string; contentId: string }
@@ -60,16 +61,24 @@ export async function PATCH(request: Request, context: { params: Promise<Params>
       return json({ ok: true })
     }
     if (typeof body.body !== 'string' || !body.body.trim()) return apiError('invalid_input', '内容为空', 400)
-    return json({
-      item: await updateContent({
-        community,
+    const updated = await updateContent({
+      community,
+      item,
+      actor: user,
+      body: body.body,
+      title: typeof body.title === 'string' ? body.title : undefined,
+      format: body.format === 'markdown' ? 'markdown' : undefined,
+    })
+    if (plugin === 'blog') {
+      await syncBlogPlacements({
+        source: community,
         item,
         actor: user,
-        body: body.body,
-        title: typeof body.title === 'string' ? body.title : undefined,
-        format: body.format === 'markdown' ? 'markdown' : undefined,
-      }),
-    })
+        title: updated.title ?? '',
+        body: updated.body,
+      })
+    }
+    return json({ item: updated })
   } catch (error) {
     const code = (error as Error).message
     if (code === 'forbidden') return apiError('forbidden', '没有权限', 403)
