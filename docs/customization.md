@@ -23,6 +23,7 @@
 | `space-header` | `header` | 社区/家的身份头部；样式 `hero / hc / compact` |
 | `chat` | `chat` | 群聊入口卡片（可以调整位置，不再是写死的置顶） |
 | `text-block` | `text` | 固定文字；每块独立文字/标题/对齐/字号/颜色 |
+| `image-block` | `image` | 图片；每块一张，上传到本空间，带说明/替代文字 |
 | `feed / blog / qa` | `entry` / `stream` | 插件入口或嵌入内容流 |
 
 ### 布局与主题二级页

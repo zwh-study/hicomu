@@ -3,14 +3,15 @@
 > 2026-11-29 用户设定。这里写给插件作者和 AI 看：插件的两种性质、优先级、边界和
 > 编写方式。当前代码只实现了**社区插件**；个人插件和混合插件是后续方向。
 >
-> M2.5 的家会运行官方 `space-header`、`blog` 与 `text-block` 插件，但它们是**同一份社区
-> 插件放在 `kind: 'home'` 的 Space 里**，不是下文的「个人插件」性质：`storage.scope`
-> 仍是 `community`，数据仍按这个家的 `spaceId` 分片。真正的
+> M2.5 的家会运行官方 `space-header`、`blog`、`text-block` 与 `image-block` 插件，但它们
+> 是**同一份社区插件放在 `kind: 'home'` 的 Space 里**，不是下文的「个人插件」性质：
+> `storage.scope` 仍是 `community`，数据仍按这个家的 `spaceId` 分片。真正的
 > `scope: 'personal' | 'both'` 尚未实现。
 >
 > 主页插件现在按 **模块实例** 使用：安装一次插件，可以在 `portal.modules` 里放多块
-> （两条博客流、三块固定文字）。`space-header` / `chat` / `text-block` 是配置型模块，
-> 内容存在每个实例的 `config` 与 `title`，没有内容行或独立页面。
+> （两条博客流、三块固定文字、多张图片）。`space-header` / `chat` / `text-block` /
+> `image-block` 是配置型模块，内容存在每个实例的 `config` 与 `title`，没有内容行或
+> 独立页面。
 
 ## 1. 插件是什么
 

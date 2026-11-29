@@ -4,6 +4,7 @@ import type { ResolvedPortalModule } from '@/lib/portal-config'
 import type { PortalStream, PortalStreamItem } from '@/lib/portal'
 import { SpaceHeader } from './SpaceHeader'
 import { TextBlock } from './TextBlock'
+import { ImageBlock } from './ImageBlock'
 import { Avatar } from './Avatar'
 import { PortalCard } from './PortalCard'
 
@@ -198,6 +199,9 @@ export function PortalModuleView({
         showEmpty={showEmpty}
       />
     )
+  }
+  if (module.mode === 'image') {
+    return <ImageBlock spaceId={space.id} initialConfig={module.config} showEmpty={showEmpty} />
   }
   if (module.mode === 'entry') {
     return <EntryLink module={module} basePath={basePath} />

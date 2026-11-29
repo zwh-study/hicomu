@@ -10,6 +10,12 @@ import {
   textBlockConfig,
 } from '@/lib/text-block'
 import {
+  MAX_IMAGE_ALT,
+  MAX_IMAGE_CAPTION,
+  imageBlockConfig,
+} from '@/lib/image-block'
+import { isCommunityMediaUrl } from '@/lib/media-url'
+import {
   MAX_MODULE_TITLE,
   MAX_PORTAL_LIMIT,
   PORTAL_PRESETS,
@@ -43,6 +49,7 @@ const MODE_LABEL: Record<PortalModuleMode, string> = {
   header: '头部',
   chat: '群聊入口',
   text: '固定文字',
+  image: '图片',
 }
 
 const ALIGN_LABEL: Record<string, string> = {
@@ -119,6 +126,7 @@ export function PortalLayoutStudio({
   const [addKey, setAddKey] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [busyAdd, setBusyAdd] = useState(false)
+  const [uploadingId, setUploadingId] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -226,6 +234,39 @@ export function PortalLayoutStudio({
 
   function update(index: number, patch: (module: PortalModule) => PortalModule) {
     commit(modulesRef.current.map((module, i) => (i === index ? patch(module) : module)))
+  }
+
+  function updateModule(moduleId: string, patch: (module: PortalModule) => PortalModule) {
+    commit(modulesRef.current.map((module) => (module.id === moduleId ? patch(module) : module)))
+  }
+
+  async function uploadImage(moduleId: string, file: File | undefined) {
+    if (!file || uploadingId) return
+    setUploadingId(moduleId)
+    setError('')
+    try {
+      const form = new FormData()
+      form.append('file', file)
+      const res = await fetch(`${apiBase}/media`, { method: 'POST', body: form })
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { message?: unknown } | null
+        setError(typeof data?.message === 'string' && data.message ? data.message : '图片上传失败')
+        return
+      }
+      const data = (await res.json().catch(() => ({}))) as { url?: unknown }
+      if (!isCommunityMediaUrl(data.url, space.id)) {
+        setError('图片上传失败')
+        return
+      }
+      updateModule(moduleId, (current) => ({
+        ...current,
+        config: { ...current.config, src: data.url },
+      }))
+    } catch {
+      setError('图片上传失败')
+    } finally {
+      setUploadingId(null)
+    }
   }
 
   function duplicate(index: number) {
@@ -395,6 +436,7 @@ export function PortalLayoutStudio({
             }
             const headerConfig = spaceHeaderConfig(module.config)
             const textConfig = textBlockConfig(module.config)
+            const imageConfig = imageBlockConfig(module.config)
             const streamLayout = module.config.layout === 'grid' ? 'grid' : 'list'
             const classNames = [
               'hc-studio-block',
@@ -463,7 +505,7 @@ export function PortalLayoutStudio({
 
                 {editingId === module.id ? (
                   <div className="hc-studio-block-settings">
-                    {module.mode !== 'header' ? (
+                    {module.mode !== 'header' && module.mode !== 'image' ? (
                       <label className="hc-field">
                         标题
                         <input
@@ -571,6 +613,74 @@ export function PortalLayoutStudio({
                             }
                           />
                         ) : null}
+                      </>
+                    ) : null}
+
+                    {module.mode === 'image' ? (
+                      <>
+                        {isCommunityMediaUrl(imageConfig.src, space.id) ? (
+                          <img className="hc-image-block-preview" src={imageConfig.src} alt="" />
+                        ) : (
+                          <p className="hc-hint">还没有图片。</p>
+                        )}
+                        <label className="hc-field hc-studio-text-field">
+                          上传图片
+                          <input
+                            className="hc-input"
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp,image/gif"
+                            disabled={uploadingId === module.id}
+                            onChange={(event) => {
+                              const file = event.target.files?.[0]
+                              event.target.value = ''
+                              void uploadImage(module.id, file)
+                            }}
+                          />
+                        </label>
+                        {isCommunityMediaUrl(imageConfig.src, space.id) ? (
+                          <button
+                            className="hc-text-button"
+                            type="button"
+                            onClick={() =>
+                              update(index, (current) => ({
+                                ...current,
+                                config: { ...current.config, src: null },
+                              }))
+                            }
+                          >
+                            移除图片
+                          </button>
+                        ) : null}
+                        <label className="hc-field">
+                          说明
+                          <input
+                            className="hc-input"
+                            value={imageConfig.caption}
+                            maxLength={MAX_IMAGE_CAPTION}
+                            placeholder="图片下方的说明（可选）"
+                            onChange={(event) =>
+                              update(index, (current) => ({
+                                ...current,
+                                config: { ...current.config, caption: event.target.value },
+                              }))
+                            }
+                          />
+                        </label>
+                        <label className="hc-field">
+                          替代文字
+                          <input
+                            className="hc-input"
+                            value={imageConfig.alt}
+                            maxLength={MAX_IMAGE_ALT}
+                            placeholder="图片加载失败时显示（可选）"
+                            onChange={(event) =>
+                              update(index, (current) => ({
+                                ...current,
+                                config: { ...current.config, alt: event.target.value },
+                              }))
+                            }
+                          />
+                        </label>
                       </>
                     ) : null}
 

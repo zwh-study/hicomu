@@ -6,7 +6,7 @@ import type { Space } from './types'
  * block and the space header; feed/Q&A are community surfaces and stay out until a
  * home-specific version has a reason to exist.
  */
-export const HOME_PLUGIN_IDS = ['space-header', 'blog', 'text-block'] as const
+export const HOME_PLUGIN_IDS = ['space-header', 'blog', 'text-block', 'image-block'] as const
 
 export function isHomePlugin(pluginId: string): boolean {
   return (HOME_PLUGIN_IDS as readonly string[]).includes(pluginId)

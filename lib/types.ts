@@ -75,7 +75,7 @@ export interface PluginInstall {
 
 export type PortalPreset = 'entry' | 'stream' | 'grid' | 'hc'
 /** A module instance's render shape. `header`, `chat` and `text` are single-purpose. */
-export type PortalModuleMode = 'entry' | 'stream' | 'header' | 'chat' | 'text'
+export type PortalModuleMode = 'entry' | 'stream' | 'header' | 'chat' | 'text' | 'image'
 
 /**
  * One placement on a space home. The same plugin may appear many times; `id` identifies
@@ -157,6 +157,13 @@ export interface Content {
   createdAt: number
   editedAt: number | null
   hiddenAt: number | null
+  /**
+   * The author moved this item to another Space. It disappears from every source list; a
+   * direct link shows the author a tombstone pointing at `movedTo*`.
+   */
+  movedAt?: number | null
+  movedToSpaceId?: string
+  movedToContentId?: string
   /** Blog/Q&A titles. Optional in the kernel: a feed post has none. */
   title?: string
   /** How the body should be read. Absent means plain text. */

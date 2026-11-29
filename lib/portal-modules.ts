@@ -35,7 +35,8 @@ export function isPortalModuleMode(value: unknown): value is PortalModuleMode {
     value === 'stream' ||
     value === 'header' ||
     value === 'chat' ||
-    value === 'text'
+    value === 'text' ||
+    value === 'image'
   )
 }
 
@@ -51,6 +52,7 @@ export function moduleModesFor(pluginId: string): PortalModuleMode[] {
   if (pluginId === 'space-header') return ['header']
   if (pluginId === 'chat') return ['chat']
   if (pluginId === 'text-block') return ['text']
+  if (pluginId === 'image-block') return ['image']
   if (STREAM_PLUGIN_IDS.has(pluginId)) return ['entry', 'stream']
   return ['entry']
 }
@@ -73,6 +75,9 @@ export function defaultModuleConfig(
   }
   if (pluginId === 'text-block') {
     return { text: '', align: 'left', color: null }
+  }
+  if (pluginId === 'image-block') {
+    return { src: null, alt: '', caption: '' }
   }
   if (mode === 'stream') return { layout: 'list' }
   return {}

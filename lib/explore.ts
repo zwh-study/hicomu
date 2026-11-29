@@ -57,7 +57,14 @@ export async function listPublicExplore(limit = 30): Promise<ExploreItem[]> {
         // A Q&A answer is public only because its question is; listing it separately
         // would surface a reply without the question it belongs to.
         if (item.parentId) continue
-        if (item.visibility !== 'public' || item.hiddenAt !== null || item.anonymous) continue
+        if (
+          item.visibility !== 'public' ||
+          item.hiddenAt !== null ||
+          item.movedAt ||
+          item.anonymous
+        ) {
+          continue
+        }
         const author = await findUser(item.authorUsername)
         items.push({
           id: item.id,

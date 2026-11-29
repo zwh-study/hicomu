@@ -29,6 +29,14 @@ type ContentEvent =
   // narrow down the author of an anonymous post (see hideContent).
   | { type: 'hide'; id: string; at: number; by: string | null }
   | { type: 'unhide'; id: string; at: number; by: string | null }
+  | {
+      type: 'move'
+      id: string
+      at: number
+      toSpaceId: string
+      toContentId: string
+      by: string
+    }
 
 const MAX_BODY_LENGTH = 100_000
 const MAX_TITLE_LENGTH = 120
@@ -63,6 +71,13 @@ export async function loadContent(spaceId: string, pluginId: string): Promise<Co
     } else if (event.type === 'unhide') {
       const item = byId.get(event.id)
       if (item) item.hiddenAt = null
+    } else if (event.type === 'move') {
+      const item = byId.get(event.id)
+      if (item) {
+        item.movedAt = event.at
+        item.movedToSpaceId = event.toSpaceId
+        item.movedToContentId = event.toContentId
+      }
     }
   }
   return [...byId.values()].sort((a, b) => b.createdAt - a.createdAt)
@@ -334,6 +349,7 @@ export async function listContentView(input: {
     // A hidden post disappears from the plain feed — including its author's. Moderators
     // keep seeing it (greyed out) because they are the ones who can restore it; for the
     // author, "hide my own post" is the 删除 action and the row is simply gone.
+    if (item.movedAt) return false
     if (item.hiddenAt && (input.excludeHidden === true || !moderator)) return false
     if (input.before && item.createdAt >= input.before) return false
     if (input.parentId !== undefined && (item.parentId ?? null) !== input.parentId) return false
@@ -348,4 +364,45 @@ export async function listContentView(input: {
     out.push(await projectContent(item, input.viewer, input.community, membership, input.users))
   }
   return out
+}
+
+/**
+ * The author relocates one of their own items. The source keeps a "moved" marker (never a
+ * hard delete); the caller creates the destination copy first and passes its id here.
+ * Hidden and already-moved rows cannot move: moving must not become a way around
+ * moderation or to duplicate the same asset.
+ */
+export async function markContentMoved(input: {
+  community: Space
+  item: Content
+  actor: User
+  toSpace: Space
+  toContentId: string
+}): Promise<Content> {
+  assertSameCommunity(input.community, input.item)
+  if (input.item.authorUsername !== input.actor.username) throw new Error('forbidden')
+  if (input.item.hiddenAt !== null) throw new Error('hidden_content')
+  if (input.item.movedAt) throw new Error('already_moved')
+  const at = Date.now()
+  await appendJsonl(fileOf(input.community.id, input.item.pluginId), {
+    type: 'move',
+    id: input.item.id,
+    at,
+    toSpaceId: input.toSpace.id,
+    toContentId: input.toContentId,
+    by: input.actor.username,
+  } satisfies ContentEvent)
+  await appendCommunityAudit(input.community.id, {
+    actor: input.actor.username,
+    action: 'content.move',
+    targetType: 'content',
+    targetId: input.item.id,
+    meta: { toSpaceId: input.toSpace.id, toContentId: input.toContentId },
+  })
+  return {
+    ...input.item,
+    movedAt: at,
+    movedToSpaceId: input.toSpace.id,
+    movedToContentId: input.toContentId,
+  }
 }

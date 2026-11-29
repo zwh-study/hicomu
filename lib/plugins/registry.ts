@@ -119,14 +119,34 @@ export const officialPlugins: Record<string, PluginManifest> = {
     kind: 'official',
     icon: 'text',
     description: '一块由站长/主人自己编辑的固定文字',
-    // Config-only module: it has no page of its own and no content rows. The text lives
-    // in `PluginInstall.config` and is edited in place on the space's home page.
+    // Config-only module: it has no page of its own and no content rows. Each instance's
+    // text/style lives in the portal module list and is edited from the layout studio.
     surfaces: [{ type: 'home-module', slot: 'main', size: 'full' }],
     permissions: [],
     storage: { scope: 'community', quotaBytes: 1024 * 1024 },
     configSchema: {
       type: 'object',
       properties: { text: { type: 'string', maxLength: 5000 } },
+    },
+    visibility: { default: 'members', max: 'public' },
+    supportsAnonymous: false,
+    core: false,
+  },
+  'image-block': {
+    id: 'image-block',
+    name: '图片',
+    version: '1.0.0',
+    author: 'official',
+    kind: 'official',
+    icon: 'image',
+    description: '一张可上传的图片，带说明文字',
+    // Config-only module, same lifecycle as text-block: multiple blocks per page.
+    surfaces: [{ type: 'home-module', slot: 'main', size: 'full' }],
+    permissions: [],
+    storage: { scope: 'community', quotaBytes: 1024 * 1024 },
+    configSchema: {
+      type: 'object',
+      properties: { src: { type: 'string' }, alt: { type: 'string' }, caption: { type: 'string' } },
     },
     visibility: { default: 'members', max: 'public' },
     supportsAnonymous: false,

@@ -24,6 +24,7 @@ describe('official plugins', () => {
       'blog',
       'chat',
       'feed',
+      'image-block',
       'invite-code',
       'join-request',
       'open-join',

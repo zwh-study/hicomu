@@ -203,6 +203,35 @@ export async function readMedia(spaceId: string, file: string): Promise<{ bytes:
   return readImageAt(p.spaceMedia(spaceId), file)
 }
 
+/**
+ * Copy one of a space's images into another space. Personal-asset moves need their own
+ * bytes: a URL that points at the source space is unreadable to the destination's
+ * viewers, and the source may later be deleted.
+ */
+export async function copyMediaToSpace(input: {
+  fromSpaceId: string
+  toSpaceId: string
+  uploader: string
+  url: string
+}): Promise<string> {
+  const match = /^\/api\/media\/([^/]+)\/([^/]+)$/.exec(input.url)
+  if (
+    !match ||
+    match[1].toLowerCase() !== input.fromSpaceId.toLowerCase() ||
+    !COMMUNITY_ID_RE.test(input.fromSpaceId)
+  ) {
+    throw new Error('invalid_media')
+  }
+  const media = await readMedia(input.fromSpaceId, match[2])
+  const saved = await saveMedia({
+    spaceId: input.toSpaceId,
+    uploader: input.uploader,
+    bytes: media.bytes,
+    mime: media.mime,
+  })
+  return saved.url
+}
+
 export async function readDMMedia(threadId: string, file: string): Promise<{ bytes: Buffer; mime: string }> {
   if (!THREAD_ID_RE.test(threadId)) throw new Error('not_found')
   return readImageAt(p.dmMedia(threadId), file)

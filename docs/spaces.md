@@ -18,7 +18,7 @@ Space {
 | 加入 | 加入插件（默认邀请码） | 不存在加入 |
 | 可见性 | private / unlisted / public | self / friends / public |
 | 路由 | `/c/<slug>` | `/h/<HC号>`（与 `/c/` 是两个独立命名空间） |
-| 插件 | 有 | 有（同一套 manifest；M2.5 起为个人博客与固定文字块） |
+| 插件 | 有 | 有（同一套 manifest；M2.5 起含博客/固定文字/图片/头部） |
 
 - `Membership.spaceId` 只在社区里存在；`getMembership(home.id, …)` 返回 `null`。
 - `Space.visibility` 是两种取值的并集，调用方按 `kind` 解释；社区相关判定仍走
@@ -77,8 +77,8 @@ HICOMU_DATA_DIR=/path/to/data node scripts/migrate-spaces.mjs
 家的首页和社区一样渲染**有序模块实例**，不再写死“头像 + 最新 6 篇”：
 
 - 默认模块：`space-header`（主人头像、家的名字、简介、可见性）+ 个人博客流。
-- 可加块：固定文字（多块、独立标题/对齐/字号/颜色）、更多博客流、头部等；在「主页布局
-  与主题」里添加/复制/排序/删除。
+- 可加块：固定文字（多块、独立标题/对齐/字号/颜色）、图片（每块一张，带说明）、更多
+  博客流、头部等；在「主页布局与主题」里添加/复制/排序/删除。
 - 博客未开启时：主人看到去设置的提示，朋友/访客看到「这个家还没有内容」。
 - 朋友与公开访客**只能看，不能写**；写文章、编辑、隐藏/恢复都只属于主人。
 
@@ -94,8 +94,10 @@ HICOMU_DATA_DIR=/path/to/data node scripts/migrate-spaces.mjs
 /h/<HC号>/settings/layout 主页布局与主题（拖拽 + 实时预览，主人）
 ```
 
-- 家插件白名单目前是 `space-header`、`blog` 与 `text-block`（`lib/homes.ts`）；
-  `feed` / `qa` / 群聊 / 加入插件不接受。`text-block` 是配置型插件：每个模块实例的
+- 家插件白名单目前是 `space-header`、`blog`、`text-block` 与 `image-block`
+  （`lib/homes.ts`）；`feed` / `qa` / 群聊 / 加入插件不接受。
+  `image-block` 与 `text-block` 一样是配置型模块：每块一张图，上传到本空间媒体目录。
+  `text-block` 是配置型插件：每个模块实例的
   `config` 存文字、对齐、字号、颜色，`title` 存可选标题（≤5000 字），没有内容行或独立
   页面；在布局页的块「设置」里编辑（不再内联），对读者空文字时整块不显示。
   `space-header` 是普通模块插件，可移除或换成 `hero / hc / compact` 样式。
@@ -132,6 +134,18 @@ HICOMU_DATA_DIR=/path/to/data node scripts/migrate-spaces.mjs
 - 不接受任意 CSS；样式只走受控字段（头部样式、文字对齐/字号/颜色、流列表/网格）。
 - 群聊引用插件内容的卡片仍未实现（M3/M4），见
   [`docs/customization.md`](customization.md)。
+
+## 个人内容搬家（v1，只博客）
+
+- 通道：`/me/content`「我的内容」；`/me` 有入口。列出你当前还能写的空间里的博客，以及
+  可搬去的家/社区（目标必须启用博客）。
+- **移动，不是复制**：源 Content 追加 `move` 事件，记 `movedAt/movedToSpaceId/
+  movedToContentId`；源列表、探索都过滤掉。作者打开旧链接看到「已搬到…」的墓碑，其他人 404。
+- 目标：自己的家，或自己已加入且启用博客的社区；源/目标不能相同。
+- 图片从源空间复制到目标空间并改写正文/附件 URL；源文件不回收。
+- 匿名、已隐藏、已搬过的内容不能搬；动态/问答暂不支持。
+- API：`POST /api/content/move { fromSpaceId, contentId, toSpaceId }`；数据层
+  `lib/move-blog.ts`；读取模型 `lib/personal-content.ts`。
 
 ## 回归
 

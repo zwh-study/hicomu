@@ -2272,6 +2272,28 @@ button.hc-back:hover { opacity: 1; }
 .hc-text-block-align { margin: 0; min-width: 120px; }
 .hc-text-block .hc-color-input { width: 38px; height: 28px; padding: 0; }
 
+/* Image module: one uploaded image per block. */
+.hc-image-block { display: flex; flex-direction: column; gap: 8px; }
+.hc-image-block img { display: block; width: 100%; height: auto; border-radius: 12px; }
+.hc-image-caption { font-size: 13px; opacity: .7; text-align: center; }
+.hc-image-block-preview {
+  max-width: 220px;
+  max-height: 160px;
+  object-fit: cover;
+  border-radius: 10px;
+}
+
+/* Personal content: move blog posts between the owner's spaces. */
+.hc-personal-content { display: flex; flex-direction: column; gap: 10px; }
+.hc-personal-content-row { display: flex; flex-direction: column; gap: 5px; }
+.hc-personal-content-head { display: flex; flex-direction: column; gap: 2px; }
+.hc-personal-content-title { font-weight: 600; font-size: 15px; }
+.hc-personal-content-excerpt { margin: 0; font-size: 13px; opacity: .7; }
+.hc-personal-content-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.hc-personal-content-actions .hc-input { flex: 1; min-width: 160px; margin: 0; }
+.hc-button-confirm { background: #dc2626; }
+.hc-button-confirm:hover { filter: brightness(1.05); }
+
 /* Friends page: username is an identifier, so it sits beside the display name quietly. */
 .hc-friend-id { margin-left: 6px; font-size: 12px; opacity: .45; font-weight: 400; }
 

@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { assertPluginEnabled } from '@/lib/plugins/host'
+import { getSpaceById } from '@/lib/communities'
 import { blogCover, blogExcerpt, getBlogPost, listBlogPosts } from '@/lib/blog'
 import { projectContent } from '@/lib/content'
 import { isLocalMedia } from './FeedComposer'
@@ -172,6 +173,38 @@ export async function SpaceBlogPost({
 
   const post = await getBlogPost(space.id, postId)
   if (!post || post.pluginId !== 'blog' || post.parentId) notFound()
+  const backHref = fromHome ? spaceBase : `${spaceBase}/blog`
+
+  // Moved rows are gone for everyone. The author gets a tombstone pointing at the new
+  // home; nobody else may confirm the old post existed.
+  if (post.movedAt) {
+    if (post.authorUsername !== viewer.username) notFound()
+    const destination = post.movedToSpaceId ? await getSpaceById(post.movedToSpaceId) : null
+    const href =
+      destination && post.movedToContentId
+        ? `${destination.kind === 'home' ? '/h' : '/c'}/${destination.slug}/blog/${post.movedToContentId}`
+        : null
+    return (
+      <section>
+        <div className="hc-page-head">
+          <BackLink fallback={backHref} label={fromHome ? space.name : '博客'} />
+        </div>
+        <div className="hc-card">
+          <p className="hc-home-note">
+            这篇博客已经搬到
+            {destination ? `「${destination.name}」` : '另一个空间'}。
+          </p>
+          {href ? (
+            <p className="hc-home-note">
+              <Link className="hc-text-button" href={href}>
+                打开新位置 →
+              </Link>
+            </p>
+          ) : null}
+        </div>
+      </section>
+    )
+  }
 
   // A hidden post is gone for readers (including its author); only moderators keep it,
   // because they are the ones who can restore it.
@@ -179,7 +212,6 @@ export async function SpaceBlogPost({
 
   const view = await projectContent(post, viewer, space, membership)
   const images = view.media.filter((url) => isLocalMedia(url, space.id))
-  const backHref = fromHome ? spaceBase : `${spaceBase}/blog`
 
   return (
     <section>
@@ -229,6 +261,11 @@ export async function SpaceBlogPost({
               href={`${spaceBase}/blog/${view.id}/edit${fromHome ? '?from=home' : ''}`}
             >
               编辑
+            </Link>
+          ) : null}
+          {view.mine && !view.hiddenAt ? (
+            <Link className="hc-text-button" href="/me/content">
+              搬到…
             </Link>
           ) : null}
           <BlogPostActions
@@ -296,9 +333,9 @@ export async function SpaceBlogEdit({
   if (!plugin) notFound()
 
   const post = await getBlogPost(space.id, postId)
-  // Editing is authorship-only, and a hidden post has no edit affordance.
+  // Editing is authorship-only, and a hidden or moved post has no edit affordance.
   if (!post || post.pluginId !== 'blog' || post.parentId) notFound()
-  if (post.authorUsername !== viewer.username || post.hiddenAt) notFound()
+  if (post.authorUsername !== viewer.username || post.hiddenAt || post.movedAt) notFound()
 
   return (
     <section>
