@@ -4,23 +4,22 @@ import { useActionState, useState } from 'react'
 import { createHomeAction, type CreateHomeState } from '@/lib/actions/home'
 
 /**
- * Create the user's home. One per account; the slug shares the community namespace.
+ * Create the user's home. One per account; the address follows the HC号 and is not
+ * editable.
  *
  * The submit path is a Server Action (not a fetch) on purpose: its `revalidatePath('/me')`
  * is what invalidates the client Router Cache, so going back to 我的 after creating a
- * home shows the new row instead of the stale create form. M1.5 only needs the
- * container; the home portal and its plugins come in M2.5.
+ * home shows the new row instead of the stale create form.
  */
-export function CreateHomeForm({ defaultName, defaultSlug }: { defaultName: string; defaultSlug: string }) {
+export function CreateHomeForm({ defaultName, homeSlug }: { defaultName: string; homeSlug: string }) {
   const [name, setName] = useState(defaultName)
-  const [slug, setSlug] = useState(defaultSlug)
   const [visibility, setVisibility] = useState<'self' | 'friends' | 'public'>('self')
   const [state, formAction, pending] = useActionState<CreateHomeState, FormData>(createHomeAction, {})
 
   return (
     <section className="hc-card">
       <h2 className="hc-section-title">我的家</h2>
-      <p className="hc-hint">每个账号一个家。家和社区用同一套容器，只是家没有成员表。</p>
+      <p className="hc-hint">每个账号一个家，用来展示你的个人内容。</p>
       <form className="hc-form hc-home-form" action={formAction}>
         <label className="hc-field">
           <span>家的名字</span>
@@ -35,18 +34,9 @@ export function CreateHomeForm({ defaultName, defaultSlug }: { defaultName: stri
         </label>
         <label className="hc-field">
           <span>地址</span>
-          <span className="hc-home-slug">
-            <span className="hc-hint">/h/</span>
-            <input
-              className="hc-input"
-              name="slug"
-              value={slug}
-              maxLength={32}
-              onChange={(event) => setSlug(event.target.value)}
-              placeholder="letters-numbers-dash"
-            />
-          </span>
+          <input className="hc-input hc-readonly" value={`/h/${homeSlug}`} readOnly aria-readonly="true" />
         </label>
+        <p className="hc-hint">地址跟随你的 HC号，不可修改。</p>
         <label className="hc-field">
           <span>谁可以看</span>
           <select
@@ -56,7 +46,7 @@ export function CreateHomeForm({ defaultName, defaultSlug }: { defaultName: stri
             onChange={(event) => setVisibility(event.target.value as 'self' | 'friends' | 'public')}
           >
             <option value="self">仅自己</option>
-            <option value="friends">朋友（有私聊关系的人）</option>
+            <option value="friends">朋友</option>
             <option value="public">公开</option>
           </select>
         </label>
@@ -65,7 +55,7 @@ export function CreateHomeForm({ defaultName, defaultSlug }: { defaultName: stri
             {state.error}
           </p>
         ) : null}
-        <button className="hc-button" type="submit" disabled={pending || !slug.trim()}>
+        <button className="hc-button" type="submit" disabled={pending}>
           {pending ? '创建中…' : '创建我的家'}
         </button>
       </form>

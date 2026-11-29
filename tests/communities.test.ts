@@ -9,6 +9,7 @@ import {
   createHome,
   getCommunityById,
   getCommunityBySlug,
+  getHomeBySlug,
   getHomeForUser,
   getMembership,
   getSpaceBySlug,
@@ -114,22 +115,39 @@ describe('communities', () => {
 })
 
 describe('spaces (M1.5)', () => {
-  it('creates a home with no membership table, one per user, sharing the slug namespace', async () => {
-    const home = await createHome({ owner: 'alice', name: 'Alice Home', slug: 'alice-home' })
+  it('creates a home whose address follows the HC号, one per user, separate from /c names', async () => {
+    const home = await createHome({ owner: 'alice', name: 'Alice Home' })
     expect(home.kind).toBe('home')
+    expect(home.slug).toBe('alice')
     expect(home.visibility).toBe('self')
     expect(await getMembership(home.id, 'alice')).toBeNull()
     expect((await getHomeForUser('alice'))?.id).toBe(home.id)
-    expect((await getSpaceBySlug('alice-home'))?.id).toBe(home.id)
+    expect((await getSpaceBySlug('alice'))?.id).toBe(home.id)
+    expect((await getHomeBySlug('alice'))?.id).toBe(home.id)
     // `/c/<home>` must not resolve as a community.
-    expect(await getCommunityBySlug('alice-home')).toBeNull()
+    expect(await getCommunityBySlug('alice')).toBeNull()
 
-    await expect(createHome({ owner: 'alice', slug: 'second-home' })).rejects.toThrow('home_exists')
-    await expect(createHome({ owner: 'bob', slug: 'alice-home' })).rejects.toThrow('slug_taken')
+    await expect(createHome({ owner: 'alice' })).rejects.toThrow('home_exists')
 
-    const community = await createCommunity({ owner: 'bob', name: 'Bob Comm', slug: 'bob-community' })
-    await expect(createHome({ owner: 'alice', slug: 'bob-community' })).rejects.toThrow('slug_taken')
+    // `/c/<slug>` and `/h/<slug>` are separate namespaces: a community slug does not
+    // block the owner's home address (and each lookup only sees its own kind).
+    const community = await createCommunity({ owner: 'bob', name: 'Bob Comm', slug: 'bob' })
+    const bobHome = await createHome({ owner: 'bob' })
+    expect((await getCommunityBySlug('bob'))?.id).toBe(community.id)
+    expect((await getHomeBySlug('bob'))?.id).toBe(bobHome.id)
     expect((await loadCommunities()).map((space) => space.id)).toEqual([community.id])
+  })
+
+  it('allows an underscore HC号 as the home address', async () => {
+    await createUser({
+      username: 'alice_1',
+      password: 'password123',
+      displayName: 'Alice One',
+      avatarColor: '#3b82f6',
+    })
+    const home = await createHome({ owner: 'alice_1' })
+    expect(home.slug).toBe('alice_1')
+    expect((await getHomeBySlug('alice_1'))?.id).toBe(home.id)
   })
 
   it('enforces home visibility: owner, friends, public, none', async () => {
@@ -138,7 +156,7 @@ describe('spaces (M1.5)', () => {
     await addMember(community.id, 'bob')
     await addFriend('alice', 'bob', community.id)
 
-    const home = await createHome({ owner: 'alice', slug: 'alice-home', visibility: 'friends' })
+    const home = await createHome({ owner: 'alice', visibility: 'friends' })
     const alice = (await findUser('alice'))!
     const bob = (await findUser('bob'))!
     const carol = (await findUser('carol'))!

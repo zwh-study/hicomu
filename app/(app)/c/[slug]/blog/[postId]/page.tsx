@@ -8,14 +8,19 @@ import { projectContent } from '@/lib/content'
 import { isLocalMedia } from '@/components/FeedComposer'
 import { MarkdownBody } from '@/components/MarkdownBody'
 import { BlogPostActions } from '@/components/BlogPostActions'
+import { Avatar } from '@/components/Avatar'
 
 export default async function BlogPostPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string; postId: string }>
+  searchParams: Promise<{ from?: string | string[] }>
 }) {
   const user = await requireUser()
   const { slug, postId } = await params
+  const { from: rawFrom } = await searchParams
+  const fromHome = (Array.isArray(rawFrom) ? rawFrom[0] : rawFrom) === 'home'
   const community = await getCommunityBySlug(slug)
   if (!community || community.hiddenAt) notFound()
 
@@ -38,8 +43,8 @@ export default async function BlogPostPage({
   return (
     <section>
       <div className="hc-page-head">
-        <Link className="hc-back" href={`/c/${community.slug}/blog`}>
-          ← 博客
+        <Link className="hc-back" href={fromHome ? `/c/${community.slug}` : `/c/${community.slug}/blog`}>
+          {fromHome ? `← ${community.name}` : '← 博客'}
         </Link>
       </div>
 
@@ -47,6 +52,14 @@ export default async function BlogPostPage({
       <header className="hc-blog-post-head">
         <h1 className="hc-blog-post-title">{view.title ?? '（无标题）'}</h1>
         <p className="hc-blog-post-meta">
+          {!view.anonymous ? (
+            <Avatar
+              name={view.authorName ?? '匿名'}
+              color={view.authorColor ?? '#64748b'}
+              image={view.authorImage}
+              size={22}
+            />
+          ) : null}
           <span>{view.authorName ?? '匿名'}</span>
           <time dateTime={new Date(view.createdAt).toISOString()} suppressHydrationWarning>
             {new Date(view.createdAt).toLocaleString()}
@@ -62,14 +75,17 @@ export default async function BlogPostPage({
       {images.length > 0 ? (
         <div className="hc-post-media">
           {images.map((url) => (
-            <img key={url} src={url} alt="" className="hc-post-image" loading="lazy" />
+            <img key={url} src={url} alt="" className="hc-post-image" loading="lazy" data-hc-lightbox />
           ))}
         </div>
       ) : null}
 
       <footer className="hc-blog-post-foot">
         {view.mine && !view.hiddenAt ? (
-          <Link className="hc-text-button" href={`/c/${community.slug}/blog/${view.id}/edit`}>
+          <Link
+            className="hc-text-button"
+            href={`/c/${community.slug}/blog/${view.id}/edit${fromHome ? '?from=home' : ''}`}
+          >
             编辑
           </Link>
         ) : null}
@@ -80,6 +96,7 @@ export default async function BlogPostPage({
           mine={view.mine}
           canModerate={canModerate}
           hidden={Boolean(view.hiddenAt)}
+          deleteHref={fromHome ? `/c/${community.slug}` : `/c/${community.slug}/blog`}
         />
       </footer>
       </article>

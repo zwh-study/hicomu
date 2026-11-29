@@ -30,6 +30,15 @@ npm run invite
 
 把打印出的码填进 `/register`。
 
+## HC号与用户名
+
+- **HC号**：唯一账号 ID（内部仍是 `username`），注册时选定，不可修改。
+- **用户名**：对外展示的名字（内部仍是 `displayName`），可修改，全站唯一。
+- 两者共用一套登录命名空间：登录时填 **HC号或用户名** 都可以，大小写不敏感。
+- 注册时用户名可留空，默认等于 HC号；如果该名字已被占用，需要另填一个。
+- 存量数据不迁移：现有 `username` 就是 HC号，现有 `displayName` 就是用户名。
+  历史重名可能还存在；用重名登录会提示改用 HC号，之后改名时逐步收敛。
+
 ## Test
 
 ```bash
@@ -81,8 +90,9 @@ SKIP (manual)  8. theme switch changes tokens
 M1.5 起，社区和家是同一个 `Space` 对象，`kind` 区分：
 
 - `kind: 'community'`：有成员表、加入插件、`private / unlisted / public` 可见性；路由 `/c/<slug>`。
-- `kind: 'home'`：只有主人、没有成员表、`self / friends / public` 可见性；路由 `/h/<slug>`。
-  朋友判定复用私聊关系表，不另建好友系统。家的门户与插件在 M2.5 接入。
+- `kind: 'home'`：只有主人、没有成员表、`self / friends / public` 可见性；地址固定跟随主人的
+  HC号，路由 `/h/<HC号>`，不可自定义。朋友判定复用私聊关系表，不另建好友系统。
+  家的门户与插件在 M2.5 接入。
 
 数据落在 `data/spaces/<id>/`，索引是 `data/spaces.json`（旧的 `data/communities/` +
 `data/communities.json` 已废弃）。从 M1 数据升级：
@@ -102,7 +112,7 @@ HICOMU_DATA_DIR=/path/to/data node scripts/migrate-spaces.mjs
   同一套导航），未登录也能看。匿名内容永不能公开；社区切回私密后旧公开内容立即下线。
   设置里可以关掉探索。
 
-个人资料（显示名、头像颜色、可上传压缩头像）有独立 URL `/me/profile`；外观与探索开关
+个人资料（用户名、头像颜色、可上传压缩头像）有独立 URL `/me/profile`；外观与探索开关
 在「我的 → 设置」。头像图片与颜色全站同一个 `Avatar` 渲染器。
 
 细节与安全边界见 [`docs/social.md`](docs/social.md)；导航/游客/主题规则见 [`docs/interface.md`](docs/interface.md)。
@@ -123,11 +133,21 @@ HICOMU_DATA_DIR=/path/to/data node scripts/migrate-spaces.mjs
 M2 的测试在 `tests/blog.test.ts`、`tests/qa.test.ts`、`tests/templates.test.ts`、
 `tests/m2-routes.test.ts`；加入插件的用例在 `tests/joins.test.ts`。
 
-## 社区自定义（设定，未实现）
+## 社区主页形态（M2.6，视觉+布局已实现）
 
-主界面可以插入插件信息流（动态/问答/博客/小程序）并选择预设布局；群聊可以发本社区
-插件内容的引用卡片（小程序/问答/动态/接龙）。方向、边界与里程碑关系见
-[`docs/customization.md`](docs/customization.md)。
+社区主页不再是写死的一种样子：`SpaceManifest.portal` 可选四种形态
+`entry / stream / grid / hc`，旧的 `layout: string[]` 仍然兼容并由 `portal` 同步维护。
+
+- `entry`：原来的插件入口列表（仍是可选形态之一）。
+- `stream` / `grid`：单列/双列嵌入插件内容流。
+- `hc`：HC 博客流形态（品牌条 + 封面网格 + 问答货架），M3 的社区 #1 会用这个预设。
+- 设置 → 主页布局：选形态、每个插件切入口/信息流、调顺序和条数；模板导出/导入带 `portal`。
+- 主页读取复用内核 `listContentView` 的可见性/匿名投影，一次 `loadUsers()` 解析用户名。
+
+**范围边界**：M2.6 只做视觉+布局；分类、关注、点赞/评论、多级可见性、搜索排序等
+HC 功能全部记在设计文档 §13 backlog，不在 M2.6 做。群聊插件卡片仍未实现（M3/M4）。
+**M2.5 是个人「家」，不是 M3 的前置；M3 的前置是 M2.6。** 细节见
+[`docs/customization.md`](docs/customization.md) 和 [`docs/spaces.md`](docs/spaces.md)。
 
 ## 会话（私聊 / 群聊）的实现说明
 
@@ -139,7 +159,7 @@ M2 的测试在 `tests/blog.test.ts`、`tests/qa.test.ts`、`tests/templates.tes
 
 ## 登录失败限流
 
-同一 IP + 同一用户名，10 分钟内失败 5 次即返回 `429` 并带 `Retry-After`；成功登录会清零。
+同一 IP + 同一登录标识（HC号或用户名），10 分钟内失败 5 次即返回 `429` 并带 `Retry-After`；成功登录会清零。
 计数落盘在 `data/login-attempts.jsonl`，重启不清零。
 
 默认**不信任** `x-forwarded-for`（攻击者可以伪造它绕过限流）。部署在反向代理后面时设：

@@ -9,6 +9,7 @@ import type {
   JoinRequest,
   Membership,
   PluginManifest,
+  PortalPreset,
   Report,
 } from '@/lib/types'
 import { compressAvatarImage } from '@/lib/image-compress'
@@ -16,6 +17,14 @@ import { isCommunityMediaUrl } from '@/lib/media-url'
 import { Avatar } from './Avatar'
 
 type Member = Membership & { displayName: string }
+type PortalModuleDraft = {
+  pluginId: string
+  name: string
+  mode: 'entry' | 'stream'
+  limit: number
+}
+
+const STREAMABLE_PLUGINS = new Set(['feed', 'blog', 'qa'])
 
 /** The API answers `{error, message}`; `message` is already user-facing Chinese. */
 async function errorText(res: Response, fallback: string): Promise<string> {
@@ -100,6 +109,8 @@ export function CommunitySettings({
   inviteCodes,
   joinPluginId,
   joinRequests,
+  portalPreset,
+  portalModules,
   members,
   plugins,
   availablePlugins,
@@ -110,6 +121,8 @@ export function CommunitySettings({
   inviteCodes: InviteCode[]
   joinPluginId: string
   joinRequests: (JoinRequest & { displayName: string })[]
+  portalPreset: PortalPreset
+  portalModules: PortalModuleDraft[]
   members: Member[]
   plugins: { plugin: PluginManifest; enabled: boolean }[]
   availablePlugins: PluginManifest[]
@@ -124,6 +137,8 @@ export function CommunitySettings({
   const [invites, setInvites] = useState(inviteCodes)
   const [joinMode, setJoinMode] = useState(joinPluginId)
   const [requests, setRequests] = useState(joinRequests)
+  const [homePreset, setHomePreset] = useState<PortalPreset>(portalPreset)
+  const [homeModules, setHomeModules] = useState<PortalModuleDraft[]>(portalModules)
   const [pluginStates, setPluginStates] = useState(plugins)
   const [library, setLibrary] = useState(availablePlugins)
   const [minted, setMinted] = useState('')
@@ -316,6 +331,13 @@ export function CommunitySettings({
       }
       setLibrary((current) => current.filter((item) => item.id !== plugin.id))
       setPluginStates((current) => [...current, { plugin, enabled: true }])
+      if (plugin.id !== 'chat' && plugin.surfaces.some((surface) => surface.type === 'home-module')) {
+        setHomeModules((current) =>
+          current.some((module) => module.pluginId === plugin.id)
+            ? current
+            : [...current, { pluginId: plugin.id, name: plugin.name, mode: 'entry', limit: 5 }],
+        )
+      }
       setMessage(`已安装「${plugin.name}」`)
       router.refresh()
     } catch {
@@ -323,6 +345,65 @@ export function CommunitySettings({
     } finally {
       setBusy('')
     }
+  }
+
+  async function savePortal() {
+    clearStatus()
+    setBusy('portal')
+    try {
+      const res = await fetch(`/api/communities/${community.id}/portal`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          portal: {
+            preset: homePreset,
+            modules: homeModules.map((module) => ({
+              pluginId: module.pluginId,
+              mode: module.mode,
+              limit: module.limit,
+            })),
+          },
+        }),
+      })
+      if (!res.ok) {
+        setError(await errorText(res, '主页布局保存失败'))
+        return
+      }
+      setMessage('主页布局已保存')
+      router.refresh()
+    } catch {
+      setError('网络异常，请稍后再试')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  function setModuleMode(pluginId: string, mode: 'entry' | 'stream') {
+    setHomeModules((current) =>
+      current.map((module) =>
+        module.pluginId === pluginId
+          ? { ...module, mode: mode === 'stream' && STREAMABLE_PLUGINS.has(pluginId) ? 'stream' : 'entry' }
+          : module,
+      ),
+    )
+  }
+
+  function setModuleLimit(pluginId: string, raw: string) {
+    const parsed = Number.parseInt(raw, 10)
+    const limit = Number.isFinite(parsed) ? Math.max(1, Math.min(20, parsed)) : 5
+    setHomeModules((current) =>
+      current.map((module) => (module.pluginId === pluginId ? { ...module, limit } : module)),
+    )
+  }
+
+  function moveModule(index: number, delta: -1 | 1) {
+    setHomeModules((current) => {
+      const target = index + delta
+      if (target < 0 || target >= current.length) return current
+      const next = [...current]
+      ;[next[index], next[target]] = [next[target], next[index]]
+      return next
+    })
   }
 
   async function changeJoinMode(next: string) {
@@ -450,7 +531,7 @@ export function CommunitySettings({
         <button className="hc-button" type="button" onClick={saveInfo} disabled={busy !== ''}>
           保存
         </button>
-        <p className="hc-hint">社区地址 /c/{community.slug} 创建后不可修改。</p>
+        <p className="hc-hint">地址创建后不可修改。</p>
       </section>
 
       <section className="hc-card">
@@ -490,9 +571,7 @@ export function CommunitySettings({
             ) : null}
           </div>
         </div>
-        <p className="hc-hint">
-          会压到 512px / 约 256KB；显示在切换器、消息列表和社区页。没有图片时用主题色 + 名字首字。
-        </p>
+        <p className="hc-hint">显示在切换器、消息列表和社区主页。</p>
       </section>
 
       <section className="hc-card">
@@ -522,18 +601,101 @@ export function CommunitySettings({
       </section>
 
       <section className="hc-card">
+        <h2 className="hc-section-title">主页布局</h2>
+        <p className="hc-hint">选择社区主页的展示方式。</p>
+        <label className="hc-field">
+          形式
+          <select
+            className="hc-input"
+            value={homePreset}
+            onChange={(event) => setHomePreset(event.target.value as PortalPreset)}
+          >
+            <option value="entry">入口列表</option>
+            <option value="stream">单列信息流</option>
+            <option value="grid">双列卡片</option>
+            <option value="hc">HC 博客流</option>
+          </select>
+        </label>
+
+        {homeModules.length === 0 ? (
+          <p className="hc-hint">还没有可排列的模块。</p>
+        ) : (
+          <ul className="hc-plain-list">
+            {homeModules.map((module, index) => (
+              <li key={module.pluginId} className="hc-portal-settings-row">
+                <span className="hc-portal-settings-name">{module.name}</span>
+                <select
+                  className="hc-input hc-portal-mode"
+                  value={module.mode}
+                  aria-label={`${module.name} 的呈现方式`}
+                  onChange={(event) =>
+                    setModuleMode(module.pluginId, event.target.value === 'stream' ? 'stream' : 'entry')
+                  }
+                >
+                  <option value="entry">入口</option>
+                  {STREAMABLE_PLUGINS.has(module.pluginId) ? <option value="stream">信息流</option> : null}
+                </select>
+                {module.mode === 'stream' ? (
+                  <label className="hc-portal-limit">
+                    显示
+                    <input
+                      className="hc-input"
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={module.limit}
+                      aria-label={`${module.name} 显示条数`}
+                      onChange={(event) => setModuleLimit(module.pluginId, event.target.value)}
+                    />
+                    条
+                  </label>
+                ) : null}
+                <span className="hc-inline-confirm">
+                  <button
+                    className="hc-text-button"
+                    type="button"
+                    disabled={index === 0}
+                    aria-label={`${module.name} 上移`}
+                    onClick={() => moveModule(index, -1)}
+                  >
+                    ↑
+                  </button>
+                  <button
+                    className="hc-text-button"
+                    type="button"
+                    disabled={index === homeModules.length - 1}
+                    aria-label={`${module.name} 下移`}
+                    onClick={() => moveModule(index, 1)}
+                  >
+                    ↓
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <button
+          className="hc-button"
+          type="button"
+          onClick={savePortal}
+          disabled={busy === 'portal'}
+        >
+          {busy === 'portal' ? '保存中…' : '保存主页布局'}
+        </button>
+      </section>
+
+      <section className="hc-card">
         <h2 className="hc-section-title">模板</h2>
         <p className="hc-hint">
-          导出社区的结构：插件、配置、布局与主题。不含成员、内容、媒体或私聊。
+          只导出结构，不含成员、内容和聊天记录；创建社区时可导入这份文件。
         </p>
         <a
           className="hc-button hc-template-export"
           href={`/api/communities/${community.id}/template`}
           download
         >
-          导出结构（JSON）
+          导出结构文件
         </a>
-        <p className="hc-hint">在「创建或加入社区」页面可以导入这份 JSON 建一个新社区。</p>
       </section>
 
       <section className="hc-card">
@@ -557,10 +719,7 @@ export function CommunitySettings({
           </select>
         </label>
         <p className="hc-hint">
-          邀请码：凭码加入。申请审批：填写申请，站长或管理员通过后加入。开放加入：点一下就能进。
-        </p>
-        <p className="hc-hint">
-          私密社区只认带邀请参数的链接（`?invite=`），开放加入通常配合「非公开」或「公开」使用。
+          邀请码：凭码加入；申请审批：通过后加入；开放加入：点一下就进。私密社区建议用邀请码。
         </p>
       </section>
 
@@ -574,7 +733,7 @@ export function CommunitySettings({
                 <li key={request.id} className="hc-join-request-row">
                   <span className="hc-member-identity">
                     <span className="hc-member-name">{request.displayName}</span>
-                    <span className="hc-member-username">@{request.username}</span>
+                    <span className="hc-member-username">HC号：{request.username}</span>
                   </span>
                   <span className="hc-join-request-message">
                     {request.message || '（没有留言）'}
@@ -606,7 +765,7 @@ export function CommunitySettings({
       {joinMode === 'invite-code' ? (
       <section className="hc-card">
         <h2 className="hc-section-title">邀请码</h2>
-        <p className="hc-hint">成员凭邀请码加入。每个邀请码有有效期与使用次数上限。</p>
+        <p className="hc-hint">生成邀请码发给成员。</p>
         <button className="hc-button" type="button" onClick={mint}>
           生成邀请码
         </button>
@@ -636,7 +795,8 @@ export function CommunitySettings({
 
       <section className="hc-card">
         <h2 className="hc-section-title">插件</h2>
-        <p className="hc-hint">停用插件会把它从社区主页与成员导航中隐藏；核心插件不能停用。</p>
+        <p className="hc-hint">停用后入口会隐藏，数据保留。</p>
+        <div className="hc-settings-scroll">
         {manageablePlugins.map(({ plugin, enabled }) => (
           <div key={plugin.id} className="hc-plugin-row">
             <label className="hc-checkbox hc-plugin-label">
@@ -672,30 +832,33 @@ export function CommunitySettings({
             ) : null}
           </div>
         ))}
+        </div>
       </section>
 
       <section className="hc-card">
         <h2 className="hc-section-title">可安装插件</h2>
-        <p className="hc-hint">安装后会出现在社区主页与成员导航里，也可以随时停用。</p>
+        <p className="hc-hint">安装后会出现在主页和导航中。</p>
         {library.length === 0 ? (
           <p className="hc-hint">官方插件都装好了。</p>
         ) : (
-          library.map((plugin) => (
-            <div key={plugin.id} className="hc-plugin-row">
-              <span className="hc-plugin-label">
-                {plugin.name}
-                <span className="hc-hint"> · {plugin.description}</span>
-              </span>
-              <button
-                className="hc-text-button"
-                type="button"
-                disabled={busy === `install:${plugin.id}`}
-                onClick={() => void installAvailable(plugin)}
-              >
-                {busy === `install:${plugin.id}` ? '安装中…' : '安装'}
-              </button>
-            </div>
-          ))
+          <div className="hc-settings-scroll">
+            {library.map((plugin) => (
+              <div key={plugin.id} className="hc-plugin-row">
+                <span className="hc-plugin-label">
+                  {plugin.name}
+                  <span className="hc-hint"> · {plugin.description}</span>
+                </span>
+                <button
+                  className="hc-text-button"
+                  type="button"
+                  disabled={busy === `install:${plugin.id}`}
+                  onClick={() => void installAvailable(plugin)}
+                >
+                  {busy === `install:${plugin.id}` ? '安装中…' : '安装'}
+                </button>
+              </div>
+            ))}
+          </div>
         )}
       </section>
 
@@ -707,7 +870,7 @@ export function CommunitySettings({
               <li key={member.username} className="hc-member-row">
                 <span className="hc-member-identity">
                   <span className="hc-member-name">{member.displayName}</span>
-                  <span className="hc-member-username">@{member.username}</span>
+                  <span className="hc-member-username">HC号：{member.username}</span>
                 </span>
                 <span className="hc-member-role">{roleLabel(member.role)}</span>
                 {member.role === 'owner' ? null : (
@@ -736,7 +899,7 @@ export function CommunitySettings({
           })}
         </ul>
         {isOwner ? (
-          <p className="hc-hint">转让站长是不可撤销的操作：你会变为管理员，对方成为站长。</p>
+          <p className="hc-hint">转让后你会变为管理员，且不可撤销。</p>
         ) : null}
       </section>
 

@@ -20,6 +20,7 @@ export async function listQaQuestions(input: {
   membership: Membership
   limit?: number
   before?: number
+  users?: Map<string, User>
 }): Promise<QaQuestionView[]> {
   const questions = await listContentView({
     community: input.community,
@@ -29,6 +30,7 @@ export async function listQaQuestions(input: {
     limit: input.limit,
     before: input.before,
     parentId: null,
+    users: input.users,
   })
   const moderator = canModerate(input.community, input.membership)
   const all = await loadContent(input.community.id, 'qa')

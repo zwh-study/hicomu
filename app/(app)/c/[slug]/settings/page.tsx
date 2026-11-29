@@ -12,6 +12,7 @@ import {
 } from '@/lib/plugins/host'
 import { listReports } from '@/lib/reports'
 import { officialPlugins } from '@/lib/plugins/registry'
+import { effectivePreset, resolvePortalModules } from '@/lib/portal'
 import { loadUsers } from '@/lib/users'
 import { CommunitySettings } from '@/components/CommunitySettings'
 
@@ -55,14 +56,23 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
       !plugin.core,
   )
 
+  const manifest = await loadCommunityManifest(community.id)
+
   // The active join plugin drives which join section the settings page shows. A manifest
   // with no usable join install renders the queue but no active mode; switching fixes it.
   let activeJoinPlugin = ''
   try {
-    activeJoinPlugin = joinPluginId(await loadCommunityManifest(community.id))
+    activeJoinPlugin = joinPluginId(manifest)
   } catch {
     activeJoinPlugin = ''
   }
+  const portalPreset = effectivePreset(manifest)
+  const portalModules = resolvePortalModules(manifest, []).map((module) => ({
+    pluginId: module.plugin.id,
+    name: module.plugin.name,
+    mode: module.mode,
+    limit: module.limit,
+  }))
   const joinRequests = (await listJoinRequests(community.id)).map((request) => ({
     ...request,
     displayName: users.get(request.username)?.displayName ?? request.username,
@@ -82,6 +92,8 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
         inviteCodes={await listInvites(community.id)}
         joinPluginId={activeJoinPlugin}
         joinRequests={joinRequests}
+        portalPreset={portalPreset}
+        portalModules={portalModules}
         members={members}
         plugins={plugins}
         availablePlugins={availablePlugins}

@@ -56,8 +56,8 @@ export function LoginForm() {
           className="hc-input"
           value={username}
           onChange={(event) => setUsername(event.target.value)}
-          placeholder="username"
-          aria-label="username"
+          placeholder="HC号或用户名"
+          aria-label="HC号或用户名"
           autoComplete="username"
           autoCapitalize="none"
           spellCheck={false}
@@ -80,6 +80,7 @@ export function LoginForm() {
           {busy ? '登录中…' : '登录'}
         </button>
       </form>
+      <p className="hc-hint">HC号和用户名都可以登录。</p>
       <p className="hc-hint">
         还没有账号？
         <Link className="hc-link" href="/register">

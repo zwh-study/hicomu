@@ -91,6 +91,17 @@ function EdIcon({ kind }: { kind: FormatKey | 'image' | 'preview' | 'edit' }) {
   }
 }
 
+function outlineOf(body: string): { offset: number; level: number; text: string }[] {
+  const out: { offset: number; level: number; text: string }[] = []
+  let offset = 0
+  for (const line of body.split('\n')) {
+    const match = /^(#{1,6})\s+(.+)$/.exec(line)
+    if (match) out.push({ offset, level: match[1].length, text: match[2].trim() })
+    offset += line.length + 1
+  }
+  return out
+}
+
 const TOOLS: { key: FormatKey; label: string; title: string }[][] = [
   [
     { key: 'bold', label: '粗体', title: '加粗（⌘B / Ctrl+B）' },
@@ -117,6 +128,7 @@ export function BlogEditor({
   initialMedia = [],
   initialVisibility = 'members',
   supportsPublic = false,
+  from,
 }: {
   spaceId: string
   slug: string
@@ -126,10 +138,13 @@ export function BlogEditor({
   initialMedia?: string[]
   initialVisibility?: 'members' | 'public'
   supportsPublic?: boolean
+  /** Preserve "entered from the community home" through publish/save. */
+  from?: 'home'
 }) {
   const editing = Boolean(postId)
   const [title, setTitle] = useState(initialTitle)
   const [body, setBody] = useState(initialBody)
+  const outline = outlineOf(body)
   const [visibility, setVisibility] = useState<'members' | 'public'>(initialVisibility)
   const [preview, setPreview] = useState(false)
   const [error, setError] = useState('')
@@ -238,6 +253,16 @@ export function BlogEditor({
     }
   }
 
+  function jumpToHeading(offset: number) {
+    setPreview(false)
+    requestAnimationFrame(() => {
+      const el = bodyRef.current
+      if (!el) return
+      el.focus()
+      el.setSelectionRange(offset, offset)
+    })
+  }
+
   async function uploadImages(files: FileList | File[] | null) {
     if (!files) return
     const chosen = Array.from(files).slice(0, MAX_MEDIA)
@@ -293,7 +318,8 @@ export function BlogEditor({
       const data = (await res.json().catch(() => null)) as { item?: { id?: string } } | null
       const id = data?.item?.id
       if (!editing) saveDraft(spaceId, null)
-      router.push(id ? `/c/${slug}/blog/${id}` : `/c/${slug}/blog`)
+      const suffix = from === 'home' ? '?from=home' : ''
+      router.push(id ? `/c/${slug}/blog/${id}${suffix}` : `/c/${slug}/blog`)
       router.refresh()
     } catch {
       setError('发布失败，请稍后再试')
@@ -371,6 +397,7 @@ export function BlogEditor({
         />
       </div>
 
+      <div className="hc-ed-frame">
       <div className="hc-ed-canvas">
         <input
           className="hc-ed-title"
@@ -442,7 +469,7 @@ export function BlogEditor({
         {editing && initialMedia.length > 0 ? (
           <div className="hc-post-media">
             {initialMedia.map((url) => (
-              <img key={url} src={url} alt="" className="hc-post-image" loading="lazy" />
+              <img key={url} src={url} alt="" className="hc-post-image" loading="lazy" data-hc-lightbox />
             ))}
           </div>
         ) : null}
@@ -456,6 +483,25 @@ export function BlogEditor({
             </button>
           ) : null}
         </div>
+      </div>
+
+      <aside className="hc-ed-outline" aria-label="大纲">
+        <div className="hc-ed-outline-title">大纲</div>
+        {outline.length === 0 ? (
+          <p className="hc-ed-outline-empty">用 ## 写小标题，这里会自动生成目录。</p>
+        ) : (
+          outline.map((heading, index) => (
+            <button
+              key={`${heading.offset}-${index}`}
+              type="button"
+              className={`hc-ed-outline-item hc-ed-outline-l${Math.min(heading.level, 3)}`}
+              onClick={() => jumpToHeading(heading.offset)}
+            >
+              {heading.text}
+            </button>
+          ))
+        )}
+      </aside>
       </div>
     </section>
   )

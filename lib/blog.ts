@@ -1,4 +1,5 @@
 import { createContent, listContentView, loadContent, updateContent } from './content'
+import { isCommunityMediaUrl } from './media-url'
 import type { Content, ContentView, ContentVisibility, Membership, PluginManifest, Space, User } from './types'
 
 /**
@@ -15,6 +16,7 @@ export async function listBlogPosts(input: {
   membership?: Membership | null
   limit?: number
   before?: number
+  users?: Map<string, User>
 }): Promise<ContentView[]> {
   return listContentView({
     community: input.community,
@@ -24,6 +26,7 @@ export async function listBlogPosts(input: {
     limit: input.limit,
     before: input.before,
     parentId: null,
+    users: input.users,
   })
 }
 
@@ -70,6 +73,17 @@ export async function updateBlogPost(input: {
     body: input.body,
     format: 'markdown',
   })
+}
+
+/**
+ * The first image a blog card can use as a cover: an uploaded attachment, or the first
+ * local Markdown image. Foreign URLs are ignored — the feed must not embed them.
+ */
+export function blogCover(post: { body: string; media: string[] }, spaceId: string): string | null {
+  const attached = post.media.find((url) => isCommunityMediaUrl(url, spaceId))
+  if (attached) return attached
+  const match = /!\[[^\]]*\]\(([^)\s]+)\)/.exec(post.body)
+  return match && isCommunityMediaUrl(match[1], spaceId) ? match[1] : null
 }
 
 /** A plain-text teaser for cards. Markdown markers are stripped, not rendered. */

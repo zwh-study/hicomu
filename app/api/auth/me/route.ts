@@ -12,7 +12,7 @@ export async function GET(request: Request) {
   }
 }
 
-/** Edit display name / avatar colour. The image is uploaded through /api/avatars. */
+/** Edit 用户名 (displayName) / avatar colour. The image is uploaded through /api/avatars. */
 export async function PATCH(request: Request) {
   try {
     assertSameOrigin(request)
@@ -45,7 +45,8 @@ export async function PATCH(request: Request) {
     return json({ user: publicUser(updated) })
   } catch (error) {
     const code = (error as Error).message
-    if (code === 'invalid_display_name') return apiError(code, '名字要 1-32 个字', 400)
+    if (code === 'invalid_display_name') return apiError(code, '用户名要 1-32 个字', 400)
+    if (code === 'display_name_taken') return apiError(code, '用户名已被占用', 409)
     if (code === 'invalid_avatar_color') return apiError(code, '颜色不合规', 400)
     return apiError('internal_error', '保存失败', 500)
   }

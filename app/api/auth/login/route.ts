@@ -1,4 +1,4 @@
-import { authenticate, publicUser } from '../../../../lib/users'
+import { authenticateLogin, publicUser } from '../../../../lib/users'
 import { apiError, assertSameOrigin } from '../../../../lib/http'
 import { sessionCookie } from '../../../../lib/session'
 import {
@@ -52,16 +52,20 @@ export async function POST(request: Request) {
   }
 
   try {
-    const user = await authenticate(body.username, body.password)
-    if (!user) {
+    const result = await authenticateLogin(body.username, body.password)
+    if (result.status === 'ambiguous') {
       await recordFailure(key)
-      return apiError('invalid_credentials', '用户名或密码错误', 401)
+      return apiError('ambiguous_login', '用户名重名，请用 HC号登录', 409)
+    }
+    if (result.status !== 'ok') {
+      await recordFailure(key)
+      return apiError('invalid_credentials', 'HC号/用户名或密码错误', 401)
     }
     // A good password clears the bucket: someone who mistyped earlier is not left one
     // slip away from a lockout.
     await clearFailures(key)
-    return new Response(JSON.stringify({ user: publicUser(user) }), {
-      headers: { 'content-type': 'application/json', 'set-cookie': sessionCookie(user.username) },
+    return new Response(JSON.stringify({ user: publicUser(result.user) }), {
+      headers: { 'content-type': 'application/json', 'set-cookie': sessionCookie(result.user.username) },
     })
   } catch {
     return apiError('internal_error', '登录失败', 500)

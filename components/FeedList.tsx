@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import type { ContentView } from '@/lib/types'
 import { isLocalMedia } from './FeedComposer'
+import { Avatar } from './Avatar'
 
 /**
  * Author line. The read projection nulls `authorUsername` for anyone who must not learn
@@ -98,6 +99,14 @@ export function FeedList({
           <article key={item.id} className={item.hiddenAt ? 'hc-post hc-post-hidden' : 'hc-post'}>
             <header className="hc-post-head">
               <span className={isAnonymousPost(item) ? 'hc-post-author hc-post-anon' : 'hc-post-author'}>
+                {!isAnonymousPost(item) ? (
+                  <Avatar
+                    name={item.authorName ?? item.authorUsername ?? '匿名'}
+                    color={item.authorColor ?? '#64748b'}
+                    image={item.authorImage}
+                    size={22}
+                  />
+                ) : null}
                 {authorLabel(item)}
               </span>
               <time className="hc-post-time" dateTime={new Date(item.createdAt).toISOString()} suppressHydrationWarning>
@@ -108,7 +117,7 @@ export function FeedList({
             {images.length > 0 ? (
               <div className="hc-post-media">
                 {images.map((url) => (
-                  <img key={url} src={url} alt="" className="hc-post-image" loading="lazy" />
+                  <img key={url} src={url} alt="" className="hc-post-image" loading="lazy" data-hc-lightbox />
                 ))}
               </div>
             ) : null}

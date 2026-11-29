@@ -2,7 +2,19 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createAdminUser, createUser, findUser, isValidPassword, isValidUsername, publicUser, updateProfile } from '../lib/users'
+import {
+  authenticateLogin,
+  createAdminUser,
+  createUser,
+  findUser,
+  isIdentityAvailable,
+  isValidPassword,
+  isValidUsername,
+  loadUsers,
+  publicUser,
+  saveUsers,
+  updateProfile,
+} from '../lib/users'
 import { consumeSiteInvite, mintSiteInvite } from '../lib/site-invites'
 
 let dir: string
@@ -114,5 +126,71 @@ describe('users', () => {
     const cleared = await updateProfile('alice', { avatarImage: null })
     expect(cleared.avatarImage).toBeNull()
     expect((await findUser('alice'))?.displayName).toBe('Alice New')
+  })
+
+  it('logs in by HC号 or 用户名, case-insensitively', async () => {
+    await createUser({
+      username: 'alice',
+      password: 'password123',
+      displayName: 'Alice Smith',
+      avatarColor: '#3b82f6',
+    })
+    expect((await authenticateLogin('alice', 'password123')).status).toBe('ok')
+    expect((await authenticateLogin('ALICE', 'password123')).status).toBe('ok')
+    expect((await authenticateLogin('alice smith', 'password123')).status).toBe('ok')
+    expect((await authenticateLogin('  Alice Smith  ', 'password123')).status).toBe('ok')
+    expect((await authenticateLogin('alice smith', 'wrong')).status).toBe('invalid')
+    expect((await authenticateLogin('nobody', 'password123')).status).toBe('invalid')
+  })
+
+  it('keeps HC号 and 用户名 in one unique namespace', async () => {
+    await createUser({ username: 'alice', password: 'password123', displayName: 'Alice', avatarColor: '#3b82f6' })
+    await createUser({ username: 'bob', password: 'password123', displayName: 'Bob', avatarColor: '#22c55e' })
+
+    await expect(
+      createUser({ username: 'carol', password: 'password123', displayName: 'alice', avatarColor: '#f59e0b' }),
+    ).rejects.toThrow('display_name_taken')
+    await expect(
+      createUser({ username: 'carol', password: 'password123', displayName: 'BOB', avatarColor: '#f59e0b' }),
+    ).rejects.toThrow('display_name_taken')
+    await expect(
+      createUser({ username: 'bob', password: 'password123', displayName: 'Robert', avatarColor: '#f59e0b' }),
+    ).rejects.toThrow('username_taken')
+    await expect(
+      createUser({ username: 'Carol', password: 'password123', displayName: 'Carol', avatarColor: '#f59e0b' }),
+    ).rejects.toThrow('invalid_username')
+    expect(await isIdentityAvailable('carol')).toBe(true)
+    expect(await isIdentityAvailable('ALICE')).toBe(false)
+
+    await expect(updateProfile('alice', { displayName: 'bob' })).rejects.toThrow('display_name_taken')
+    const renamed = await updateProfile('alice', { displayName: 'ALICE' })
+    expect(renamed.displayName).toBe('ALICE')
+  })
+
+  it('defaults an empty 用户名 to the HC号', async () => {
+    const user = await createUser({
+      username: 'dave',
+      password: 'password123',
+      displayName: '',
+      avatarColor: '#3b82f6',
+    })
+    expect(user.displayName).toBe('dave')
+    expect((await authenticateLogin('dave', 'password123')).status).toBe('ok')
+  })
+
+  it('refuses an ambiguous legacy 用户名 and lets the HC号 through', async () => {
+    await createUser({ username: 'alice', password: 'password123', displayName: 'Same', avatarColor: '#3b82f6' })
+    await createUser({ username: 'bob', password: 'password123', displayName: 'Bob', avatarColor: '#22c55e' })
+    // Simulate a duplicate that predates the uniqueness rule.
+    const users = await loadUsers()
+    users.find((user) => user.username === 'bob')!.displayName = 'Same'
+    await saveUsers(users)
+
+    expect((await authenticateLogin('Same', 'password123')).status).toBe('ambiguous')
+    // The account id still resolves, even though it shares the display-name string.
+    expect((await authenticateLogin('alice', 'password123')).status).toBe('ok')
+    // Editing another field must not force a duplicate legacy name to be changed.
+    const updated = await updateProfile('bob', { avatarColor: '#112233' })
+    expect(updated.displayName).toBe('Same')
   })
 })

@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import { redirect } from 'next/navigation'
 import { optionalUser } from '@/lib/session'
 import { listContacts } from '@/lib/contacts'
 import { listInbox } from '@/lib/inbox'
@@ -14,26 +14,7 @@ import { NewDMButton } from '@/components/NewDMButton'
  */
 export default async function MessagesPage() {
   const user = await optionalUser()
-  if (!user) {
-    return (
-      <section>
-        <div className="hc-page-head">
-          <h1 className="hc-page-title">消息</h1>
-        </div>
-        <p className="hc-empty-line">登录后查看私聊和社区群聊。</p>
-        <p className="hc-hint">
-          <Link className="hc-link" href="/login">
-            登录
-          </Link>
-          或
-          <Link className="hc-link" href="/register">
-            注册
-          </Link>
-          后开始聊天。
-        </p>
-      </section>
-    )
-  }
+  if (!user) redirect('/communities')
   const [conversations, contacts] = await Promise.all([listInbox(user.username), listContacts(user.username)])
   const candidates = [...contacts.friends, ...contacts.communityMembers].map((contact) => ({
     username: contact.username,

@@ -2,13 +2,12 @@ import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
 import { getCommunityBySlug, getMembership, loadMembers } from '@/lib/communities'
 import { loadCommunityManifest } from '@/lib/plugins/host'
-import { officialPlugins } from '@/lib/plugins/registry'
 import { communityAccess, joinAccessFor } from '@/lib/visibility'
 import { joinPluginForSpace } from '@/lib/joins'
 import { getPrefs } from '@/lib/prefs'
+import { effectivePreset, loadPortalStreams, resolvePortalModules } from '@/lib/portal'
 import { CommunityHome } from '@/components/CommunityHome'
 import { JoinCard, type JoinMode } from '@/components/JoinCard'
-import type { PluginManifest } from '@/lib/types'
 
 /** The server knows which join plugin is active; the card only needs its UI shape. */
 function toJoinMode(pluginId: string | null): JoinMode {
@@ -73,22 +72,29 @@ export default async function CommunityPage({
   }
 
   const manifest = await loadCommunityManifest(community.id)
-  const plugins = manifest.plugins
-    .filter((install) => install.enabled)
-    .map((install) => officialPlugins[install.id] as PluginManifest | undefined)
-    .filter((plugin): plugin is PluginManifest => Boolean(plugin))
   const members = await loadMembers(community.id)
   const prefs = await getPrefs(user.username)
   const hiddenModules = prefs.perSpace[community.id]?.hiddenModules ?? []
+  const allModules = resolvePortalModules(manifest, [])
+  const modules = resolvePortalModules(manifest, hiddenModules)
+  const hasGroupChat = manifest.plugins.some((install) => install.id === 'chat' && install.enabled)
+  const streams = await loadPortalStreams({
+    community,
+    viewer: user,
+    membership,
+    modules,
+  })
 
   return (
     <CommunityHome
       community={community}
       membership={membership}
       memberCount={members.length}
-      manifest={manifest}
-      plugins={plugins}
-      hiddenModules={hiddenModules}
+      preset={effectivePreset(manifest)}
+      modules={modules}
+      allModules={allModules}
+      streams={streams}
+      hasGroupChat={hasGroupChat}
       prefs={prefs}
     />
   )

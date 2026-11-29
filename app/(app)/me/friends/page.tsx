@@ -22,7 +22,7 @@ export default async function FriendsPage() {
         </Link>
       </div>
       <h1 className="hc-page-title">私友</h1>
-      <p className="hc-hint">私友关系独立于社区成员关系；退出社区后仍然保留，聊天记录也不受影响。</p>
+      <p className="hc-hint">退出社区后，私友和聊天记录仍会保留。</p>
 
       <h2 className="hc-section-title">我的私友（{contacts.friends.length}）</h2>
       {contacts.friends.length === 0 ? (
@@ -38,7 +38,7 @@ export default async function FriendsPage() {
               />
               <span className="hc-list-main">
                 {friend.displayName}
-                <span className="hc-friend-id">@{friend.username}</span>
+                <span className="hc-friend-id">HC号：{friend.username}</span>
               </span>
               <MessageFriendButton username={friend.username} />
             </div>
@@ -60,7 +60,7 @@ export default async function FriendsPage() {
               />
               <span className="hc-list-main">
                 {member.displayName}
-                <span className="hc-friend-id">@{member.username}</span>
+                <span className="hc-friend-id">HC号：{member.username}</span>
               </span>
               <AddFriendButton username={member.username} />
             </div>

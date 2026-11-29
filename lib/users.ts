@@ -9,6 +9,28 @@ const USERNAME_RE = /^[a-z0-9_]{3,24}$/
 const AVATAR_COLOR_RE = /^#[0-9a-f]{6}$/i
 const DISPLAY_NAME_MAX = 32
 
+/**
+ * HC号 = the unique account id (stored in `username`).
+ * 用户名 = the display name (stored in `displayName`).
+ *
+ * They share one login namespace, so both are compared case-insensitively and neither
+ * may duplicate the other. Existing data may already contain duplicates; login resolves
+ * an HC号 first and refuses an ambiguous 用户名 instead of guessing.
+ */
+function identityKey(value: string): string {
+  return value.trim().toLowerCase()
+}
+
+function conflictsWith(users: User[], name: string, exceptUsername?: string): boolean {
+  const key = identityKey(name)
+  if (!key) return false
+  return users.some(
+    (user) =>
+      user.username !== exceptUsername &&
+      (identityKey(user.username) === key || identityKey(user.displayName) === key),
+  )
+}
+
 export function isValidUsername(username: string): boolean {
   return USERNAME_RE.test(username)
 }
@@ -48,6 +70,11 @@ export async function updateProfile(
       if (typeof patch.displayName !== 'string') throw new Error('invalid_display_name')
       const name = patch.displayName.trim().slice(0, DISPLAY_NAME_MAX)
       if (!name) throw new Error('invalid_display_name')
+      // Existing duplicate display names are tolerated until they are edited; a real
+      // change must not collide with anyone's 用户名 or HC号.
+      if (identityKey(name) !== identityKey(user.displayName) && conflictsWith(users, name, user.username)) {
+        throw new Error('display_name_taken')
+      }
       user.displayName = name
     }
     if (patch.avatarColor !== undefined) {
@@ -83,6 +110,11 @@ export async function findUser(username: string): Promise<User | null> {
   return (await loadUsers()).find((user) => user.username === username) ?? null
 }
 
+/** Whether a proposed HC号 or 用户名 is free in the shared login namespace. */
+export async function isIdentityAvailable(value: string): Promise<boolean> {
+  return !conflictsWith(await loadUsers(), value)
+}
+
 type CreateUserInput = {
   username: string
   password: string
@@ -96,12 +128,15 @@ async function insertUser(input: CreateUserInput, siteRole: SiteRole): Promise<U
   if (!AVATAR_COLOR_RE.test(input.avatarColor)) throw new Error('invalid_avatar_color')
   return withLock(p.users(), async () => {
     const users = await loadUsers()
-    if (users.some((user) => user.username === input.username)) throw new Error('username_taken')
+    // HC号 and 用户名 share one login namespace: neither may duplicate the other.
+    if (conflictsWith(users, input.username)) throw new Error('username_taken')
+    const displayName = input.displayName.trim().slice(0, DISPLAY_NAME_MAX) || input.username
+    if (conflictsWith(users, displayName)) throw new Error('display_name_taken')
     const { hash, salt } = hashPassword(input.password)
     const now = Date.now()
     const user: User = {
       username: input.username,
-      displayName: input.displayName.trim().slice(0, DISPLAY_NAME_MAX) || input.username,
+      displayName,
       avatarColor: input.avatarColor,
       passwordHash: hash,
       passwordSalt: salt,
@@ -137,15 +172,57 @@ export async function createAdminUser(input: CreateUserInput): Promise<User> {
  */
 const DUMMY = hashPassword('hicomu-dummy-password-never-used')
 
-export async function authenticate(username: string, password: string): Promise<User | null> {
-  const user = await findUser(username)
-  if (!user) {
-    // Unknown account: do the same work as a wrong password so timing cannot tell them
-    // apart. The result is discarded — nothing can match this pair.
+export type LoginLookup =
+  | { kind: 'user'; user: User }
+  | { kind: 'ambiguous'; matches: number }
+  | { kind: 'none' }
+
+function lookupLogin(users: User[], identifier: string): LoginLookup {
+  const key = identityKey(identifier)
+  if (!key) return { kind: 'none' }
+
+  // The HC号 wins if a legacy 用户名 happens to equal someone's HC号: the account id
+  // must always be able to log in.
+  const byHcId = users.find((user) => identityKey(user.username) === key)
+  if (byHcId) return { kind: 'user', user: byHcId }
+
+  const byDisplayName = users.filter((user) => identityKey(user.displayName) === key)
+  if (byDisplayName.length === 0) return { kind: 'none' }
+  if (byDisplayName.length > 1) return { kind: 'ambiguous', matches: byDisplayName.length }
+  return { kind: 'user', user: byDisplayName[0] }
+}
+
+export async function findUserByLogin(identifier: string): Promise<LoginLookup> {
+  return lookupLogin(await loadUsers(), identifier)
+}
+
+export type LoginAuthResult =
+  | { status: 'ok'; user: User }
+  | { status: 'invalid' }
+  | { status: 'ambiguous' }
+
+/**
+ * Authenticate by HC号 or 用户名. Both identifiers share the case-insensitive namespace
+ * described above. An ambiguous 用户名 is a distinct result so the login route can tell
+ * the user to use their HC号 instead of silently picking one account.
+ */
+export async function authenticateLogin(identifier: string, password: string): Promise<LoginAuthResult> {
+  const lookup = lookupLogin(await loadUsers(), identifier)
+  if (lookup.kind !== 'user') {
+    // Unknown or ambiguous account: do the same work as a wrong password so timing
+    // cannot tell them apart. The result is discarded.
     verifyPassword(password, DUMMY.salt, DUMMY.hash)
-    return null
+    return lookup.kind === 'ambiguous' ? { status: 'ambiguous' } : { status: 'invalid' }
   }
-  return verifyPassword(password, user.passwordSalt, user.passwordHash) ? user : null
+  return verifyPassword(password, lookup.user.passwordSalt, lookup.user.passwordHash)
+    ? { status: 'ok', user: lookup.user }
+    : { status: 'invalid' }
+}
+
+/** Backwards-compatible helper for callers that only need User|null. */
+export async function authenticate(identifier: string, password: string): Promise<User | null> {
+  const result = await authenticateLogin(identifier, password)
+  return result.status === 'ok' ? result.user : null
 }
 
 export async function touchLastSeen(username: string, now = Date.now()): Promise<void> {

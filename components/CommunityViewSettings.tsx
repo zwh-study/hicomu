@@ -56,7 +56,7 @@ export function CommunityViewSettings({
         <p className="hc-hint">这个社区还没有可隐藏的模块。</p>
       ) : (
         <>
-          <p className="hc-hint">只影响你自己看到的模块，不会改动社区设置。</p>
+          <p className="hc-hint">只影响你自己。</p>
           {plugins.map((plugin) => (
             <label key={plugin.id} className="hc-checkbox hc-view-option">
               <input

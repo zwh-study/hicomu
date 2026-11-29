@@ -5,9 +5,17 @@ import { getCommunityBySlug, getMembership } from '@/lib/communities'
 import { assertPluginEnabled } from '@/lib/plugins/host'
 import { BlogEditor } from '@/components/BlogEditor'
 
-export default async function NewBlogPostPage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function NewBlogPostPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ slug: string }>
+  searchParams: Promise<{ from?: string | string[] }>
+}) {
   const user = await requireUser()
   const { slug } = await params
+  const { from: rawFrom } = await searchParams
+  const fromHome = (Array.isArray(rawFrom) ? rawFrom[0] : rawFrom) === 'home'
   const community = await getCommunityBySlug(slug)
   if (!community || community.hiddenAt) notFound()
 
@@ -19,14 +27,15 @@ export default async function NewBlogPostPage({ params }: { params: Promise<{ sl
   return (
     <section>
       <div className="hc-page-head">
-        <Link className="hc-back" href={`/c/${community.slug}/blog`}>
-          ← 博客
+        <Link className="hc-back" href={fromHome ? `/c/${community.slug}` : `/c/${community.slug}/blog`}>
+          {fromHome ? `← ${community.name}` : '← 博客'}
         </Link>
       </div>
       <BlogEditor
         spaceId={community.id}
         slug={community.slug}
         supportsPublic={community.visibility === 'public'}
+        from={fromHome ? 'home' : undefined}
       />
     </section>
   )

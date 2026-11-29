@@ -248,19 +248,23 @@ export async function projectContent(
   viewer: User,
   _community: Space,
   _membership: Membership | null,
+  /** Optional batch-loaded user map; falls back to a per-row read for missing authors. */
+  users?: Map<string, User>,
 ): Promise<ContentView> {
   const isAuthor = viewer.username === item.authorUsername
   const hideAuthor = item.anonymous && !isAuthor
   // Display names are resolved at the kernel boundary, not by each UI. A username is
   // an identifier (like a WeChat ID), never a label. The name vanishes together with
   // the identity for anonymous posts, so no code can accidentally "helpfully" show it.
-  const author = hideAuthor ? null : await findUser(item.authorUsername)
+  const author = hideAuthor ? null : (users?.get(item.authorUsername) ?? (await findUser(item.authorUsername)))
   return {
     id: item.id,
     spaceId: item.spaceId,
     pluginId: item.pluginId,
     authorUsername: hideAuthor ? null : item.authorUsername,
     authorName: hideAuthor ? null : author?.displayName ?? item.authorUsername,
+    authorColor: hideAuthor ? null : author?.avatarColor ?? null,
+    authorImage: hideAuthor ? null : author?.avatarImage ?? null,
     anonymous: item.anonymous,
     mine: isAuthor,
     visibility: item.visibility,
@@ -289,6 +293,8 @@ export async function listContentView(input: {
   parentId?: string | null
   /** Q&A answer threads read oldest-first; every feed-style list keeps newest-first. */
   order?: 'asc' | 'desc'
+  /** Batch-loaded users for this page, so a list does not re-read users.json per row. */
+  users?: Map<string, User>
 }): Promise<ContentView[]> {
   const items = await loadContent(input.community.id, input.pluginId)
   // `undefined` means "caller did not look it up" — resolve it. An explicit `null`
@@ -313,7 +319,7 @@ export async function listContentView(input: {
   // lookup is a local file read. Promise.all here would burst a dozen reads at once.
   const out: ContentView[] = []
   for (const item of page) {
-    out.push(await projectContent(item, input.viewer, input.community, membership))
+    out.push(await projectContent(item, input.viewer, input.community, membership, input.users))
   }
   return out
 }

@@ -36,7 +36,7 @@ export function RegisterForm() {
     if (busy || !filled) return
     // Catch the rules we can quote precisely; anything else is the server's word.
     if (!USERNAME_RE.test(username.trim())) {
-      setError('用户名需为 3-24 位小写字母、数字或下划线')
+      setError('HC号需为 3-24 位小写字母、数字或下划线')
       return
     }
     if (password.length < 8) {
@@ -93,7 +93,7 @@ export function RegisterForm() {
           />
         </label>
         <label className="hc-field">
-          username
+          HC号
           <input
             className="hc-input"
             value={username}
@@ -106,15 +106,16 @@ export function RegisterForm() {
           />
         </label>
         <label className="hc-field">
-          显示名
+          用户名
           <input
             className="hc-input"
             value={displayName}
             onChange={(event) => setDisplayName(event.target.value)}
-            placeholder="别人看到的名字（可留空）"
+            placeholder="别人看到的名字（可留空，默认同 HC号）"
             maxLength={32}
           />
         </label>
+        <p className="hc-hint">HC号用于登录，用户名用于展示，两者全站唯一。</p>
         <label className="hc-field">
           密码
           <input

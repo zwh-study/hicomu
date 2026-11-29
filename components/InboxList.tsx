@@ -164,7 +164,7 @@ function InboxRow({
       href={href}
       {...longPress}
     >
-      <Avatar name={avatarName} color={avatarColor} image={avatarImage} />
+      <Avatar className="hc-inbox-avatar" name={avatarName} color={avatarColor} image={avatarImage} size={44} />
       <span className="hc-list-main hc-inbox-main">
         <span className="hc-inbox-top">
           <span className="hc-inbox-title">{title}</span>

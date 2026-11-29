@@ -41,7 +41,7 @@ export function PublicFeed({ items, viewer }: { items: ExploreItem[]; viewer: bo
           {item.media.length > 0 ? (
             <div className="hc-post-media">
               {item.media.map((url) => (
-                <img key={url} src={url} alt="" className="hc-post-image" loading="lazy" />
+                <img key={url} src={url} alt="" className="hc-post-image" loading="lazy" data-hc-lightbox />
               ))}
             </div>
           ) : null}

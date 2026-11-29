@@ -116,7 +116,6 @@ export function ProfileEditor({
 
   return (
     <section className="hc-card hc-profile-editor">
-      <h2 className="hc-section-title">编辑资料</h2>
       <div className="hc-profile-avatar-row">
         <Avatar name={displayName || initial.username} color={avatarColor} image={avatarImage} size={56} />
         <div className="hc-profile-avatar-actions">
@@ -146,11 +145,15 @@ export function ProfileEditor({
             </button>
           ) : null}
         </div>
-        <span className="hc-hint">图片会压到 512px / 约 256KB；没有图片时用颜色 + 名字首字。</span>
       </div>
+      <p className="hc-hint">没有图片时，用颜色和用户名首字。</p>
 
       <label className="hc-field">
-        显示名
+        HC号
+        <input className="hc-input hc-readonly" value={initial.username} readOnly aria-readonly="true" />
+      </label>
+      <label className="hc-field">
+        用户名
         <input
           className="hc-input"
           value={displayName}
@@ -172,7 +175,7 @@ export function ProfileEditor({
           <span className="hc-color-value">{avatarColor}</span>
         </span>
       </label>
-      <p className="hc-hint">用户名 @{initial.username} 是身份，不可修改；显示名和头像颜色/图片全站统一。</p>
+      <p className="hc-hint">HC号不可修改；用户名全站唯一。</p>
       {error ? (
         <p className="hc-error" role="alert">
           {error}

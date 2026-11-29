@@ -84,7 +84,7 @@ export function MentionPicker({
         >
           <span className="hc-mention-at">@</span>
           {person.name}
-          <span className="hc-mention-user">{person.username}</span>
+          <span className="hc-mention-user">HC号：{person.username}</span>
         </button>
       ))}
     </div>

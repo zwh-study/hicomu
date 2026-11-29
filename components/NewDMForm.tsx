@@ -106,7 +106,7 @@ export function NewDMForm({
               image={contact.avatarImage}
             />
             <span className="hc-contact-name">{contact.displayName}</span>
-            <span className="hc-contact-username">@{contact.username}</span>
+            <span className="hc-contact-username">HC号：{contact.username}</span>
             {busy === contact.username ? <span className="hc-contact-busy">打开中…</span> : null}
           </button>
         ))}

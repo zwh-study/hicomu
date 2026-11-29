@@ -105,8 +105,10 @@ export function CommunitySwitcher({
     // like a detour). If the target has no such plugin, fall back to its portal.
     const module = pathname.match(/^\/c\/[^/]+\/([^/]+)/)?.[1] ?? null
     const keep = module && routes[community.id]?.includes(module) ? `/${module}` : ''
-    router.push(`/c/${community.slug}${keep}`)
-    router.refresh()
+    // A community switch is lateral, not a deeper page: replace the current history
+    // entry so Back returns to the state BEFORE the conversation was opened (A), not
+    // to the previous community's conversation (B).
+    router.replace(`/c/${community.slug}${keep}`)
   }
 
   return (

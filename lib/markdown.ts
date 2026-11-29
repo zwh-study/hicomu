@@ -54,7 +54,7 @@ function renderInline(text: string): string {
         if (urlEnd !== -1) {
           const alt = text.slice(i + 2, labelEnd)
           const url = safeUrl(text.slice(labelEnd + 2, urlEnd), false)
-          if (url) out += `<img src="${url}" alt="${escapeAttr(alt)}">`
+          if (url) out += `<img src="${url}" alt="${escapeAttr(alt)}" data-hc-lightbox loading="lazy">`
           else out += escapeHtml(alt)
           i = urlEnd + 1
           continue

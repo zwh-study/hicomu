@@ -5,6 +5,7 @@ import { findUser } from '@/lib/users'
 import { listDMMessagesPage, listThreads } from '@/lib/dm'
 import { DMChat } from '@/components/DMChat'
 import { BackLink } from '@/components/BackLink'
+import { Avatar } from '@/components/Avatar'
 
 // Same keyboard rule as the group chat: the layout viewport must shrink, not the visual
 // one, or the `100dvh` box's composer hides under the soft keyboard.
@@ -34,7 +35,15 @@ export default async function DMThreadPage({ params }: { params: Promise<{ threa
       <div className="hc-page-head">
         <BackLink fallback="/messages" />
       </div>
-      <h1 className="hc-page-title">{peerName}</h1>
+      <h1 className="hc-page-title hc-dm-title">
+        <Avatar
+          name={peerName}
+          color={peerUser?.avatarColor ?? '#64748b'}
+          image={peerUser?.avatarImage ?? null}
+          size={28}
+        />
+        {peerName}
+      </h1>
       <DMChat
         threadId={threadId}
         initial={page.messages}
@@ -42,8 +51,12 @@ export default async function DMThreadPage({ params }: { params: Promise<{ threa
         initialReadAt={thread.readAt?.[user.username] ?? 0}
         currentUser={user.username}
         selfName={user.displayName}
+        selfAvatarColor={user.avatarColor}
+        selfAvatarImage={user.avatarImage ?? null}
         peerName={peerName}
         peerUsername={peer}
+        peerAvatarColor={peerUser?.avatarColor ?? '#64748b'}
+        peerAvatarImage={peerUser?.avatarImage ?? null}
       />
     </section>
   )

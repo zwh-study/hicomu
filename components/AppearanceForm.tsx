@@ -110,12 +110,9 @@ export function AppearanceForm({ initial }: { initial: Prefs }) {
             })
           }
         />
-        显示「探索」tab（公开内容信息流）
+        显示「探索」
       </label>
-      <p className="hc-hint">
-        只影响你自己看到的样子，不会改动社区设置。社区内的明暗以你的选择为准；关掉后
-        导航里的「探索」会隐藏，访问 /explore 也会提示已关闭。
-      </p>
+      <p className="hc-hint">只影响你自己的界面；关闭后导航里不再显示「探索」。</p>
       {status === 'saved' ? <p className="hc-hint">已保存。</p> : null}
       {error ? (
         <p className="hc-error" role="alert">

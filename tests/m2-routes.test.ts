@@ -14,6 +14,7 @@ import { GET as listJoinRequestsRoute, PATCH as decideJoinRequestRoute } from '.
 import { POST as createContentRoute } from '../app/api/communities/[id]/content/[plugin]/route'
 import { POST as answerRoute } from '../app/api/communities/[id]/qa/answers/route'
 import { GET as exportTemplateRoute } from '../app/api/communities/[id]/template/route'
+import { PATCH as patchPortal } from '../app/api/communities/[id]/portal/route'
 
 let dir: string
 
@@ -153,6 +154,42 @@ describe('M2 routes', () => {
       ctx(community.id),
     )
     expect(outsider.status).toBe(404)
+  })
+
+  it('saves the home form for owner/admin only and rejects bad configs', async () => {
+    const community = await createCommunity({ owner: 'alice', name: 'Portal', slug: 'm2-portal' })
+    await addMember(community.id, 'bob')
+    const portal = {
+      preset: 'hc',
+      modules: [
+        { pluginId: 'feed', mode: 'stream', limit: 5 },
+        { pluginId: 'chat', mode: 'entry', limit: 5 },
+      ],
+    }
+
+    const denied = await patchPortal(
+      send(`/api/communities/${community.id}/portal`, 'PATCH', { portal }, cookieFor('bob')),
+      ctx(community.id),
+    )
+    expect(denied.status).toBe(403)
+
+    const ok = await patchPortal(
+      send(`/api/communities/${community.id}/portal`, 'PATCH', { portal }, cookieFor('alice')),
+      ctx(community.id),
+    )
+    expect(ok.status).toBe(200)
+    expect((await loadCommunityManifest(community.id)).portal?.preset).toBe('hc')
+
+    const invalid = await patchPortal(
+      send(
+        `/api/communities/${community.id}/portal`,
+        'PATCH',
+        { portal: { preset: 'hc', modules: [{ pluginId: 'nope', mode: 'entry' }] } },
+        cookieFor('alice'),
+      ),
+      ctx(community.id),
+    )
+    expect(invalid.status).toBe(400)
   })
 
   it('exports a template to owner/admin only, with no content in the payload', async () => {

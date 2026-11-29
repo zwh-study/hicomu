@@ -20,6 +20,8 @@ import { useChatPosition } from './useChatPosition'
 import { mergeMessagePages } from '@/lib/chat-position'
 import { displayBody } from '@/lib/mentions-display'
 import { isThreadMediaUrl } from '@/lib/media-url'
+import { isGroupedMessage } from '@/lib/chat-grouping'
+import { Avatar } from './Avatar'
 
 const POLL_MS = 3000
 const MAX_BODY = 4000
@@ -61,8 +63,12 @@ export function DMChat({
   initialReadAt,
   currentUser,
   selfName,
+  selfAvatarColor,
+  selfAvatarImage,
   peerName,
   peerUsername,
+  peerAvatarColor,
+  peerAvatarImage,
 }: {
   threadId: string
   initial: DMMessage[]
@@ -71,15 +77,25 @@ export function DMChat({
   /** Server read mark at render time; the client needs it to know where "new" starts. */
   initialReadAt: number
   currentUser: string
-  /** Display names for both sides — the message store keeps identities, not labels. */
+  /** Display names and avatars for both sides — identities, not community styling. */
   selfName: string
+  selfAvatarColor: string
+  selfAvatarImage: string | null
   peerName: string
   peerUsername: string
+  peerAvatarColor: string
+  peerAvatarImage: string | null
 }) {
   // Identity -> display name. The viewer and the peer are the only people in a DM, so a
   // two-entry map is the whole truth — no per-message user lookups on the client.
   const nameOf = (username: string) =>
     username === currentUser ? selfName : username === peerUsername ? peerName : username
+  const profileOf = (username: string) =>
+    username === currentUser
+      ? { username, name: selfName, avatarColor: selfAvatarColor, avatarImage: selfAvatarImage }
+      : username === peerUsername
+        ? { username, name: peerName, avatarColor: peerAvatarColor, avatarImage: peerAvatarImage }
+        : { username, name: username, avatarColor: '#64748b', avatarImage: null }
   const [messages, setMessages] = useState<DMMessage[]>(initial)
   const [body, setBody] = useState('')
   const [error, setError] = useState('')
@@ -286,13 +302,15 @@ export function DMChat({
     <section className="hc-chat">
       <div className="hc-messages" ref={listRef}>
         {messages.length === 0 ? <p className="hc-empty-line">还没有消息，打个招呼吧。</p> : null}
-        {messages.map((message) => (
+        {messages.map((message, index) => (
           <DMBubble
             key={message.id}
             message={message}
             mine={message.from === currentUser}
+            grouped={isGroupedMessage(messages[index - 1], message)}
             threadId={threadId}
             nameOf={nameOf}
+            profileOf={profileOf}
             onOpenMenu={(point) => setMenu({ message, point })}
           />
         ))}
@@ -318,7 +336,7 @@ export function DMChat({
           <div className="hc-chat-media">
             {images.images.map((url) => (
               <span key={url} className="hc-chat-media-item">
-                <img src={url} alt="" className="hc-chat-media-thumb" />
+                <img src={url} alt="" className="hc-chat-media-thumb" data-hc-lightbox />
                 <button
                   type="button"
                   className="hc-chat-media-remove"
@@ -413,38 +431,80 @@ export function DMChat({
 function DMBubble({
   message,
   mine,
+  grouped,
   threadId,
   nameOf,
+  profileOf,
   onOpenMenu,
 }: {
   message: DMMessage
   mine: boolean
+  grouped: boolean
   threadId: string
   nameOf: (username: string) => string
+  profileOf: (username: string) => {
+    username: string
+    name: string
+    avatarColor: string
+    avatarImage: string | null
+  }
   onOpenMenu: (point: { x: number; y: number }) => void
 }) {
   const longPress = useLongPress(onOpenMenu)
   const images = (message.media ?? []).filter((url) => isThreadMediaUrl(url, threadId))
+  const profile = profileOf(message.from)
+  const showAvatar = !grouped
+  const showNick = !mine && !grouped
   return (
-    <div data-message-id={message.id} className={mine ? 'hc-message hc-message-mine' : 'hc-message'} {...longPress}>
-      {message.quote ? (
-        <div className="hc-message-quote">
-          <span className="hc-message-quote-author">{nameOf(message.quote.author)}</span>
-          <span className="hc-message-quote-text">{message.quote.excerpt}</span>
+    <div
+      data-message-id={message.id}
+      className={mine ? 'hc-message-row hc-message-row-mine' : 'hc-message-row'}
+    >
+      <span className="hc-message-avatar-slot">
+        {showAvatar ? (
+          <Avatar
+            className="hc-chat-avatar"
+            name={profile.name}
+            color={profile.avatarColor}
+            image={profile.avatarImage}
+            size={40}
+          />
+        ) : null}
+      </span>
+      <div className="hc-message-body">
+        {showNick ? <span className="hc-message-nick">{nameOf(message.from)}</span> : null}
+        <div className={mine ? 'hc-message hc-message-mine' : 'hc-message'} {...longPress}>
+          {message.quote ? (
+            <div className="hc-message-quote">
+              <span className="hc-message-quote-author">{nameOf(message.quote.author)}</span>
+              <span className="hc-message-quote-text">{message.quote.excerpt}</span>
+            </div>
+          ) : null}
+          {images.length > 0 ? (
+            <div className={`hc-message-media hc-message-media-${Math.min(images.length, 9)}`}>
+              {images.map((url) => (
+                <button
+                  key={url}
+                  type="button"
+                  className="hc-message-media-link"
+                  aria-label="查看大图"
+                  data-hc-lightbox
+                >
+                  <img
+                    src={url}
+                    alt="聊天图片"
+                    loading="lazy"
+                    className="hc-message-media-img"
+                    data-hc-lightbox
+                  />
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {/* Image-only messages have no text; do not render an empty paragraph. */}
+          {message.body ? <p>{displayBody(message, nameOf)}</p> : null}
         </div>
-      ) : null}
-      <span className="hc-message-from">{nameOf(message.from)}</span>
-      {images.length > 0 ? (
-        <div className={`hc-message-media hc-message-media-${Math.min(images.length, 9)}`}>
-          {images.map((url) => (
-            <a key={url} className="hc-message-media-link" href={url} target="_blank" rel="noreferrer">
-              <img src={url} alt="聊天图片" loading="lazy" className="hc-message-media-img" />
-            </a>
-          ))}
-        </div>
-      ) : null}
-      {/* Image-only messages have no text; do not render an empty paragraph. */}
-      {message.body ? <p>{displayBody(message, nameOf)}</p> : null}
+      </div>
     </div>
   )
 }

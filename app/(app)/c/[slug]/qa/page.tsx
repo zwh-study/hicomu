@@ -4,6 +4,8 @@ import { requireUser } from '@/lib/session'
 import { getCommunityBySlug, getMembership } from '@/lib/communities'
 import { assertPluginEnabled } from '@/lib/plugins/host'
 import { listQaQuestions } from '@/lib/qa'
+import { QaCompose } from '@/components/QaCompose'
+import { Avatar } from '@/components/Avatar'
 
 /** Anonymous posts have no name for anyone but their author; never fall back to an id. */
 function authorLabel(item: { anonymous: boolean; mine: boolean; authorName: string | null }): string {
@@ -35,12 +37,14 @@ export default async function QaPage({ params }: { params: Promise<{ slug: strin
       </div>
       <h1 className="hc-page-title">问答</h1>
 
-      <Link className="hc-compose" href={`/c/${community.slug}/qa/new`}>
-        <span className="hc-compose-icon" aria-hidden="true">
-          ✏️
-        </span>
-        <span className="hc-compose-hint">想问点什么？可以匿名提问</span>
-      </Link>
+      <p className="hc-hint">
+        成员可以匿名提问与回答；「我（匿名）」只有你自己看得到。
+      </p>
+      <QaCompose
+        spaceId={community.id}
+        slug={community.slug}
+        supportsPublic={community.visibility === 'public'}
+      />
 
       {questions.length === 0 ? (
         <p className="hc-empty-line">还没有问题。</p>
@@ -61,6 +65,14 @@ export default async function QaPage({ params }: { params: Promise<{ slug: strin
                   {question.hiddenAt && canModerate ? <span className="hc-hidden-chip">已隐藏</span> : null}
                 </span>
                 <span className="hc-qa-row-meta">
+                  {!question.anonymous ? (
+                    <Avatar
+                      name={question.authorName ?? '匿名'}
+                      color={question.authorColor ?? '#64748b'}
+                      image={question.authorImage}
+                      size={18}
+                    />
+                  ) : null}
                   <span>{authorLabel(question)}</span>
                   <time dateTime={new Date(question.createdAt).toISOString()} suppressHydrationWarning>
                     {new Date(question.createdAt).toLocaleString()}

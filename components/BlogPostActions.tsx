@@ -11,6 +11,7 @@ export function BlogPostActions({
   mine,
   canModerate,
   hidden,
+  deleteHref,
 }: {
   spaceId: string
   postId: string
@@ -18,6 +19,8 @@ export function BlogPostActions({
   mine: boolean
   canModerate: boolean
   hidden: boolean
+  /** Where the author lands after deleting; defaults to the blog index. */
+  deleteHref?: string
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -42,7 +45,7 @@ export function BlogPostActions({
         return
       }
       if (method === 'DELETE' && mine && !canModerate) {
-        router.push(`/c/${slug}/blog`)
+        router.push(deleteHref ?? `/c/${slug}/blog`)
         router.refresh()
         return
       }

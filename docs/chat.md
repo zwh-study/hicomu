@@ -11,14 +11,14 @@
 
 | 层 | 文件 | 负责什么 |
 |---|---|---|
-| 页面 | `app/(app)/c/[slug]/chat/page.tsx` | 社区群聊；成员限定，服务端取消息 + 成员显示名 |
+| 页面 | `app/(app)/c/[slug]/chat/page.tsx` | 社区群聊；成员限定，服务端取消息 + 成员用户名 |
 | 页面 | `app/(app)/messages/[threadId]/page.tsx` | 私聊；线程必须出现在自己的列表里 |
 | 视图 | `components/ChatRoom.tsx` / `components/DMChat.tsx` | 消息列表 + 输入框；3 秒轮询、可见性门控；引用/转发/@/图片 |
 | 输入区 | `components/ChatTools.tsx` | 输入框**上方**三颗按钮：表情 / 图片 / 社区插件（插件仍是占位） |
 | 表情 | `components/EmojiPicker.tsx` | 向上弹出的浮动卡片，插入到光标处 |
 | 图片 | `lib/image-compress.ts` + `components/useChatImageUpload.ts` | 压缩 → 上传 → 待发送缩略图；上限 9 张 |
 | 媒体规则 | `lib/media-url.ts` | 客户端/服务端共用的 URL 校验与 `MAX_CHAT_IMAGES` |
-| 新建私聊 | `components/NewDMForm.tsx` / `NewDMButton.tsx` | 自绘联系人列表（头像 + 显示名 + @username + 搜索），不要求第一句话 |
+| 新建私聊 | `components/NewDMForm.tsx` / `NewDMButton.tsx` | 自绘联系人列表（头像 + 用户名 + HC号 + 搜索），不要求第一句话 |
 | 位置 | `lib/chat-position.ts` | 纯逻辑：进入落点、上下未读计数、小条判据；有单测（`tests/chat-position.test.ts`） |
 | 位置 | `components/useChatPosition.ts` | 滚动、锚点、标记、小条状态；调用上面的纯逻辑 |
 | 小条 | `components/JumpBar.tsx` | 只负责渲染上下小条（`@你` 标签不再重复加前缀） |
@@ -48,14 +48,14 @@ DMMessage {
   id, from, body, ts,
   quote?:   { id, author, excerpt },   // 引用快照，不是指针
   forward?: { from },                  // 转发来源
-  mentions?: string[]                  // @ 的 username（身份，不是显示名）
+  mentions?: string[]                  // @ 的 HC号（内部字段 username，不是用户名）
 }
 ```
 
 三条规矩：
 
-1. **`from` / `mentions` 存的是 username，是身份**。显示名会改、会重名，不能拿来做匹配。
-   界面上要显示名时，用 `lib/mentions-display.ts` 在渲染层替换，正文里仍是 `@username`。
+1. **`from` / `mentions` 存的是 HC号（内部字段 `username`），是身份**。用户名会改，不能拿来做匹配。
+   界面上要显示用户名时，用 `lib/mentions-display.ts` 在渲染层替换，正文里仍是 `@<HC号>`。
 2. **引用是快照**（`quote` 存副本）。原消息被删、作者退群之后，引用还要能读。
 3. **转发只带文字**。带图转发会在磁盘上再存一份，HC 就是这么在 6 分钟里把库推到 85MB 的。
 
@@ -146,7 +146,7 @@ HC 的视图是互斥渲染，进详情就卸载列表。
 
 ### 5. 头像/名字的统一基线
 
-头像是「自选色 → username 散列」，文字是显示名。
+头像是「自选色 → username 散列」，文字是用户名。
 这条在 HC 里是硬规矩（`identity-and-input-baseline`），HiComu 里对应的实现是
 内核投影直接给 `authorName`，UI 不自己查用户。
 
@@ -171,7 +171,7 @@ HC 的视图是互斥渲染，进详情就卸载列表。
 | 11 | 输入框不能换行 | 用了 `<input>` | 换 `<textarea>`，Enter 发送 / Shift+Enter 换行，`isComposing` 保护中文输入法 |
 | 12 | 输入框不随内容长高 | 只写了 `field-sizing: content`，浏览器不支持 | JS 兜底：`height='auto'` → `scrollHeight` |
 | 13 | @ 候选里有自己 | 没过滤 | 过滤 currentUser |
-| 14 | 全站显示 username | 各处自己查用户或直接用 id | 内核投影统一给 `authorName`（匿名时同作者一起抹除） |
+| 14 | 全站显示 HC号 | 各处自己查用户或直接用 id | 内核投影统一给 `authorName`（匿名时同作者一起抹除） |
 
 ---
 
@@ -236,7 +236,7 @@ HC 的视图是互斥渲染，进详情就卸载列表。
 - **新建私聊不要求第一句话**：`POST /api/dm/create` → `openDM()`（幂等，已有线程原样返回）。
   空线程立刻出现在消息列表，预览是"还没有消息"；客户端建完直接 `router.push` 进会话。
   发送接口 `POST /api/dm` 仍然拒绝空正文（`empty_message`），两条语义分开。
-- **选联系人不用原生 `<select>`**：`NewDMForm` 自己画行（头像 + 显示名 + @username，
+- **选联系人不用原生 `<select>`**：`NewDMForm` 自己画行（头像 + 用户名 + HC号，
   可按名字/用户名搜索），和 HC 的找用户面板同构。原生下拉在不同系统长得不一样，
   也放不下头像。
 - **置顶标记是黄三角**：`.hc-inbox-pin` 绝对定位在行右上角（`pointer-events:none`），

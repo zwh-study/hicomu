@@ -1,9 +1,8 @@
 import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
-import { getSpaceBySlug } from '@/lib/communities'
+import { getHomeBySlug } from '@/lib/communities'
 import { spaceAccess } from '@/lib/visibility'
 import { findUser } from '@/lib/users'
-import Link from 'next/link'
 import { BackLink } from '@/components/BackLink'
 import { Avatar } from '@/components/Avatar'
 
@@ -21,8 +20,8 @@ const VISIBILITY_LABEL: Record<string, string> = {
 export default async function HomePage({ params }: { params: Promise<{ slug: string }> }) {
   const user = await requireUser()
   const { slug } = await params
-  const home = await getSpaceBySlug(slug)
-  if (!home || home.kind !== 'home' || home.hiddenAt) notFound()
+  const home = await getHomeBySlug(slug)
+  if (!home || home.hiddenAt) notFound()
 
   const access = await spaceAccess(home, user)
   if (access === 'none') notFound()
@@ -52,17 +51,10 @@ export default async function HomePage({ params }: { params: Promise<{ slug: str
       <div className="hc-card">
         <p className="hc-home-note">
           {access === 'owner'
-            ? '这是你的家。头像和名字在「编辑资料」里统一修改；门户与插件会在 M2.5 接入。'
+            ? '这是你的家。'
             : `你以${access === 'friend' ? '朋友' : '访客'}身份查看这个家。家的内容默认只有主人能写。`}
         </p>
       </div>
-      {access === 'owner' ? (
-        <div className="hc-card">
-          <Link className="hc-text-button" href="/me/profile">
-            编辑头像与名字 →
-          </Link>
-        </div>
-      ) : null}
     </section>
   )
 }

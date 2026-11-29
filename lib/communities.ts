@@ -27,6 +27,8 @@ const RESERVED = new Set([
   'communities', 'c', 'h', 'join', 'new', 'about',
 ])
 const SLUG_RE = /^[a-z0-9-]{3,32}$/
+/** Home addresses are the owner's HC号, so they may contain underscores too. */
+const HOME_SLUG_RE = /^[a-z0-9_]{3,24}$/
 const COMMUNITY_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MEMBER_ROLES = new Set<CommunityRole>(['admin', 'builder', 'member'])
 
@@ -36,6 +38,10 @@ function assertValidCommunityId(id: string): void {
 
 export function assertValidSlug(slug: string): void {
   if (!SLUG_RE.test(slug) || RESERVED.has(slug)) throw new Error('invalid_slug')
+}
+
+export function assertValidHomeSlug(slug: string): void {
+  if (!HOME_SLUG_RE.test(slug)) throw new Error('invalid_slug')
 }
 
 /** Every space, both kinds. Pre-M1.5 records have no `kind` and are communities. */
@@ -86,7 +92,7 @@ export async function saveCommunities(communities: Space[]): Promise<void> {
   })
 }
 
-/** Slug namespace is shared by communities and homes (`/c/<slug>` vs `/h/<slug>`). */
+/** Generic lookup; callers that know the kind should use the kind-scoped helpers. */
 export async function getSpaceBySlug(slug: string): Promise<Space | null> {
   return (await loadSpaces()).find((space) => space.slug === slug) ?? null
 }
@@ -96,8 +102,14 @@ export async function getSpaceById(id: string): Promise<Space | null> {
 }
 
 export async function getCommunityBySlug(slug: string): Promise<Space | null> {
-  const space = await getSpaceBySlug(slug)
-  return space?.kind === 'community' ? space : null
+  return (
+    (await loadSpaces()).find((space) => space.kind === 'community' && space.slug === slug) ?? null
+  )
+}
+
+/** `/c/<slug>` and `/h/<slug>` are separate namespaces; a home slug is the HC号. */
+export async function getHomeBySlug(slug: string): Promise<Space | null> {
+  return (await loadSpaces()).find((space) => space.kind === 'home' && space.slug === slug) ?? null
 }
 
 export async function getCommunityById(id: string): Promise<Space | null> {
@@ -199,6 +211,7 @@ export async function createCommunity(input: {
     visibility: community.visibility,
     theme: community.theme,
     joinPluginId: template.joinPluginId,
+    ...(template.portal ? { portal: template.portal } : {}),
   }
   // Write all side files first; the slug-resolvable community index entry goes last so a
   // partial failure never leaves an ownerless community discoverable by slug.
@@ -207,7 +220,9 @@ export async function createCommunity(input: {
   await addUserCommunity(input.owner, id)
   return withLock(SPACES_LOCK, async () => {
     const spaces = await loadSpaces()
-    if (spaces.some((existing) => existing.slug === input.slug)) throw new Error('slug_taken')
+    if (spaces.some((existing) => existing.kind === 'community' && existing.slug === input.slug)) {
+      throw new Error('slug_taken')
+    }
     spaces.push(community)
     await saveSpaces(spaces)
     return community
@@ -221,26 +236,30 @@ export async function createCommunity(input: {
 export async function createHome(input: {
   owner: string
   name?: string
-  slug: string
   intro?: string
   visibility?: HomeVisibility
 }): Promise<Space> {
-  assertValidSlug(input.slug)
+  // The home address IS the owner's HC号; there is no custom slug field. Underscores
+  // are allowed here even though community slugs forbid them.
+  assertValidHomeSlug(input.owner)
+  const slug = input.owner
   const name = (input.name ?? input.owner).trim()
   if (name.length < 2 || name.length > 40) throw new Error('invalid_name')
 
   return withLock(SPACES_LOCK, async () => {
     const spaces = await loadSpaces()
-    if (spaces.some((space) => space.slug === input.slug)) throw new Error('slug_taken')
     if (spaces.some((space) => space.kind === 'home' && space.ownerUsername === input.owner)) {
       throw new Error('home_exists')
+    }
+    if (spaces.some((space) => space.kind === 'home' && space.slug === slug)) {
+      throw new Error('slug_taken')
     }
     const id = randomUUID()
     const now = Date.now()
     const home: Space = {
       id,
       kind: 'home',
-      slug: input.slug,
+      slug,
       name,
       intro: input.intro?.trim() ?? '',
       cover: null,

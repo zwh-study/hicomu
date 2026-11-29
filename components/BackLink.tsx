@@ -24,7 +24,10 @@ export function BackLink({ fallback }: { fallback: string }) {
       aria-label="返回"
       onClick={() => {
         const depth = readNavDepth()
-        if (depth > 1) {
+        // depth counts in-app link clicks. Even one click means a real app page is
+        // behind us, so Back uses history; the fallback is only for a tab opened
+        // directly on a deep page with no in-app history at all.
+        if (depth > 0) {
           writeNavDepth(depth - 1)
           router.back()
         } else {

@@ -19,7 +19,9 @@ export interface Theme {
 }
 
 export interface User {
+  /** HC号: the immutable, unique account id. Login accepts this or displayName. */
   username: string
+  /** 用户名: the editable, globally unique display name. */
   displayName: string
   avatarColor: string
   /** Our own `/api/avatars/<file>` URL, or null for the colour+initial fallback. */
@@ -71,6 +73,28 @@ export interface PluginInstall {
   config: Record<string, unknown>
 }
 
+export type PortalPreset = 'entry' | 'stream' | 'grid' | 'hc'
+
+export interface PortalModule {
+  pluginId: string
+  mode: 'entry' | 'stream'
+  /** How many items an embedded stream shows. Ignored for `entry`. */
+  limit: number
+}
+
+/**
+ * Owner-configured community home. Optional: manifests written before M2.6 have only
+ * `layout: string[]`, which is read as an `entry` portal. `layout` stays in sync for
+ * templates and older readers.
+ *
+ * `hc` is one preset, not the default home: it renders an HC-style blog stream, while
+ * other communities can keep the entry list or a plain stream/grid.
+ */
+export interface PortalConfig {
+  preset: PortalPreset
+  modules: PortalModule[]
+}
+
 export interface SpaceManifest {
   plugins: PluginInstall[]
   layout: string[]
@@ -82,6 +106,8 @@ export interface SpaceManifest {
    * first enabled plugin with a `join` surface.
    */
   joinPluginId?: string
+  /** M2.6 community home config; absent means "entry list from layout". */
+  portal?: PortalConfig
 }
 
 export type Permission = 'members.read' | 'content.read' | 'content.write' | 'media.write' | 'members.admit'
@@ -140,6 +166,9 @@ export interface ContentView {
   authorUsername: string | null
   /** What humans see. Stripped whenever authorUsername is (anonymity). */
   authorName: string | null
+  /** The author's own avatar — never a community-wide placeholder. Null when anonymous. */
+  authorColor: string | null
+  authorImage: string | null
   anonymous: boolean
   mine: boolean
   visibility: ContentVisibility

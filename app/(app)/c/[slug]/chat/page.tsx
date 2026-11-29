@@ -2,7 +2,7 @@ import type { Viewport } from 'next'
 import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
 import { getCommunityBySlug, getMembership, loadMembers } from '@/lib/communities'
-import { findUser } from '@/lib/users'
+import { loadUsers } from '@/lib/users'
 import { chatReadAt, listChatMessagesPage } from '@/lib/chat'
 import { ChatRoom } from '@/components/ChatRoom'
 import { BackLink } from '@/components/BackLink'
@@ -34,11 +34,11 @@ export default async function ChatPage({ params }: { params: Promise<{ slug: str
     loadMembers(community.id),
     chatReadAt({ spaceId: community.id, username: user.username }),
   ])
-  // Display names for the @ picker and message attribution.
+  // Display names and avatars for the @ picker and message attribution.
+  const users = new Map((await loadUsers()).map((user) => [user.username, user] as const))
   const nameOf = new Map<string, string>()
   for (const member of members) {
-    const found = await findUser(member.username)
-    nameOf.set(member.username, found?.displayName ?? member.username)
+    nameOf.set(member.username, users.get(member.username)?.displayName ?? member.username)
   }
 
   return (
@@ -55,7 +55,15 @@ export default async function ChatPage({ params }: { params: Promise<{ slug: str
         initialHasMore={page.hasMore}
         initialReadAt={readAt}
         currentUser={user.username}
-        members={members.map((member) => ({ username: member.username, name: nameOf.get(member.username) ?? member.username }))}
+        members={members.map((member) => {
+          const profile = users.get(member.username)
+          return {
+            username: member.username,
+            name: nameOf.get(member.username) ?? member.username,
+            avatarColor: profile?.avatarColor ?? '#64748b',
+            avatarImage: profile?.avatarImage ?? null,
+          }
+        })}
       />
     </section>
   )

@@ -29,5 +29,6 @@ export async function exportCommunityTemplate(space: Space): Promise<Template> {
     layout: layout.length > 0 ? layout : [...ids],
     theme: space.theme,
     joinPluginId,
+    ...(manifest.portal ? { portal: manifest.portal } : {}),
   }
 }

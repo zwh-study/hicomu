@@ -22,6 +22,15 @@ import { useChatPosition } from './useChatPosition'
 import { mergeMessagePages } from '@/lib/chat-position'
 import { displayBody } from '@/lib/mentions-display'
 import { isCommunityMediaUrl } from '@/lib/media-url'
+import { isGroupedMessage } from '@/lib/chat-grouping'
+import { Avatar } from './Avatar'
+
+export interface ChatMember {
+  username: string
+  name: string
+  avatarColor: string
+  avatarImage: string | null
+}
 
 // Modest refresh cadence: fast enough to feel alive, cheap enough for a file-backed store.
 const POLL_MS = 3000
@@ -79,7 +88,7 @@ export function ChatRoom({
    * display names: the @ picker shows them, and inserting a mention still writes the
    * @username form the server matches on.
    */
-  members: { username: string; name: string }[]
+  members: ChatMember[]
 }) {
   const [messages, setMessages] = useState<DMMessage[]>(initial)
   const [body, setBody] = useState('')
@@ -117,6 +126,17 @@ export function ChatRoom({
   /** Display name for attribution; falls back to the username we were given. */
   const nameOf = useCallback(
     (username: string) => members.find((member) => member.username === username)?.name ?? username,
+    [members],
+  )
+  /** The author's own avatar for message attribution, never the community colour. */
+  const profileOf = useCallback(
+    (username: string): ChatMember =>
+      members.find((member) => member.username === username) ?? {
+        username,
+        name: username,
+        avatarColor: '#64748b',
+        avatarImage: null,
+      },
     [members],
   )
 
@@ -372,7 +392,7 @@ export function ChatRoom({
     <section className="hc-chat">
       <div className="hc-messages" ref={listRef}>
         {messages.length === 0 ? <p className="hc-empty-line">还没有人发言，来说第一句吧。</p> : null}
-        {messages.map((message) => {
+        {messages.map((message, index) => {
           const mine = message.from === currentUser
           const mentionedMe = message.mentions?.includes(currentUser)
           return (
@@ -381,9 +401,11 @@ export function ChatRoom({
               message={message}
               mine={mine}
               mentionedMe={Boolean(mentionedMe)}
+              grouped={isGroupedMessage(messages[index - 1], message)}
               spaceId={spaceId}
               onOpenMenu={(point) => setMenu({ message, point })}
               nameOf={nameOf}
+              profileOf={profileOf}
             />
           )
         })}
@@ -412,7 +434,7 @@ export function ChatRoom({
           <div className="hc-chat-media">
             {images.images.map((url) => (
               <span key={url} className="hc-chat-media-item">
-                <img src={url} alt="" className="hc-chat-media-thumb" />
+                <img src={url} alt="" className="hc-chat-media-thumb" data-hc-lightbox />
                 <button
                   type="button"
                   className="hc-chat-media-remove"
@@ -519,46 +541,82 @@ function Bubble({
   message,
   mine,
   mentionedMe,
+  grouped,
   spaceId,
   onOpenMenu,
   nameOf,
+  profileOf,
 }: {
   message: DMMessage
   mine: boolean
   mentionedMe: boolean
+  grouped: boolean
   spaceId: string
   onOpenMenu: (point: { x: number; y: number }) => void
   nameOf: (username: string) => string
+  profileOf: (username: string) => ChatMember
 }) {
   const longPress = useLongPress(onOpenMenu)
   const images = (message.media ?? []).filter((url) => isCommunityMediaUrl(url, spaceId))
+  const profile = profileOf(message.from)
+  const showAvatar = !grouped
+  const showNick = !mine && !grouped
   return (
     <div
       data-message-id={message.id}
-      className={['hc-message', mine ? 'hc-message-mine' : '', mentionedMe && !mine ? 'hc-message-mention' : '']
-        .filter(Boolean)
-        .join(' ')}
-      {...longPress}
+      className={mine ? 'hc-message-row hc-message-row-mine' : 'hc-message-row'}
     >
-      {message.quote ? (
-        <div className="hc-message-quote">
-          <span className="hc-message-quote-author">{nameOf(message.quote.author)}</span>
-          <span className="hc-message-quote-text">{message.quote.excerpt}</span>
+      <span className="hc-message-avatar-slot">
+        {showAvatar ? (
+          <Avatar
+            className="hc-chat-avatar"
+            name={profile.name}
+            color={profile.avatarColor}
+            image={profile.avatarImage}
+            size={40}
+          />
+        ) : null}
+      </span>
+      <div className="hc-message-body">
+        {showNick ? <span className="hc-message-nick">{nameOf(message.from)}</span> : null}
+        <div
+          className={['hc-message', mine ? 'hc-message-mine' : '', mentionedMe && !mine ? 'hc-message-mention' : '']
+            .filter(Boolean)
+            .join(' ')}
+          {...longPress}
+        >
+          {message.quote ? (
+            <div className="hc-message-quote">
+              <span className="hc-message-quote-author">{nameOf(message.quote.author)}</span>
+              <span className="hc-message-quote-text">{message.quote.excerpt}</span>
+            </div>
+          ) : null}
+          {images.length > 0 ? (
+            <div className={`hc-message-media hc-message-media-${Math.min(images.length, 9)}`}>
+              {images.map((url) => (
+                <button
+                  key={url}
+                  type="button"
+                  className="hc-message-media-link"
+                  aria-label="查看大图"
+                  data-hc-lightbox
+                >
+                  <img
+                    src={url}
+                    alt="聊天图片"
+                    loading="lazy"
+                    className="hc-message-media-img"
+                    data-hc-lightbox
+                  />
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {/* React text node only — user text is never interpreted as HTML. An image-only
+              message has no body, so do not render an empty paragraph. */}
+          {message.body ? <p>{displayBody(message, nameOf)}</p> : null}
         </div>
-      ) : null}
-      <span className="hc-message-from">{nameOf(message.from)}</span>
-      {images.length > 0 ? (
-        <div className={`hc-message-media hc-message-media-${Math.min(images.length, 9)}`}>
-          {images.map((url) => (
-            <a key={url} className="hc-message-media-link" href={url} target="_blank" rel="noreferrer">
-              <img src={url} alt="聊天图片" loading="lazy" className="hc-message-media-img" />
-            </a>
-          ))}
-        </div>
-      ) : null}
-      {/* React text node only — user text is never interpreted as HTML. An image-only
-          message has no body, so do not render an empty paragraph. */}
-      {message.body ? <p>{displayBody(message, nameOf)}</p> : null}
+      </div>
     </div>
   )
 }

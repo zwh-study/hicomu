@@ -1,6 +1,7 @@
 import { officialPlugins } from './plugins/registry'
+import { parsePortalConfig } from './portal-config'
 import { DEFAULT_THEME } from './theme'
-import type { Theme } from './types'
+import type { PortalConfig, Theme } from './types'
 
 /**
  * Templates carry structure only: plugins + configs + layout + theme. Never members,
@@ -21,6 +22,8 @@ export interface Template {
   layout: string[]
   theme: Theme
   joinPluginId: string
+  /** Optional M2.6 home form; absent means the entry list derived from `layout`. */
+  portal?: PortalConfig
 }
 
 export interface CommunityTemplate {
@@ -162,6 +165,23 @@ export function parseTemplate(raw: unknown): Template {
     if (layout.length >= MAX_LAYOUT) break
   }
 
+  // M2.6 home form. A portal that references a plugin the template does not install is
+  // dropped back to the entry list rather than creating an empty home.
+  let portal: PortalConfig | undefined
+  if (raw.portal !== undefined) {
+    try {
+      portal = parsePortalConfig(raw.portal)
+    } catch {
+      throw new Error('invalid_template')
+    }
+    const installed = new Set(plugins.map((plugin) => plugin.id))
+    portal.modules = portal.modules.filter((module) => installed.has(module.pluginId))
+    if (portal.modules.length === 0) portal = undefined
+  }
+  const finalLayout = portal
+    ? [...new Set([...portal.modules.map((module) => module.pluginId), ...layout])].slice(0, MAX_LAYOUT)
+    : layout
+
   return {
     kind: 'hicomu-template',
     version: 1,
@@ -169,9 +189,10 @@ export function parseTemplate(raw: unknown): Template {
     name: name || '导入的社区',
     description,
     plugins,
-    layout,
+    layout: finalLayout,
     theme: parseTheme(raw.theme),
     joinPluginId,
+    ...(portal ? { portal } : {}),
   }
 }
 

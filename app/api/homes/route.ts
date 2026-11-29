@@ -32,7 +32,6 @@ export async function POST(request: Request) {
     return apiError('invalid_input', '请求格式错误', 400)
   }
 
-  if (typeof body.slug !== 'string' || !body.slug.trim()) return apiError('invalid_input', '缺少地址', 400)
   if (body.visibility !== undefined && !HOME_VISIBILITIES.has(body.visibility as HomeVisibility)) {
     return apiError('invalid_input', '可见性不合法', 400)
   }
@@ -40,7 +39,6 @@ export async function POST(request: Request) {
   try {
     const home = await createHome({
       owner: user.username,
-      slug: body.slug.trim().toLowerCase(),
       name: typeof body.name === 'string' ? body.name : undefined,
       intro: typeof body.intro === 'string' ? body.intro : undefined,
       visibility: body.visibility as HomeVisibility | undefined,
@@ -48,7 +46,8 @@ export async function POST(request: Request) {
     return json({ home }, { status: 201 })
   } catch (error) {
     const code = (error as Error).message
-    if (code === 'invalid_slug' || code === 'invalid_name') return apiError(code, '地址或名字不合规', 400)
+    if (code === 'invalid_slug') return apiError(code, 'HC号不符合家的地址规则', 400)
+    if (code === 'invalid_name') return apiError(code, '名字要 2-40 个字', 400)
     if (code === 'slug_taken') return apiError(code, '这个地址已被占用', 409)
     if (code === 'home_exists') return apiError(code, '你已经有自己的家了', 409)
     return apiError('internal_error', '创建失败', 500)

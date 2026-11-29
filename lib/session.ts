@@ -51,7 +51,9 @@ export async function optionalUser(): Promise<User | null> {
 
 export async function requireUser(): Promise<User> {
   const user = await optionalUser()
-  if (!user) redirect('/login')
+  // Guests go to the site home instead of a bare login page; the home carries the
+  // login/register entry. Only explicit logout lands on /login.
+  if (!user) redirect('/communities')
   await touchLastSeen(user.username)
   return user
 }

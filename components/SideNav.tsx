@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import type { Space, CommunityRole } from '@/lib/types'
-import { activeTab, NAV_TABS } from './BottomTabs'
+import { activeTab, NAV_TABS, NavIcon } from './BottomTabs'
 import { CommunitySwitcher } from './CommunitySwitcher'
 
 /**
@@ -54,7 +54,8 @@ export function SideNav({
               className={on ? 'hc-side-item hc-side-item-on' : 'hc-side-item'}
               aria-current={on ? 'page' : undefined}
             >
-              {tab.label}
+              <NavIcon icon={tab.icon} />
+              <span>{tab.label}</span>
             </Link>
           )
         })}

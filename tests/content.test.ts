@@ -68,6 +68,7 @@ describe('content', () => {
     const views = await listContentView({ community, pluginId: 'feed', viewer: bob })
     expect(views).toHaveLength(1)
     expect(views[0].authorUsername).toBe('bob')
+    expect(views[0].authorColor).toBe('#22c55e')
     expect(views[0].mine).toBe(true)
     expect(item.id).toBe(views[0].id)
     expect(views[0].anonymous).toBe(false)
@@ -81,8 +82,11 @@ describe('content', () => {
 
     // The author always sees themselves.
     expect((await listContentView({ community, pluginId: 'feed', viewer: bob }))[0].authorUsername).toBe('bob')
-    // A plain member (not the author).
-    expect((await listContentView({ community, pluginId: 'feed', viewer: carol }))[0].authorUsername).toBeNull()
+    // A plain member (not the author). Avatar fields vanish with the identity too.
+    const carolView = (await listContentView({ community, pluginId: 'feed', viewer: carol }))[0]
+    expect(carolView.authorUsername).toBeNull()
+    expect(carolView.authorColor).toBeNull()
+    expect(carolView.authorImage).toBeNull()
     // The community owner gets no exception.
     expect((await listContentView({ community, pluginId: 'feed', viewer: alice }))[0].authorUsername).toBeNull()
     // Neither does a SITE admin in a read projection — only the audited unmask route may reveal.

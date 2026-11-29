@@ -120,7 +120,7 @@ export function FeedComposer({
         <div className="hc-post-media">
           {media.map((url) => (
             <span key={url} className="hc-media-chip">
-              <img src={url} alt="" className="hc-post-image" loading="lazy" />
+              <img src={url} alt="" className="hc-post-image" loading="lazy" data-hc-lightbox />
               <button
                 type="button"
                 className="hc-media-remove"

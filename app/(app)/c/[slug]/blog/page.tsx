@@ -3,14 +3,10 @@ import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
 import { getCommunityBySlug, getMembership } from '@/lib/communities'
 import { assertPluginEnabled } from '@/lib/plugins/host'
-import { listBlogPosts } from '@/lib/blog'
-import type { ContentView } from '@/lib/types'
+import { blogCover, blogExcerpt, listBlogPosts } from '@/lib/blog'
+import { PortalCard } from '@/components/PortalCard'
 
-function visibilityLabel(post: ContentView): string {
-  return post.visibility === 'public' ? '公开' : '成员'
-}
-
-/** Blog index, HC-style: a big compose key then a scan-friendly row list. */
+/** Blog index, HC-style: a compose key then a cover grid. */
 export default async function BlogPage({ params }: { params: Promise<{ slug: string }> }) {
   const user = await requireUser()
   const { slug } = await params
@@ -45,33 +41,33 @@ export default async function BlogPage({ params }: { params: Promise<{ slug: str
       {posts.length === 0 ? (
         <p className="hc-empty-line">还没有文章。</p>
       ) : (
-        <div className="hc-blog-list">
-          {posts.map((post) => (
-            <Link
-              key={post.id}
-              className={post.hiddenAt ? 'hc-blog-row hc-blog-row-hidden' : 'hc-blog-row'}
-              href={`/c/${community.slug}/blog/${post.id}`}
-            >
-              <span className={post.visibility === 'public' ? 'hc-vis-chip hc-vis-public' : 'hc-vis-chip hc-vis-members'}>
-                {visibilityLabel(post)}
-              </span>
-              <span className="hc-blog-row-main">
-                <span className="hc-blog-row-title">
-                  {post.title ?? '（无标题）'}
-                  {post.hiddenAt && canModerate ? <span className="hc-hidden-chip">已隐藏</span> : null}
-                </span>
-                <span className="hc-blog-row-meta">
-                  <span>{post.authorName ?? '匿名'}</span>
-                  <time dateTime={new Date(post.createdAt).toISOString()} suppressHydrationWarning>
-                    {new Date(post.createdAt).toLocaleString()}
-                  </time>
-                </span>
-              </span>
-              <span className="hc-blog-row-chevron" aria-hidden="true">
-                ›
-              </span>
-            </Link>
-          ))}
+        <div className="hc-feed-grid">
+          {posts.map((post) => {
+            const cover = blogCover(post, community.id)
+            const badge = post.hiddenAt && canModerate ? '已隐藏' : post.visibility === 'public' ? '公开' : undefined
+            return (
+              <PortalCard
+                key={post.id}
+                community={community}
+                badge={badge}
+                badgeTone={badge === '公开' ? 'public' : 'muted'}
+                item={{
+                  id: post.id,
+                  pluginId: 'blog',
+                  title: post.title,
+                  excerpt: blogExcerpt(post.body, 100),
+                  media: cover ? [cover] : [],
+                  createdAt: post.createdAt,
+                  authorName: post.authorName,
+                  authorColor: post.authorColor,
+                  authorImage: post.authorImage,
+                  anonymous: post.anonymous,
+                  mine: post.mine,
+                  href: `/c/${community.slug}/blog/${post.id}`,
+                }}
+              />
+            )
+          })}
         </div>
       )}
     </section>

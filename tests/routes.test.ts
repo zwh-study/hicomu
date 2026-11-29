@@ -88,6 +88,17 @@ describe('auth and community routes', () => {
       }),
     )
     expect(loginRes.status).toBe(200)
+
+    // 用户名 (displayName) also works as a login identifier.
+    const displayLogin = await login(
+      req('/api/auth/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ username: 'Alice', password: 'password123' }),
+      }),
+    )
+    expect(displayLogin.status).toBe(200)
+
     const authCookie = cookie.split(';')[0]
     const createRes = await createCommunityRoute(
       req('/api/communities', {

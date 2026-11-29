@@ -7,6 +7,7 @@ import { getQaQuestion, listQaAnswers } from '@/lib/qa'
 import { projectContent } from '@/lib/content'
 import { QaActions } from '@/components/QaActions'
 import { QaAnswerForm } from '@/components/QaAnswerForm'
+import { Avatar } from '@/components/Avatar'
 
 function authorLabel(item: { anonymous: boolean; mine: boolean; authorName: string | null }): string {
   if (item.anonymous) return item.mine ? '我（匿名）' : '匿名'
@@ -15,11 +16,15 @@ function authorLabel(item: { anonymous: boolean; mine: boolean; authorName: stri
 
 export default async function QaQuestionPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string; questionId: string }>
+  searchParams: Promise<{ from?: string | string[] }>
 }) {
   const user = await requireUser()
   const { slug, questionId } = await params
+  const { from: rawFrom } = await searchParams
+  const fromHome = (Array.isArray(rawFrom) ? rawFrom[0] : rawFrom) === 'home'
   const community = await getCommunityBySlug(slug)
   if (!community || community.hiddenAt) notFound()
 
@@ -40,8 +45,8 @@ export default async function QaQuestionPage({
   return (
     <section className="hc-qa-thread">
       <div className="hc-page-head">
-        <Link className="hc-back" href={`/c/${community.slug}/qa`}>
-          ← 问答
+        <Link className="hc-back" href={fromHome ? `/c/${community.slug}` : `/c/${community.slug}/qa`}>
+          {fromHome ? `← ${community.name}` : '← 问答'}
         </Link>
       </div>
 
@@ -53,6 +58,14 @@ export default async function QaQuestionPage({
           <p className="hc-qa-detail-q-text">{view.title ?? '（无标题）'}</p>
           <p className="hc-qa-detail-q-body">{view.body}</p>
           <div className="hc-qa-card-meta">
+            {!view.anonymous ? (
+              <Avatar
+                name={view.authorName ?? '匿名'}
+                color={view.authorColor ?? '#64748b'}
+                image={view.authorImage}
+                size={20}
+              />
+            ) : null}
             <span>{authorLabel(view)}</span>
             <time dateTime={new Date(view.createdAt).toISOString()} suppressHydrationWarning>
               {new Date(view.createdAt).toLocaleString()}
@@ -66,7 +79,7 @@ export default async function QaQuestionPage({
               mine={view.mine}
               canModerate={canModerate}
               hidden={Boolean(view.hiddenAt)}
-              redirectOnDelete={`/c/${community.slug}/qa`}
+              redirectOnDelete={fromHome ? `/c/${community.slug}` : `/c/${community.slug}/qa`}
             />
           </div>
         </div>
@@ -82,6 +95,14 @@ export default async function QaQuestionPage({
             <div className="hc-qa-answer-main">
               <span className="hc-qa-answer-content">{answer.body}</span>
               <span className="hc-qa-answer-time">
+                {!answer.anonymous ? (
+                  <Avatar
+                    name={answer.authorName ?? '匿名'}
+                    color={answer.authorColor ?? '#64748b'}
+                    image={answer.authorImage}
+                    size={18}
+                  />
+                ) : null}
                 <span>{authorLabel(answer)}</span>
                 <time dateTime={new Date(answer.createdAt).toISOString()} suppressHydrationWarning>
                   {new Date(answer.createdAt).toLocaleString()}

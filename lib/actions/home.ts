@@ -22,7 +22,6 @@ export async function createHomeAction(
   formData: FormData,
 ): Promise<CreateHomeState> {
   const user = await requireUser()
-  const slug = String(formData.get('slug') ?? '').trim().toLowerCase()
   const name = String(formData.get('name') ?? '').trim()
   const rawVisibility = formData.get('visibility')
   const visibility: HomeVisibility =
@@ -32,13 +31,12 @@ export async function createHomeAction(
   try {
     home = await createHome({
       owner: user.username,
-      slug,
       name: name || undefined,
       visibility,
     })
   } catch (error) {
     const code = (error as Error).message
-    if (code === 'invalid_slug') return { error: '地址只能用 3-32 位小写字母、数字或连字符' }
+    if (code === 'invalid_slug') return { error: 'HC号不符合家的地址规则' }
     if (code === 'invalid_name') return { error: '名字要 2-40 个字' }
     if (code === 'slug_taken') return { error: '这个地址已被占用' }
     if (code === 'home_exists') return { error: '你已经有自己的家了' }
