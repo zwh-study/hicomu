@@ -121,19 +121,21 @@ describe('portal config', () => {
     let next = 0
     const modules = starterModules(
       'hc',
-      ['space-header', 'chat', 'blog', 'qa', 'feed'],
+      ['space-header', 'chat', 'blog', 'qa', 'programs'],
       'community',
       () => `id-${++next}`,
     )
     expect(modules.map((module) => [module.pluginId, module.mode])).toEqual([
       ['space-header', 'header'],
-      ['chat', 'chat'],
       ['blog', 'stream'],
       ['qa', 'stream'],
-      ['feed', 'stream'],
+      ['blog', 'stream'],
+      ['programs', 'stream'],
+      ['blog', 'stream'],
+      ['chat', 'chat'],
     ])
     expect(modules[0].config).toMatchObject({ style: 'hc' })
-    expect(modules[2]).toMatchObject({ limit: 6, config: { layout: 'grid' } })
+    expect(modules[1]).toMatchObject({ limit: 6, config: { layout: 'grid' } })
   })
 
   it('keeps a text block config on its module instance', async () => {

@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation'
 import { renderMarkdown } from '@/lib/markdown'
 import type { BlogTarget } from '@/lib/blog-republish'
 import { isLocalMedia } from './FeedComposer'
+import { BLOG_BOARDS, BLOG_DEFAULT_CATEGORY, isBlogCategory } from '@/lib/blog-categories'
+import { compressContentImage } from '@/lib/image-compress'
 
 const MAX_TITLE = 120
 const MAX_MEDIA = 9
@@ -15,7 +17,8 @@ type FormatKey = 'bold' | 'italic' | 'heading' | 'quote' | 'list' | 'ordered' | 
 interface Draft {
   title: string
   body: string
-  visibility: 'members' | 'public'
+  visibility: 'author' | 'members' | 'public'
+  category: string
   spaceIds?: string[]
   at: number
 }
@@ -34,7 +37,13 @@ function loadDraft(spaceId: string): Draft | null {
     return {
       title: draft.title,
       body: draft.body,
-      visibility: draft.visibility === 'public' ? 'public' : 'members',
+      visibility:
+        draft.visibility === 'public'
+          ? 'public'
+          : draft.visibility === 'author'
+            ? 'author'
+            : 'members',
+      category: isBlogCategory(draft.category) ? draft.category : BLOG_DEFAULT_CATEGORY,
       spaceIds: Array.isArray(draft.spaceIds)
         ? draft.spaceIds.filter((id): id is string => typeof id === 'string')
         : undefined,
@@ -132,6 +141,7 @@ export function BlogEditor({
   initialBody = '',
   initialMedia = [],
   initialVisibility = 'members',
+  initialCategory = BLOG_DEFAULT_CATEGORY,
   supportsPublic = false,
   membersLabel = '成员可见',
   apiBase = `/api/communities/${spaceId}`,
@@ -145,7 +155,8 @@ export function BlogEditor({
   initialTitle?: string
   initialBody?: string
   initialMedia?: string[]
-  initialVisibility?: 'members' | 'public'
+  initialVisibility?: 'author' | 'members' | 'public'
+  initialCategory?: string
   supportsPublic?: boolean
   /** What `visibility: 'members'` means for this space (a home has no members). */
   membersLabel?: string
@@ -169,7 +180,8 @@ export function BlogEditor({
     }
     return selected
   })
-  const [visibility, setVisibility] = useState<'members' | 'public'>(initialVisibility)
+  const [visibility, setVisibility] = useState<'author' | 'members' | 'public'>(initialVisibility)
+  const [category, setCategory] = useState(isBlogCategory(initialCategory) ? initialCategory : BLOG_DEFAULT_CATEGORY)
   const [preview, setPreview] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -188,6 +200,7 @@ export function BlogEditor({
     setTitle(draft.title)
     setBody(draft.body)
     setVisibility(draft.visibility)
+    setCategory(draft.category)
     if (draft.spaceIds) {
       const allowed = new Set([spaceId, ...draft.spaceIds.filter((id) =>
         targets.some((target) => target.spaceId === id && (target.spaceId === spaceId || target.restorable)),
@@ -203,14 +216,15 @@ export function BlogEditor({
       saveDraft(spaceId, null)
       return
     }
-    saveDraft(spaceId, { title, body, visibility, spaceIds: [...selectedSpaceIds] })
+    saveDraft(spaceId, { title, body, visibility, category, spaceIds: [...selectedSpaceIds] })
     setDraftLoaded(true)
-  }, [body, editing, selectedSpaceIds, spaceId, title, visibility])
+  }, [body, category, editing, selectedSpaceIds, spaceId, title, visibility])
 
   function clearDraft() {
     setTitle('')
     setBody('')
     setVisibility('members')
+    setCategory(BLOG_DEFAULT_CATEGORY)
     setSelectedSpaceIds(new Set([spaceId]))
     setDraftLoaded(false)
     saveDraft(spaceId, null)
@@ -302,8 +316,15 @@ export function BlogEditor({
     setImgBusy(true)
     const urls: string[] = []
     for (const file of chosen) {
+      let prepared: File
+      try {
+        prepared = await compressContentImage(file)
+      } catch (cause) {
+        setError((cause as Error).message === 'too_large' ? '图片太大，换一张试试' : '有图片处理失败，换一张试试')
+        continue
+      }
       const form = new FormData()
-      form.append('file', file)
+      form.append('file', prepared)
       try {
         const res = await fetch(`${apiBase}/media`, { method: 'POST', body: form })
         if (!res.ok) {
@@ -337,6 +358,7 @@ export function BlogEditor({
           title,
           body,
           format: 'markdown',
+          category,
           ...(editing ? {} : { visibility }),
         }),
       })
@@ -455,7 +477,7 @@ export function BlogEditor({
         <div className="hc-ed-meta">
           {editing ? (
             <span className={visibility === 'public' ? 'hc-vis-chip hc-vis-public' : 'hc-vis-chip hc-vis-members'}>
-              {visibility === 'public' ? '公开' : membersLabel}
+              {visibility === 'public' ? '公开' : visibility === 'author' ? '仅自己可见' : membersLabel}
             </span>
           ) : (
             <label className="hc-ed-field">
@@ -463,14 +485,35 @@ export function BlogEditor({
               <select
                 value={visibility}
                 onChange={(event) =>
-                  setVisibility(event.target.value === 'public' ? 'public' : 'members')
+                  setVisibility(
+                    event.target.value === 'public'
+                      ? 'public'
+                      : event.target.value === 'author'
+                        ? 'author'
+                        : 'members',
+                  )
                 }
               >
+                <option value="author">仅自己可见</option>
                 <option value="members">{membersLabel}</option>
                 {supportsPublic ? <option value="public">公开到探索</option> : null}
               </select>
             </label>
           )}
+          <label className="hc-ed-field">
+            分类
+            <select value={category} onChange={(event) => setCategory(event.target.value)}>
+              {BLOG_BOARDS.map((board) => (
+                <optgroup key={board.key} label={board.label}>
+                  {board.topics.map((topic) => (
+                    <option key={topic.key} value={topic.key}>
+                      {topic.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
           <span>支持 Markdown：## 小标题、**加粗**、- 列表、&gt; 引用</span>
         </div>
 

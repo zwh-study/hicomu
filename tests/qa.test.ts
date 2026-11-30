@@ -6,12 +6,14 @@ import { createUser, findUser } from '../lib/users'
 import { createCommunity, getMembership } from '../lib/communities'
 import { installPlugin } from '../lib/plugins/host'
 import { getPlugin } from '../lib/plugins/registry'
-import { hideContent, loadContent, canModerate } from '../lib/content'
+import { hideContent, loadContent, canModerate, setContentFeatured } from '../lib/content'
+import { followedQuestions, markQaSeen, qaSeenAt, setQuestionFollowed } from '../lib/qa-social'
 import {
   createQaAnswer,
   createQaQuestion,
   getQaQuestion,
   listQaAnswers,
+  listQaFeatured,
   listQaQuestions,
 } from '../lib/qa'
 import type { Space, User } from '../lib/types'
@@ -73,6 +75,64 @@ describe('Q&A plugin', () => {
     const answers = await listQaAnswers({ community, viewer: bob, membership, questionId: question.id })
     expect(answers.map((answer) => answer.body)).toEqual(['这样用'])
     expect(answers[0].parentId).toBe(question.id)
+  })
+
+  it('filters by category, searches, sorts by answers, and lists featured questions', async () => {
+    const community = await setup()
+    const plugin = getPlugin('qa')
+    const first = await createQaQuestion({
+      community,
+      plugin,
+      author: alice,
+      title: '怎么学数学',
+      body: '求助',
+      anonymous: false,
+      visibility: 'members',
+      category: 'study',
+    })
+    const second = await createQaQuestion({
+      community,
+      plugin,
+      author: bob,
+      title: '今天吃什么',
+      body: '晚饭',
+      anonymous: false,
+      visibility: 'members',
+      category: 'food',
+    })
+    await createQaAnswer({ community, plugin, author: bob, questionId: first.id, body: '多做题', anonymous: false })
+    await createQaAnswer({ community, plugin, author: carol, questionId: first.id, body: '看例题', anonymous: false })
+
+    const base = { community, viewer: alice, membership: await getMembership(community.id, 'alice') }
+    expect((await listQaQuestions({ ...base, categories: ['food'] })).map((q) => q.id)).toEqual([second.id])
+    expect((await listQaQuestions({ ...base, query: '晚饭' })).map((q) => q.id)).toEqual([second.id])
+    const byAnswers = await listQaQuestions({ ...base, sort: 'answers' })
+    expect(byAnswers.map((q) => q.id)).toEqual([first.id, second.id])
+    expect(byAnswers[0].latestActivityAt).toBeGreaterThan(byAnswers[0].createdAt)
+
+    await setContentFeatured({
+      community,
+      item: second,
+      actor: alice,
+      membership: base.membership,
+      featured: true,
+    })
+    const featured = await listQaFeatured(base)
+    expect(featured.map((q) => q.id)).toEqual([second.id])
+
+    await setQuestionFollowed({
+      spaceId: community.id,
+      questionId: first.id,
+      username: 'alice',
+      following: true,
+    })
+    expect(await followedQuestions(community.id, 'alice')).toEqual(new Set([first.id]))
+    expect(await followedQuestions(community.id, 'bob')).toEqual(new Set())
+    expect(await qaSeenAt(community.id, 'alice')).toBe(0)
+    await markQaSeen(community.id, 'alice', 1234)
+    expect(await qaSeenAt(community.id, 'alice')).toBe(1234)
+    await markQaSeen(community.id, 'alice', 1000)
+    expect(await qaSeenAt(community.id, 'alice')).toBe(1234)
   })
 
   it('orders answers oldest first', async () => {

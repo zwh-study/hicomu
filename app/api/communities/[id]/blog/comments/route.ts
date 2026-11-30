@@ -1,0 +1,70 @@
+import { apiError, assertSameOrigin, json } from '../../../../../../lib/http'
+import { requireUserFromRequest } from '../../../../../../lib/session'
+import { getCommunityById, getMembership } from '../../../../../../lib/communities'
+import { assertPluginEnabled } from '../../../../../../lib/plugins/host'
+import { loadContent } from '../../../../../../lib/content'
+import { canViewContent } from '../../../../../../lib/visibility'
+import { createBlogComment } from '../../../../../../lib/blog'
+
+/** Post a comment on one blog article. It is a child Content row. */
+export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
+  try {
+    assertSameOrigin(request)
+  } catch {
+    return apiError('forbidden_origin', '来源不合法', 403)
+  }
+  let user
+  try {
+    user = await requireUserFromRequest(request)
+  } catch {
+    return apiError('unauthorized', '未登录', 401)
+  }
+  let body: { postId?: unknown; body?: unknown }
+  try {
+    const parsed = (await request.json()) as unknown
+    if (!parsed || typeof parsed !== 'object') return apiError('invalid_input', '请求格式错误', 400)
+    body = parsed as typeof body
+  } catch {
+    return apiError('invalid_input', '请求格式错误', 400)
+  }
+  const postId = typeof body.postId === 'string' ? body.postId : ''
+  if (!postId) return apiError('invalid_input', '缺少文章', 400)
+  if (typeof body.body !== 'string' || !body.body.trim()) return apiError('invalid_input', '评论不能为空', 400)
+
+  const { id } = await context.params
+  const community = await getCommunityById(id)
+  if (!community || community.hiddenAt) return apiError('not_found', '社区不存在', 404)
+  const membership = await getMembership(id, user.username)
+  if (!membership) {
+    return community.visibility === 'private'
+      ? apiError('not_found', '社区不存在', 404)
+      : apiError('not_a_member', '不是成员', 403)
+  }
+  let plugin
+  try {
+    plugin = await assertPluginEnabled(id, 'blog')
+  } catch {
+    return apiError('plugin_disabled', '插件未启用', 404)
+  }
+  const post = (await loadContent(id, 'blog')).find((item) => item.id === postId && !item.parentId)
+  if (!post || post.hiddenAt || !canViewContent(post, user)) return apiError('not_found', '文章不存在', 404)
+
+  try {
+    const item = await createBlogComment({
+      community,
+      plugin,
+      author: user,
+      post,
+      viewer: user,
+      membership,
+      body: body.body,
+    })
+    return json({ item }, { status: 201 })
+  } catch (error) {
+    const code = (error as Error).message
+    if (code === 'empty_content') return apiError('invalid_input', '评论不能为空', 400)
+    if (code === 'content_too_long') return apiError(code, '评论太长', 400)
+    if (code === 'forbidden') return apiError('forbidden', '没有权限', 403)
+    return apiError('internal_error', '发表失败', 500)
+  }
+}

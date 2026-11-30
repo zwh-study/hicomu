@@ -3,11 +3,21 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createUser, findUser } from '../lib/users'
-import { createCommunity, getMembership } from '../lib/communities'
+import { addMember, createCommunity, getMembership } from '../lib/communities'
 import { installPlugin, loadCommunityManifest } from '../lib/plugins/host'
 import { getPlugin } from '../lib/plugins/registry'
-import { createBlogPost, listBlogPosts, blogExcerpt, getBlogPost, updateBlogPost } from '../lib/blog'
+import {
+  createBlogComment,
+  createBlogPost,
+  listBlogComments,
+  listBlogPosts,
+  blogExcerpt,
+  getBlogPost,
+  updateBlogPost,
+} from '../lib/blog'
+import { followedPosts, likeInfo, setFollowing, setLiked } from '../lib/blog-social'
 import { renderMarkdown } from '../lib/markdown'
+import { canViewContent } from '../lib/visibility'
 import type { Space, User } from '../lib/types'
 
 let dir: string
@@ -63,6 +73,111 @@ describe('markdown', () => {
 })
 
 describe('blog plugin', () => {
+  it('likes, follows, and comments through the kernel', async () => {
+    const community = await spaceWithBlog()
+    await addMember(community.id, 'bob')
+    const post = await createBlogPost({
+      community,
+      plugin: getPlugin('blog'),
+      author: alice,
+      title: '互动',
+      body: '正文',
+      media: [],
+      visibility: 'members',
+    })
+    expect((await likeInfo(community.id, [post.id], 'alice')).get(post.id)).toEqual({ count: 0, liked: false })
+    expect(await setLiked({ spaceId: community.id, postId: post.id, username: 'alice', liked: true })).toEqual({
+      count: 1,
+      liked: true,
+    })
+    await setLiked({ spaceId: community.id, postId: post.id, username: 'bob', liked: true })
+    expect((await likeInfo(community.id, [post.id], 'bob')).get(post.id)).toEqual({ count: 2, liked: true })
+    await setLiked({ spaceId: community.id, postId: post.id, username: 'bob', liked: false })
+    expect((await likeInfo(community.id, [post.id], 'alice')).get(post.id)?.count).toBe(1)
+
+    await setFollowing({ spaceId: community.id, postId: post.id, username: 'bob', following: true })
+    expect(await followedPosts(community.id, 'bob')).toEqual(new Set([post.id]))
+    await setFollowing({ spaceId: community.id, postId: post.id, username: 'bob', following: false })
+    expect(await followedPosts(community.id, 'bob')).toEqual(new Set())
+
+    const comment = await createBlogComment({
+      community,
+      plugin: getPlugin('blog'),
+      author: bob,
+      post,
+      viewer: bob,
+      membership: await getMembership(community.id, 'bob'),
+      body: '第一条评论',
+    })
+    expect(comment.parentId).toBe(post.id)
+    expect(comment.visibility).toBe('members')
+    expect(await listBlogComments({ community, viewer: alice, membership: null, postId: post.id })).toHaveLength(1)
+    // The comment must not leak into the top-level blog list.
+    expect(await listBlogPosts({ community, viewer: alice })).toHaveLength(1)
+  })
+
+  it('stores, filters, searches, and edits blog categories', async () => {
+    const community = await spaceWithBlog()
+    const fiction = await createBlogPost({
+      community,
+      plugin: getPlugin('blog'),
+      author: alice,
+      title: '小说',
+      body: '第一章 很久以前',
+      media: [],
+      visibility: 'members',
+      category: 'fiction',
+    })
+    await createBlogPost({
+      community,
+      plugin: getPlugin('blog'),
+      author: alice,
+      title: '游戏',
+      body: '今天打游戏',
+      media: [],
+      visibility: 'members',
+      category: 'game',
+    })
+    const base = { community, viewer: alice }
+    expect((await listBlogPosts({ ...base, categories: ['fiction'] })).map((post) => post.id)).toEqual([fiction.id])
+    expect((await listBlogPosts({ ...base, query: '游戏' })).map((post) => post.title)).toEqual(['游戏'])
+
+    const updated = await updateBlogPost({
+      community,
+      item: fiction,
+      actor: alice,
+      title: fiction.title ?? '',
+      body: fiction.body,
+      category: 'story',
+    })
+    expect(updated.category).toBe('story')
+    expect((await listBlogPosts({ ...base, categories: ['fiction'] }))).toHaveLength(0)
+    expect((await listBlogPosts({ ...base, categories: ['story'] }))).toHaveLength(1)
+  })
+
+  it('shows an author-only post to its author and nobody else', async () => {
+    const community = await spaceWithBlog()
+    await addMember(community.id, 'bob')
+    const post = await createBlogPost({
+      community,
+      plugin: getPlugin('blog'),
+      author: alice,
+      title: '日记',
+      body: '只有我能看',
+      media: [],
+      visibility: 'author',
+    })
+    expect(canViewContent(post, alice)).toBe(true)
+    expect(canViewContent(post, bob)).toBe(false)
+    expect(await listBlogPosts({ community, viewer: alice })).toHaveLength(1)
+    expect(await listBlogPosts({ community, viewer: bob })).toHaveLength(0)
+    // "我的文章" uses the author filter but still enforces author-only visibility.
+    expect(await listBlogPosts({ community, viewer: alice, author: 'alice' })).toHaveLength(1)
+    expect(await listBlogPosts({ community, viewer: bob, author: 'bob' })).toHaveLength(0)
+    // Moderators do not get an exception: author-only means author-only.
+    expect(await listBlogPosts({ community, viewer: bob, membership: { spaceId: community.id, username: 'bob', role: 'admin', joinedAt: 1 } })).toHaveLength(0)
+  })
+
   it('creates a post with a title and lists only top-level blog items', async () => {
     const community = await spaceWithBlog()
     const plugin = getPlugin('blog')

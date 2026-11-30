@@ -147,6 +147,16 @@ export function compressChatImage(file: File): Promise<File> {
   return compressToFile(file, CHAT_IMAGE_BUDGET, 'image.jpg')
 }
 
+/**
+ * Blog/Q&A content images use the chat budget: content is shown much larger than an
+ * avatar but the same 2560px / 1MB ceiling is already generous for a full-width article.
+ * Reusing one budget keeps quality and storage behaviour predictable; the avatar budget
+ * (512px) would visibly soften article images.
+ */
+export function compressContentImage(file: File): Promise<File> {
+  return compressToFile(file, CHAT_IMAGE_BUDGET, 'image.jpg')
+}
+
 export function compressAvatarImage(file: File): Promise<File> {
   return compressToFile(file, AVATAR_IMAGE_BUDGET, 'avatar.jpg')
 }

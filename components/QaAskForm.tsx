@@ -2,6 +2,8 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { QA_CATEGORIES, QA_DEFAULT_CATEGORY } from '@/lib/qa-categories'
+import { ImageUploader } from './ImageUploader'
 
 const ANONYMITY_PROMISE = '社区成员不会看到你的名字；站点管理保留最终查看权。'
 const MAX_TITLE = 120
@@ -18,6 +20,8 @@ export function QaAskForm({
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
   const [anonymous, setAnonymous] = useState(false)
+  const [category, setCategory] = useState(QA_DEFAULT_CATEGORY)
+  const [media, setMedia] = useState<string[]>([])
   const [shared, setShared] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -35,6 +39,8 @@ export function QaAskForm({
           title,
           body,
           anonymous,
+          category,
+          media,
           visibility: shared && !anonymous ? 'public' : 'members',
         }),
       })
@@ -43,6 +49,7 @@ export function QaAskForm({
         return
       }
       const data = (await res.json().catch(() => null)) as { item?: { id?: string } } | null
+      setMedia([])
       const id = data?.item?.id
       router.push(id ? `/c/${slug}/qa/${id}` : `/c/${slug}/qa`)
       router.refresh()
@@ -69,7 +76,16 @@ export function QaAskForm({
         placeholder="背景、已经试过什么……"
         aria-label="补充"
       />
+      <ImageUploader spaceId={spaceId} media={media} onChange={setMedia} />
       <div className="hc-qa-form-actions">
+        <label className="hc-qa-form-category">
+          分类
+          <select value={category} onChange={(event) => setCategory(event.target.value)}>
+            {QA_CATEGORIES.map((item) => (
+              <option key={item.key} value={item.key}>{item.label}</option>
+            ))}
+          </select>
+        </label>
         <label className="hc-checkbox">
           <input
             type="checkbox"

@@ -10,6 +10,7 @@ export function QaActions({
   mine,
   canModerate,
   hidden,
+  featured,
   redirectOnDelete,
 }: {
   spaceId: string
@@ -17,13 +18,15 @@ export function QaActions({
   mine: boolean
   canModerate: boolean
   hidden: boolean
+  /** `undefined` hides the feature toggle (answers); a boolean is the question's state. */
+  featured?: boolean
   redirectOnDelete?: string
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const router = useRouter()
 
-  async function request(method: 'DELETE' | 'PATCH') {
+  async function request(method: 'DELETE' | 'PATCH', action: 'restore' | 'feature' | 'unfeature' = 'restore') {
     if (busy) return
     setError('')
     setBusy(true)
@@ -33,7 +36,7 @@ export function QaActions({
         ...(method === 'PATCH'
           ? {
               headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ action: 'restore' }),
+              body: JSON.stringify({ action }),
             }
           : {}),
       })
@@ -57,7 +60,7 @@ export function QaActions({
   if (hidden && canModerate) {
     return (
       <span className="hc-qa-actions">
-        <button className="hc-text-button" type="button" disabled={busy} onClick={() => request('PATCH')}>
+        <button className="hc-text-button" type="button" disabled={busy} onClick={() => request('PATCH', 'restore')}>
           {busy ? '恢复中…' : '恢复'}
         </button>
         {error ? <span className="hc-error">{error}</span> : null}
@@ -69,6 +72,16 @@ export function QaActions({
 
   return (
     <span className="hc-qa-actions">
+      {canModerate && featured !== undefined && !hidden ? (
+        <button
+          className="hc-text-button"
+          type="button"
+          disabled={busy}
+          onClick={() => request('PATCH', featured ? 'unfeature' : 'feature')}
+        >
+          {busy ? '处理中…' : featured ? '取消精选' : '精选'}
+        </button>
+      ) : null}
       <button className="hc-text-button" type="button" disabled={busy} onClick={() => request('DELETE')}>
         {busy ? '处理中…' : mine ? '删除' : '隐藏'}
       </button>

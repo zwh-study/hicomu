@@ -2,6 +2,8 @@ import { apiError, assertSameOrigin, json } from '../../../../../../lib/http'
 import { requireUserFromRequest } from '../../../../../../lib/session'
 import { getHomeById, isHomePlugin } from '../../../../../../lib/homes'
 import { homeAccess } from '../../../../../../lib/visibility'
+import { isBlogCategory } from '../../../../../../lib/blog-categories'
+import { isQACategory } from '../../../../../../lib/qa-categories'
 import { assertPluginEnabled } from '../../../../../../lib/plugins/host'
 import { createContent, listContentView } from '../../../../../../lib/content'
 import { isCommunityMediaUrl } from '../../../../../../lib/media-url'
@@ -70,10 +72,11 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   let body: {
     body?: string
     anonymous?: boolean
-    visibility?: 'members' | 'public'
+    visibility?: 'author' | 'members' | 'public'
     media?: string[]
     title?: string
     format?: 'plain' | 'markdown'
+    category?: string
   }
   try {
     const parsed = (await request.json()) as unknown
@@ -110,9 +113,15 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       body: body.body,
       media: body.media ?? [],
       anonymous: Boolean(body.anonymous),
-      visibility: body.visibility === 'public' ? 'public' : 'members',
+      visibility:
+        body.visibility === 'public'
+          ? 'public'
+          : body.visibility === 'author'
+            ? 'author'
+            : 'members',
       title: typeof body.title === 'string' ? body.title : undefined,
       format: body.format === 'markdown' ? 'markdown' : undefined,
+      ...(typeof body.category === 'string' ? { category: body.category } : {}),
     })
     return json({ item }, { status: 201 })
   } catch (error) {

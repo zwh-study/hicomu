@@ -334,6 +334,7 @@ export async function publishBlogToSpaces(input: {
         hiddenAt: null,
         ...(item.title ? { title: item.title } : {}),
         ...(item.format ? { format: item.format } : {}),
+        ...(item.category ? { category: item.category } : {}),
         originalId,
         mediaMap: copied.mediaMap,
       }
@@ -359,6 +360,7 @@ export async function syncBlogPlacements(input: {
   actor: User
   title: string
   body: string
+  category?: string
 }): Promise<void> {
   if (input.item.authorUsername !== input.actor.username) throw new Error('forbidden')
   const originalId = originalOf(input.item)
@@ -386,6 +388,7 @@ export async function syncBlogPlacements(input: {
         body: copied.body,
         media: copied.media,
         mediaMap: copied.mediaMap,
+        ...(input.category !== undefined ? { category: input.category } : {}),
       })
     }
   }

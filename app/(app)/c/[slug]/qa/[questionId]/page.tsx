@@ -5,8 +5,12 @@ import { getCommunityBySlug, getMembership } from '@/lib/communities'
 import { assertPluginEnabled } from '@/lib/plugins/host'
 import { getQaQuestion, listQaAnswers } from '@/lib/qa'
 import { projectContent } from '@/lib/content'
+import { canViewContent } from '@/lib/visibility'
+import { qaCategoryLabel } from '@/lib/qa-categories'
+import { isQuestionFollowed } from '@/lib/qa-social'
 import { QaActions } from '@/components/QaActions'
 import { QaAnswerForm } from '@/components/QaAnswerForm'
+import { QaFollowButton } from '@/components/QaFollowButton'
 import { Avatar } from '@/components/Avatar'
 
 function authorLabel(item: { anonymous: boolean; mine: boolean; authorName: string | null }): string {
@@ -38,9 +42,20 @@ export default async function QaQuestionPage({
 
   const canModerate = membership.role === 'owner' || membership.role === 'admin'
   if (question.hiddenAt && !canModerate) notFound()
+  if (!canViewContent(question, user)) notFound()
 
   const view = await projectContent(question, user, community, membership)
   const answers = await listQaAnswers({ community, viewer: user, membership, questionId: question.id })
+  const following = await isQuestionFollowed(community.id, question.id, user.username)
+
+  // Migrated HC questions store the whole text in both title (clipped to 120) and body.
+  // Show the remainder once instead of repeating the first 120 characters.
+  const titleText = view.title ?? ''
+  const bodyText = view.body ?? ''
+  const bodyRest =
+    titleText && bodyText.startsWith(titleText) ? bodyText.slice(titleText.length).trim() : bodyText
+  const images = (media: string[]) =>
+    media.filter((url) => url.startsWith(`/api/media/${community.id}/`))
 
   return (
     <section className="hc-qa-thread">
@@ -56,7 +71,16 @@ export default async function QaQuestionPage({
         </span>
         <div className="hc-qa-detail-q-main">
           <p className="hc-qa-detail-q-text">{view.title ?? '（无标题）'}</p>
-          <p className="hc-qa-detail-q-body">{view.body}</p>
+          {bodyRest && bodyRest !== titleText ? (
+            <p className="hc-qa-detail-q-body">{bodyRest}</p>
+          ) : null}
+          {images(view.media).length > 0 ? (
+            <div className="hc-post-media">
+              {images(view.media).map((url) => (
+                <img key={url} src={url} alt="" className="hc-post-image" loading="lazy" data-hc-lightbox />
+              ))}
+            </div>
+          ) : null}
           <div className="hc-qa-card-meta">
             {!view.anonymous ? (
               <Avatar
@@ -67,6 +91,8 @@ export default async function QaQuestionPage({
               />
             ) : null}
             <span>{authorLabel(view)}</span>
+            <span>{qaCategoryLabel(view.category)}</span>
+            {view.featuredAt ? <span className="hc-vis-chip hc-vis-public">精选</span> : null}
             <time dateTime={new Date(view.createdAt).toISOString()} suppressHydrationWarning>
               {new Date(view.createdAt).toLocaleString()}
             </time>
@@ -79,8 +105,12 @@ export default async function QaQuestionPage({
               mine={view.mine}
               canModerate={canModerate}
               hidden={Boolean(view.hiddenAt)}
+              featured={Boolean(view.featuredAt)}
               redirectOnDelete={fromHome ? `/c/${community.slug}` : `/c/${community.slug}/qa`}
             />
+          </div>
+          <div className="hc-qa-follow-row">
+            <QaFollowButton spaceId={community.id} questionId={view.id} initialFollowing={following} />
           </div>
         </div>
       </article>
@@ -94,6 +124,13 @@ export default async function QaQuestionPage({
             </span>
             <div className="hc-qa-answer-main">
               <span className="hc-qa-answer-content">{answer.body}</span>
+              {images(answer.media).length > 0 ? (
+                <div className="hc-post-media">
+                  {images(answer.media).map((url) => (
+                    <img key={url} src={url} alt="" className="hc-post-image" loading="lazy" data-hc-lightbox />
+                  ))}
+                </div>
+              ) : null}
               <span className="hc-qa-answer-time">
                 {!answer.anonymous ? (
                   <Avatar

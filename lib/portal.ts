@@ -1,6 +1,12 @@
-import { blogExcerpt, listBlogPosts } from './blog'
+import { blogCommentCounts, blogExcerpt, listBlogPosts } from './blog'
+import { likeInfo } from './blog-social'
 import { listContentView } from './content'
 import { listQaQuestions } from './qa'
+import { listProgramMetas } from './programs'
+import { programCategoryLabel } from './program-categories'
+import { blogBoardOfTopic, blogCategoryLabel } from './blog-categories'
+import { blogBoardCover } from './feed-covers'
+import { qaCategoryLabel } from './qa-categories'
 import { isCommunityMediaUrl } from './media-url'
 import { p } from './paths'
 import { withLock } from './store'
@@ -130,6 +136,12 @@ export interface PortalStreamItem {
   mine: boolean
   href: string
   answerCount?: number
+  chars?: number
+  categoryLabel?: string
+  visibility?: ContentView['visibility']
+  likeCount?: number
+  commentCount?: number
+  coverPreset?: string | null
 }
 
 export interface PortalStream {
@@ -142,6 +154,7 @@ export interface PortalStream {
 }
 
 type StreamRow = ContentView & { answerCount?: number }
+type ProgramRow = { id: string; title: string; ts: number; category?: string }
 
 function excerptOf(body: string, length = 120): string {
   const text = body.replace(/\s+/g, ' ').trim()
@@ -196,6 +209,7 @@ export async function loadPortalStreams(input: {
   }
 
   const rows = new Map<string, StreamRow[]>()
+  const programRows = new Map<string, ProgramRow[]>()
   for (const [pluginId, total] of totals) {
     const limit = Math.min(total, MAX_TOTAL_STREAM_ITEMS)
     try {
@@ -205,6 +219,21 @@ export async function loadPortalStreams(input: {
         rows.set(pluginId, await listQaQuestions({ ...base, limit }))
       } else if (pluginId === 'feed') {
         rows.set(pluginId, await listContentView({ ...base, pluginId: 'feed', limit }))
+      } else if (pluginId === 'programs') {
+        const metas = await listProgramMetas(input.community.id)
+        programRows.set(
+          pluginId,
+          metas
+            .filter((program) => program.live && !program.hiddenAt)
+            .sort((a, b) => (b.live?.ts ?? 0) - (a.live?.ts ?? 0))
+            .slice(0, limit)
+            .map((program) => ({
+              id: program.id,
+              title: program.live!.title,
+              ts: program.live!.ts,
+              ...(program.live!.category ? { category: program.live!.category } : {}),
+            })),
+        )
       }
     } catch {
       // A broken plugin must not take the whole home down; it simply has no rows.
@@ -215,6 +244,34 @@ export async function loadPortalStreams(input: {
   const offsets = new Map<string, number>()
   const streams: PortalStream[] = []
   for (const module of streamModules) {
+    if (module.plugin.id === 'programs') {
+      const all = programRows.get(module.plugin.id) ?? []
+      const start = offsets.get(module.plugin.id) ?? 0
+      const slice = all.slice(start, start + clampPortalLimit(module.limit))
+      offsets.set(module.plugin.id, start + slice.length)
+      streams.push({
+        moduleId: module.id,
+        pluginId: module.plugin.id,
+        pluginName: module.plugin.name,
+        route: routeOf(module.plugin),
+        items: slice.map((program) => ({
+          id: program.id,
+          pluginId: 'programs',
+          title: program.title,
+          excerpt: programCategoryLabel(program.category),
+          media: [],
+          createdAt: program.ts,
+          authorName: null,
+          authorColor: null,
+          authorImage: null,
+          anonymous: false,
+          mine: false,
+          href: `${spaceBase}/programs/${program.id}`,
+        })),
+      })
+      continue
+    }
+
     const list = rows.get(module.plugin.id) ?? []
     const start = offsets.get(module.plugin.id) ?? 0
     const slice = list.slice(start, start + clampPortalLimit(module.limit))
@@ -222,6 +279,12 @@ export async function loadPortalStreams(input: {
 
     let items: PortalStreamItem[] = []
     if (module.plugin.id === 'blog') {
+      const likes = await likeInfo(
+        input.community.id,
+        slice.map((post) => post.id),
+        input.viewer.username,
+      )
+      const comments = await blogCommentCounts(input.community.id)
       items = slice.map((post) => {
         const bodyImage = firstLocalImage(post.body, input.community.id)
         return {
@@ -240,6 +303,12 @@ export async function loadPortalStreams(input: {
           anonymous: post.anonymous,
           mine: post.mine,
           href: `${spaceBase}/blog/${post.id}?from=home`,
+          chars: [...post.body].length,
+          categoryLabel: blogCategoryLabel(post.category),
+          visibility: post.visibility,
+          likeCount: likes.get(post.id)?.count ?? 0,
+          commentCount: comments.get(post.id) ?? 0,
+          coverPreset: blogBoardCover(blogBoardOfTopic(post.category)),
         }
       })
     } else if (module.plugin.id === 'qa') {
@@ -257,6 +326,9 @@ export async function loadPortalStreams(input: {
         mine: question.mine,
         href: `${spaceBase}/qa/${question.id}?from=home`,
         answerCount: question.answerCount ?? 0,
+        chars: [...question.body].length,
+        categoryLabel: qaCategoryLabel(question.category),
+        visibility: question.visibility,
       }))
     } else if (module.plugin.id === 'feed') {
       items = slice.map((post) => ({

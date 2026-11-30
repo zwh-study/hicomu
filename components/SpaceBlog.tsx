@@ -2,14 +2,21 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { assertPluginEnabled } from '@/lib/plugins/host'
 import { listBlogTargets, originalOf } from '@/lib/blog-republish'
-import { blogCover, blogExcerpt, getBlogPost, listBlogPosts } from '@/lib/blog'
+import { blogCommentCounts, blogCover, blogExcerpt, getBlogPost, listBlogComments, listBlogPosts } from '@/lib/blog'
+import { BLOG_BOARDS, blogBoardOfTopic, blogCategoryPath, blogCategoryLabel, blogTopicsOfBoard, isBlogBoard, isBlogCategory } from '@/lib/blog-categories'
 import { projectContent } from '@/lib/content'
+import { followedPosts, likeInfo } from '@/lib/blog-social'
+import { blogBoardCover } from '@/lib/feed-covers'
+import { canViewContent } from '@/lib/visibility'
 import { isLocalMedia } from './FeedComposer'
 import { BackLink } from './BackLink'
 import { MarkdownBody } from './MarkdownBody'
 import { BlogEditor } from './BlogEditor'
 import { BlogPoolPicker } from './BlogPoolPicker'
 import { BlogPostActions } from './BlogPostActions'
+import { BlogSocialBar } from './BlogSocialBar'
+import { BlogCommentForm } from './BlogCommentForm'
+import { BlogCommentActions } from './BlogCommentActions'
 import { Avatar } from './Avatar'
 import { PortalCard } from './PortalCard'
 import type { Membership, Space, User } from '@/lib/types'
@@ -88,13 +95,88 @@ export function homeBlogContext(space: Space, viewer: User): SpaceBlogContext {
  * Blog index, HC-style: a compose key (members/owner only) then a cover grid.
  * Shared by `/c/<slug>/blog` and `/h/<slug>/blog`.
  */
-export async function SpaceBlogIndex({ ctx }: { ctx: SpaceBlogContext }) {
+export async function SpaceBlogIndex({
+  ctx,
+  scope = 'all',
+  before,
+  query = '',
+  board,
+  topic,
+  followedOnly = false,
+}: {
+  ctx: SpaceBlogContext
+  /** `mine` shows the viewer's own posts, including author-only ones. */
+  scope?: 'all' | 'mine'
+  /** Older-page cursor (a post timestamp); absent means the newest page. */
+  before?: number
+  query?: string
+  /** Blog board key (two-level filter). */
+  board?: string
+  /** Blog topic key; wins over `board` when both are present. */
+  topic?: string
+  /** Only posts this viewer follows. */
+  followedOnly?: boolean
+}) {
   const { space, viewer, membership, canModerate, canWrite, spaceBase } = ctx
   const plugin = await assertPluginEnabled(space.id, 'blog').catch(() => null)
   if (!plugin) notFound()
 
-  const posts = await listBlogPosts({ community: space, viewer, membership })
+  const activeTopic = topic && isBlogCategory(topic) ? topic : undefined
+  const activeBoard =
+    board && isBlogBoard(board)
+      ? board
+      : activeTopic
+        ? blogBoardOfTopic(activeTopic)
+        : undefined
+  const categories = activeTopic
+    ? [activeTopic]
+    : activeBoard
+      ? blogTopicsOfBoard(activeBoard)
+      : undefined
+  const hrefFor = (next: {
+    scope?: 'all' | 'mine'
+    board?: string
+    topic?: string
+    query?: string
+    before?: number
+    followed?: boolean
+  }) => {
+    const params = new URLSearchParams()
+    const nextScope = next.scope ?? scope
+    if (nextScope === 'mine') params.set('mine', '1')
+    const nextBoard = next.board === undefined ? activeBoard : next.board
+    const nextTopic = next.topic === undefined ? activeTopic : next.topic
+    if (nextTopic) params.set('topic', nextTopic)
+    else if (nextBoard) params.set('board', nextBoard)
+    const nextQuery = next.query === undefined ? query : next.query
+    if (nextQuery) params.set('q', nextQuery)
+    const nextBefore = next.before === undefined ? before : next.before
+    const nextFollowed = next.followed === undefined ? followedOnly : next.followed
+    if (nextFollowed) params.set('followed', '1')
+    if (nextBefore) params.set('before', String(nextBefore))
+    const encoded = params.toString()
+    return `${spaceBase}/blog${encoded ? `?${encoded}` : ''}`
+  }
 
+  const followed = followedOnly && space.kind === 'community'
+    ? await followedPosts(space.id, viewer.username)
+    : new Set<string>()
+  const posts = await listBlogPosts({
+    community: space,
+    viewer,
+    membership,
+    author: scope === 'mine' ? viewer.username : undefined,
+    ...(categories ? { categories } : {}),
+    ...(followedOnly ? { ids: [...followed] } : {}),
+    ...(query.trim() ? { query: query.trim() } : {}),
+    // "我的文章" is the only route to older author-only posts; show the author's own
+    // page in one go (up to 200), while the shared list keeps a 30-row page.
+    ...(scope === 'mine' ? { limit: 200 } : {}),
+    ...(before ? { before } : {}),
+  })
+  const postIds = posts.map((post) => post.id)
+  const likeMap = space.kind === 'community' ? await likeInfo(space.id, postIds, viewer.username) : new Map()
+  const commentMap = space.kind === 'community' ? await blogCommentCounts(space.id) : new Map()
   return (
     <section>
       <div className="hc-page-head">
@@ -102,6 +184,72 @@ export async function SpaceBlogIndex({ ctx }: { ctx: SpaceBlogContext }) {
         {canWrite ? <BlogPoolPicker spaceId={space.id} spaceName={space.name} /> : null}
       </div>
       <h1 className="hc-page-title">博客</h1>
+
+      <div className="hc-blog-scope">
+        <Link className={scope === 'all' ? 'hc-blog-scope-on' : ''} href={hrefFor({ scope: 'all', followed: false })}>
+          全部文章
+        </Link>
+        {canWrite ? (
+          <Link className={scope === 'mine' ? 'hc-blog-scope-on' : ''} href={hrefFor({ scope: 'mine', followed: false })}>
+            我的文章
+          </Link>
+        ) : null}
+        {space.kind === 'community' ? (
+          <Link className={followedOnly ? 'hc-blog-scope-on' : ''} href={hrefFor({ scope: 'all', followed: !followedOnly })}>
+            只看关注
+          </Link>
+        ) : null}
+      </div>
+
+      <form className="hc-search-row" action={`${spaceBase}/blog`} method="get">
+        {scope === 'mine' ? <input type="hidden" name="mine" value="1" /> : null}
+        {followedOnly ? <input type="hidden" name="followed" value="1" /> : null}
+        {activeTopic ? <input type="hidden" name="topic" value={activeTopic} /> : null}
+        {!activeTopic && activeBoard ? <input type="hidden" name="board" value={activeBoard} /> : null}
+        <input
+          className="hc-input"
+          type="search"
+          name="q"
+          defaultValue={query}
+          placeholder="搜索标题或正文…"
+          aria-label="搜索博客"
+        />
+        <button className="hc-button" type="submit">搜索</button>
+      </form>
+
+      <div className="hc-chip-row hc-blog-boards">
+        <Link className={!activeBoard && !activeTopic ? 'hc-chip hc-chip-on' : 'hc-chip'} href={hrefFor({ board: '', topic: '' })}>
+          全部
+        </Link>
+        {BLOG_BOARDS.map((item) => (
+          <Link
+            key={item.key}
+            className={activeBoard === item.key ? 'hc-chip hc-chip-on' : 'hc-chip'}
+            href={hrefFor({ board: item.key, topic: '' })}
+          >
+            {item.label}
+          </Link>
+        ))}
+      </div>
+      {activeBoard ? (
+        <div className="hc-chip-row hc-blog-topics">
+          <Link
+            className={!activeTopic ? 'hc-chip hc-chip-on' : 'hc-chip'}
+            href={hrefFor({ board: activeBoard, topic: '' })}
+          >
+            全部
+          </Link>
+          {BLOG_BOARDS.find((item) => item.key === activeBoard)?.topics.map((item) => (
+            <Link
+              key={item.key}
+              className={activeTopic === item.key ? 'hc-chip hc-chip-on' : 'hc-chip'}
+              href={hrefFor({ board: activeBoard, topic: item.key })}
+            >
+              {item.label}
+            </Link>
+          ))}
+        </div>
+      ) : null}
 
       {canWrite ? (
         <Link className="hc-compose" href={`${spaceBase}/blog/new`}>
@@ -117,7 +265,7 @@ export async function SpaceBlogIndex({ ctx }: { ctx: SpaceBlogContext }) {
       ) : null}
 
       {posts.length === 0 ? (
-        <p className="hc-empty-line">还没有文章。</p>
+        <p className="hc-empty-line">{followedOnly ? '还没有关注的文章。' : '还没有文章。'}</p>
       ) : (
         <div className="hc-feed-grid">
           {posts.map((post) => {
@@ -125,17 +273,24 @@ export async function SpaceBlogIndex({ ctx }: { ctx: SpaceBlogContext }) {
             const badge =
               post.hiddenAt && canModerate
                 ? '已隐藏'
-                : post.visibility === 'public'
-                  ? '公开'
-                  : ctx.showAudience
-                    ? ctx.membersLabel
-                    : undefined
+                : post.visibility === 'author'
+                  ? '仅自己'
+                  : post.visibility === 'public'
+                    ? '公开'
+                    : ctx.showAudience
+                      ? ctx.membersLabel
+                      : undefined
             return (
               <PortalCard
                 key={post.id}
                 community={space}
                 badge={badge}
                 badgeTone={badge === '公开' ? 'public' : 'muted'}
+                chars={[...post.body].length}
+                categoryLabel={blogCategoryLabel(post.category)}
+                likeCount={likeMap.get(post.id)?.count ?? 0}
+                commentCount={commentMap.get(post.id) ?? 0}
+                coverPreset={blogBoardCover(blogBoardOfTopic(post.category))}
                 item={{
                   id: post.id,
                   pluginId: 'blog',
@@ -155,6 +310,24 @@ export async function SpaceBlogIndex({ ctx }: { ctx: SpaceBlogContext }) {
           })}
         </div>
       )}
+
+      {posts.length >= (scope === 'mine' ? 200 : 30) ? (
+        <div className="hc-pager">
+          <Link
+            className="hc-text-button"
+            href={hrefFor({ before: posts[posts.length - 1]!.createdAt })}
+          >
+            更早的文章 →
+          </Link>
+        </div>
+      ) : null}
+      {before ? (
+        <div className="hc-pager">
+          <Link className="hc-text-button" href={hrefFor({ before: 0 })}>
+            ← 回到最新
+          </Link>
+        </div>
+      ) : null}
     </section>
   )
 }
@@ -180,9 +353,19 @@ export async function SpaceBlogPost({
   // A hidden post is gone for readers (including its author); only moderators keep it,
   // because they are the ones who can restore it.
   if (post.hiddenAt && !canModerate) notFound()
+  if (!canViewContent(post, viewer)) notFound()
 
   const view = await projectContent(post, viewer, space, membership)
   const images = view.media.filter((url) => isLocalMedia(url, space.id))
+  // Likes/comments/follows are community features; a home is the owner's personal page.
+  const isCommunity = space.kind === 'community'
+  const like = isCommunity ? (await likeInfo(space.id, [view.id], viewer.username)).get(view.id) : undefined
+  const following = isCommunity
+    ? (await followedPosts(space.id, viewer.username)).has(view.id)
+    : false
+  const comments = isCommunity
+    ? await listBlogComments({ community: space, viewer, membership, postId: view.id })
+    : []
 
   return (
     <section>
@@ -203,13 +386,17 @@ export async function SpaceBlogPost({
               />
             ) : null}
             <span>{view.authorName ?? '匿名'}</span>
+            <span>{blogCategoryPath(view.category)}</span>
+            <span>约 {[...view.body].length} 字</span>
             <time dateTime={new Date(view.createdAt).toISOString()} suppressHydrationWarning>
               {new Date(view.createdAt).toLocaleString()}
             </time>
             {view.editedAt ? <span>已编辑</span> : null}
             {view.visibility === 'public' ? <span className="hc-badge">公开</span> : null}
             {view.hiddenAt ? <span className="hc-badge">已隐藏</span> : null}
-            {ctx.showAudience && view.visibility !== 'public' ? (
+            {view.visibility === 'author' ? (
+              <span className="hc-badge">仅自己可见</span>
+            ) : ctx.showAudience && view.visibility !== 'public' ? (
               <span className="hc-badge">{ctx.membersLabel}</span>
             ) : null}
           </p>
@@ -223,6 +410,16 @@ export async function SpaceBlogPost({
               <img key={url} src={url} alt="" className="hc-post-image" loading="lazy" data-hc-lightbox />
             ))}
           </div>
+        ) : null}
+
+        {isCommunity && like ? (
+          <BlogSocialBar
+            spaceId={space.id}
+            postId={view.id}
+            initialLiked={like.liked}
+            initialLikeCount={like.count}
+            initialFollowing={following}
+          />
         ) : null}
 
         <footer className="hc-blog-post-foot">
@@ -247,6 +444,45 @@ export async function SpaceBlogPost({
           />
         </footer>
       </article>
+
+      {isCommunity ? (
+        <section className="hc-blog-comments">
+          <h2>评论 {comments.length}</h2>
+          {comments.length === 0 ? <p className="hc-empty-line">还没有评论，来说第一句吧。</p> : null}
+          <div className="hc-comment-list">
+            {comments.map((comment) => (
+              <div key={comment.id} className={comment.hiddenAt ? 'hc-comment hc-post-hidden' : 'hc-comment'}>
+                {!comment.anonymous ? (
+                  <Avatar
+                    name={comment.authorName ?? '匿名'}
+                    color={comment.authorColor ?? '#64748b'}
+                    image={comment.authorImage}
+                    size={26}
+                  />
+                ) : null}
+                <div className="hc-comment-main">
+                  <span className="hc-comment-meta">
+                    <span>{comment.authorName ?? '匿名'}</span>
+                    <time dateTime={new Date(comment.createdAt).toISOString()} suppressHydrationWarning>
+                      {new Date(comment.createdAt).toLocaleString()}
+                    </time>
+                    {comment.hiddenAt ? <span className="hc-hidden-chip">已隐藏</span> : null}
+                  </span>
+                  <p className="hc-comment-body">{comment.body}</p>
+                </div>
+                <BlogCommentActions
+                  spaceId={space.id}
+                  commentId={comment.id}
+                  mine={comment.mine}
+                  canModerate={canModerate}
+                  hidden={Boolean(comment.hiddenAt)}
+                />
+              </div>
+            ))}
+          </div>
+          {!view.hiddenAt && membership ? <BlogCommentForm spaceId={space.id} postId={view.id} /> : null}
+        </section>
+      ) : null}
     </section>
   )
 }
@@ -324,6 +560,7 @@ export async function SpaceBlogEdit({
         initialBody={post.body}
         initialMedia={post.media}
         initialVisibility={post.visibility}
+        initialCategory={post.category}
         supportsPublic={ctx.supportsPublic}
         membersLabel={ctx.membersLabel}
         targets={targets}

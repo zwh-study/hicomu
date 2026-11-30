@@ -1,6 +1,8 @@
 import { apiError, assertSameOrigin, json } from '../../../../../../lib/http'
 import { requireUserFromRequest } from '../../../../../../lib/session'
 import { getCommunityById, getMembership } from '../../../../../../lib/communities'
+import { isBlogCategory } from '../../../../../../lib/blog-categories'
+import { isQACategory } from '../../../../../../lib/qa-categories'
 import { assertPluginEnabled } from '../../../../../../lib/plugins/host'
 import { createContent, listContentView } from '../../../../../../lib/content'
 import type { Space } from '../../../../../../lib/types'
@@ -80,10 +82,11 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   let body: {
     body?: string
     anonymous?: boolean
-    visibility?: 'members' | 'public'
+    visibility?: 'author' | 'members' | 'public'
     media?: string[]
     title?: string
     format?: 'plain' | 'markdown'
+    category?: string
   }
   try {
     const parsed = (await request.json()) as unknown
@@ -102,6 +105,11 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     if (!membership) return nonMemberError(community)
     const manifest = await assertPluginEnabled(id, plugin)
     if (typeof body.body !== 'string' || !body.body.trim()) return apiError('invalid_input', '内容为空', 400)
+    if (body.category !== undefined) {
+      if (typeof body.category !== 'string') return apiError('invalid_input', '分类不正确', 400)
+      if (plugin === 'blog' && !isBlogCategory(body.category)) return apiError('invalid_input', '分类不正确', 400)
+      if (plugin === 'qa' && !isQACategory(body.category)) return apiError('invalid_input', '分类不正确', 400)
+    }
     if (body.media !== undefined) {
       if (!Array.isArray(body.media)) return apiError('invalid_media', '附件不合规', 400)
       for (const entry of body.media) {
@@ -120,9 +128,15 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       body: body.body,
       media: body.media ?? [],
       anonymous: Boolean(body.anonymous),
-      visibility: body.visibility === 'public' ? 'public' : 'members',
+      visibility:
+        body.visibility === 'public'
+          ? 'public'
+          : body.visibility === 'author'
+            ? 'author'
+            : 'members',
       title: typeof body.title === 'string' ? body.title : undefined,
       format: body.format === 'markdown' ? 'markdown' : undefined,
+      ...(typeof body.category === 'string' ? { category: body.category } : {}),
     })
     return json({ item }, { status: 201 })
   } catch (error) {

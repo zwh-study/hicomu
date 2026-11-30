@@ -7,6 +7,7 @@ import { TextBlock } from './TextBlock'
 import { ImageBlock } from './ImageBlock'
 import { Avatar } from './Avatar'
 import { PortalCard } from './PortalCard'
+import { programIconText, programTileColor } from '@/lib/program-display'
 
 function routeOf(module: ResolvedPortalModule): string {
   const nav = module.plugin.surfaces.find((surface) => surface.type === 'nav')
@@ -65,6 +66,7 @@ function QaShelf({
                   />
                 ) : null}
                 <span>{authorLabel(item)}</span>
+                {item.categoryLabel ? <span>{item.categoryLabel}</span> : null}
                 <span>{item.answerCount ?? 0} 个回答</span>
               </span>
             </span>
@@ -78,18 +80,56 @@ function QaShelf({
   )
 }
 
+function ProgramShelf({
+  stream,
+  title,
+  basePath,
+}: {
+  stream: PortalStream
+  title: string
+  basePath: string
+}) {
+  if (stream.items.length === 0) return null
+  return (
+    <section className="hc-portal-section">
+      <header className="hc-portal-section-head">
+        <h2>{title}</h2>
+        <Link className="hc-text-button" href={`${basePath}/${stream.route}`}>
+          查看全部 →
+        </Link>
+      </header>
+      <div className="hc-program-grid hc-program-grid-shelf">
+        {stream.items.map((item) => (
+          <Link key={item.id} className="hc-program-tile" href={item.href}>
+            <span
+              className="hc-program-icon"
+              style={{ background: programTileColor(item.title ?? '·') }}
+              aria-hidden="true"
+            >
+              {programIconText(item.title ?? '·')}
+            </span>
+            <span className="hc-program-tile-name">{item.title}</span>
+          </Link>
+        ))}
+      </div>
+    </section>
+  )
+}
+
 function StreamSection({
   stream,
   space,
   title,
   basePath,
   layout,
+  dense = false,
 }: {
   stream: PortalStream
   space: Space
   title: string
   basePath: string
   layout: 'list' | 'grid'
+  dense?: boolean
 }) {
   if (stream.items.length === 0) return null
   return (
@@ -102,7 +142,19 @@ function StreamSection({
       </header>
       <div className={layout === 'grid' ? 'hc-portal-grid' : 'hc-portal-list'}>
         {stream.items.map((item) => (
-          <PortalCard key={item.id} item={item} community={space} compact={layout === 'list'} />
+          <PortalCard
+            key={item.id}
+            item={item}
+            community={space}
+            compact={layout === 'list'}
+            chars={item.chars}
+            categoryLabel={item.categoryLabel}
+            likeCount={item.likeCount}
+            commentCount={item.commentCount}
+            coverPreset={item.coverPreset}
+            dense={dense}
+            badge={item.visibility === 'author' ? '仅自己' : undefined}
+          />
         ))}
       </div>
     </section>
@@ -208,15 +260,32 @@ export function PortalModuleView({
   }
 
   if (!stream || stream.items.length === 0) {
-    if (!showEmpty) return null
+    // A configured plugin must stay visible even before it has content: hiding the
+    // whole section makes the home page look like the plugin is missing/disabled.
+    const emptyText =
+      module.plugin.id === 'blog'
+        ? '还没有文章，发布后会出现在这里。'
+        : module.plugin.id === 'qa'
+          ? '还没有问题，提问后会出现在这里。'
+          : module.plugin.id === 'programs'
+            ? '还没有小程序，上传后会出现在这里。'
+            : '还没有内容，发布后会自动出现在这里。'
     return (
       <section className="hc-portal-section">
         <header className="hc-portal-section-head">
           <h2>{moduleHeading(module)}</h2>
+          {/* Keep the entry even with zero rows: it is the only route to the plugin's
+              own page (blog pool, Q&A ask box, program shelf, etc.). */}
+          <Link className="hc-text-button" href={`${basePath}/${routeOf(module)}`}>
+            查看全部 →
+          </Link>
         </header>
-        <p className="hc-empty-line">还没有内容，发布后会自动出现在这里。</p>
+        <p className="hc-empty-line">{emptyText}</p>
       </section>
     )
+  }
+  if (module.plugin.id === 'programs') {
+    return <ProgramShelf stream={stream} title={moduleHeading(module)} basePath={basePath} />
   }
   return module.plugin.id === 'qa' ? (
     <QaShelf stream={stream} title={moduleHeading(module)} basePath={basePath} />
@@ -227,6 +296,9 @@ export function PortalModuleView({
       title={moduleHeading(module)}
       basePath={basePath}
       layout={streamLayout(module)}
+      dense={
+        space.kind === 'community' && space.homeStyle === 'hc' && stream.pluginId === 'blog'
+      }
     />
   )
 }

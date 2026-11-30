@@ -1,5 +1,7 @@
 import { createContent, listContentView, loadContent, updateContent } from './content'
 import { isCommunityMediaUrl } from './media-url'
+import { isBlogCategory } from './blog-categories'
+import { canViewContent } from './visibility'
 import type { Content, ContentView, ContentVisibility, Membership, PluginManifest, Space, User } from './types'
 
 /**
@@ -18,6 +20,13 @@ export async function listBlogPosts(input: {
   before?: number
   users?: Map<string, User>
   excludeHidden?: boolean
+  /** Only this author's posts ("我的文章"); visibility is still enforced by the kernel. */
+  author?: string
+  query?: string
+  /** Topic keys; a board filter maps to its topics before calling this. */
+  categories?: string[]
+  /** Only these post ids (the "只看关注" view). */
+  ids?: string[]
 }): Promise<ContentView[]> {
   return listContentView({
     community: input.community,
@@ -29,6 +38,10 @@ export async function listBlogPosts(input: {
     parentId: null,
     users: input.users,
     excludeHidden: input.excludeHidden,
+    author: input.author,
+    query: input.query,
+    categories: input.categories,
+    ids: input.ids,
   })
 }
 
@@ -44,8 +57,10 @@ export async function createBlogPost(input: {
   body: string
   media: string[]
   visibility: ContentVisibility
+  category?: string
 }): Promise<Content> {
   if (!input.title.trim()) throw new Error('empty_title')
+  if (input.category !== undefined && !isBlogCategory(input.category)) throw new Error('invalid_category')
   return createContent({
     community: input.community,
     plugin: input.plugin,
@@ -56,7 +71,62 @@ export async function createBlogPost(input: {
     anonymous: false,
     visibility: input.visibility,
     format: 'markdown',
+    ...(input.category ? { category: input.category } : {}),
   })
+}
+
+/** Comments are child Content rows, so kernel visibility/anonymity/hide rules apply. */
+export async function listBlogComments(input: {
+  community: Space
+  viewer: User
+  membership: Membership | null
+  postId: string
+}): Promise<ContentView[]> {
+  return listContentView({
+    community: input.community,
+    pluginId: 'blog',
+    viewer: input.viewer,
+    membership: input.membership,
+    parentId: input.postId,
+    order: 'asc',
+    limit: 500,
+  })
+}
+
+export async function createBlogComment(input: {
+  community: Space
+  plugin: PluginManifest
+  author: User
+  post: Content
+  viewer: User
+  membership: Membership | null
+  body: string
+}): Promise<Content> {
+  if (!canViewContent(input.post, input.viewer)) throw new Error('forbidden')
+  const body = input.body.trim()
+  if (!body) throw new Error('empty_content')
+  return createContent({
+    community: input.community,
+    plugin: input.plugin,
+    author: input.author,
+    body,
+    media: [],
+    anonymous: false,
+    // A comment inherits the post's audience: commenting never widens who can read it.
+    visibility: input.post.visibility,
+    parentId: input.post.id,
+    format: 'plain',
+  })
+}
+
+/** postId → visible comment count, for cards and detail headers. */
+export async function blogCommentCounts(spaceId: string): Promise<Map<string, number>> {
+  const counts = new Map<string, number>()
+  for (const item of await loadContent(spaceId, 'blog')) {
+    if (!item.parentId) continue
+    counts.set(item.parentId, (counts.get(item.parentId) ?? 0) + 1)
+  }
+  return counts
 }
 
 export async function updateBlogPost(input: {
@@ -65,8 +135,10 @@ export async function updateBlogPost(input: {
   actor: User
   title: string
   body: string
+  category?: string
 }): Promise<Content> {
   if (!input.title.trim()) throw new Error('empty_title')
+  if (input.category !== undefined && !isBlogCategory(input.category)) throw new Error('invalid_category')
   return updateContent({
     community: input.community,
     item: input.item,
@@ -74,6 +146,7 @@ export async function updateBlogPost(input: {
     title: input.title,
     body: input.body,
     format: 'markdown',
+    ...(input.category !== undefined ? { category: input.category } : {}),
   })
 }
 

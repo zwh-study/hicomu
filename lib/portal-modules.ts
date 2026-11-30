@@ -23,7 +23,7 @@ export const MAX_TOTAL_STREAM_ITEMS = 120
 
 export const MODULE_ID_RE = /^[a-zA-Z0-9-]{1,64}$/
 const PLUGIN_ID_RE = /^[a-z0-9-]{1,32}$/
-const STREAM_PLUGIN_IDS = new Set(['feed', 'blog', 'qa'])
+const STREAM_PLUGIN_IDS = new Set(['feed', 'blog', 'qa', 'programs'])
 
 export function isPortalPreset(value: unknown): value is PortalPreset {
   return value === 'entry' || value === 'stream' || value === 'grid' || value === 'hc'
@@ -152,7 +152,7 @@ export function starterModules(
       }),
     )
   }
-  if (kind === 'community') add('chat', 'chat')
+  if (kind === 'community' && preset !== 'hc') add('chat', 'chat')
 
   if (preset === 'entry') {
     for (const pluginId of ['feed', 'blog', 'qa']) add(pluginId, 'entry')
@@ -166,10 +166,13 @@ export function starterModules(
     return modules
   }
 
-  // HC-shaped starter: blog grid first, then a Q&A shelf, then the dynamic stream.
-  add('blog', 'stream', { config: { layout: 'grid' }, limit: 6 })
-  add('qa', 'stream', { limit: 4 })
-  add('feed', 'stream', { config: { layout: 'list' }, limit: 5 })
+  // HC-shaped starter: 6 blog cards → Q&A shelf → 6 more → programs shelf → rest.
+  add('blog', 'stream', { config: { layout: 'grid' }, limit: 6, title: '最新文章' })
+  add('qa', 'stream', { limit: 8, title: '问答 · 大家在问' })
+  add('blog', 'stream', { config: { layout: 'grid' }, limit: 6, title: '继续阅读' })
+  add('programs', 'stream', { limit: 8, title: '小程序' })
+  add('blog', 'stream', { config: { layout: 'grid' }, limit: 20, title: '更多文章' })
+  add('chat', 'chat')
   return modules
 }
 

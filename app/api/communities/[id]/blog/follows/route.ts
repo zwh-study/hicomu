@@ -1,0 +1,60 @@
+import { apiError, assertSameOrigin, json } from '../../../../../../lib/http'
+import { requireUserFromRequest } from '../../../../../../lib/session'
+import { getCommunityById, getMembership } from '../../../../../../lib/communities'
+import { assertPluginEnabled } from '../../../../../../lib/plugins/host'
+import { loadContent } from '../../../../../../lib/content'
+import { canViewContent } from '../../../../../../lib/visibility'
+import { setFollowing } from '../../../../../../lib/blog-social'
+
+/** Follow/unfollow an article (personal; the author's later edits can surface it later). */
+export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
+  try {
+    assertSameOrigin(request)
+  } catch {
+    return apiError('forbidden_origin', '来源不合法', 403)
+  }
+  let user
+  try {
+    user = await requireUserFromRequest(request)
+  } catch {
+    return apiError('unauthorized', '未登录', 401)
+  }
+  let body: { contentId?: unknown; action?: unknown }
+  try {
+    const parsed = (await request.json()) as unknown
+    if (!parsed || typeof parsed !== 'object') return apiError('invalid_input', '请求格式错误', 400)
+    body = parsed as typeof body
+  } catch {
+    return apiError('invalid_input', '请求格式错误', 400)
+  }
+  const contentId = typeof body.contentId === 'string' ? body.contentId : ''
+  if (!contentId || (body.action !== 'follow' && body.action !== 'unfollow')) {
+    return apiError('invalid_input', '请求格式错误', 400)
+  }
+
+  const { id } = await context.params
+  const community = await getCommunityById(id)
+  if (!community || community.hiddenAt) return apiError('not_found', '社区不存在', 404)
+  const membership = await getMembership(id, user.username)
+  if (!membership) {
+    return community.visibility === 'private'
+      ? apiError('not_found', '社区不存在', 404)
+      : apiError('not_a_member', '不是成员', 403)
+  }
+  try {
+    await assertPluginEnabled(id, 'blog')
+  } catch {
+    return apiError('plugin_disabled', '插件未启用', 404)
+  }
+  const post = (await loadContent(id, 'blog')).find((item) => item.id === contentId && !item.parentId)
+  if (!post || post.hiddenAt || !canViewContent(post, user)) return apiError('not_found', '文章不存在', 404)
+
+  return json(
+    await setFollowing({
+      spaceId: id,
+      postId: contentId,
+      username: user.username,
+      following: body.action === 'follow',
+    }),
+  )
+}

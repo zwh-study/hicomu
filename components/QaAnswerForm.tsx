@@ -2,12 +2,14 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { ImageUploader } from './ImageUploader'
 
 const ANONYMITY_PROMISE = '社区成员不会看到你的名字；站点管理保留最终查看权。'
 
 export function QaAnswerForm({ spaceId, questionId }: { spaceId: string; questionId: string }) {
   const [body, setBody] = useState('')
   const [anonymous, setAnonymous] = useState(false)
+  const [media, setMedia] = useState<string[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const router = useRouter()
@@ -20,7 +22,7 @@ export function QaAnswerForm({ spaceId, questionId }: { spaceId: string; questio
       const res = await fetch(`/api/communities/${spaceId}/qa/answers`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ questionId, body, anonymous }),
+        body: JSON.stringify({ questionId, body, anonymous, media }),
       })
       if (!res.ok) {
         setError(res.status === 404 ? '这个问题的回答入口已关闭' : '发布失败，请稍后再试')
@@ -28,6 +30,7 @@ export function QaAnswerForm({ spaceId, questionId }: { spaceId: string; questio
       }
       setBody('')
       setAnonymous(false)
+      setMedia([])
       router.refresh()
     } catch {
       setError('发布失败，请稍后再试')
@@ -45,6 +48,7 @@ export function QaAnswerForm({ spaceId, questionId }: { spaceId: string; questio
         placeholder="写下你的回答…"
         rows={4}
       />
+      <ImageUploader spaceId={spaceId} media={media} onChange={setMedia} />
       <div className="hc-qa-form-actions">
         <label className="hc-checkbox">
           <input
