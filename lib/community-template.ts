@@ -30,5 +30,6 @@ export async function exportCommunityTemplate(space: Space): Promise<Template> {
     theme: space.theme,
     joinPluginId,
     ...(manifest.portal ? { portal: manifest.portal } : {}),
+    ...(space.homeStyle ? { homeStyle: space.homeStyle } : {}),
   }
 }

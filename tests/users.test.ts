@@ -167,6 +167,24 @@ describe('users', () => {
     expect(renamed.displayName).toBe('ALICE')
   })
 
+  it('keeps a migrated legacy login name working through loginAliases', async () => {
+    await createUser({
+      username: 'hc_1234',
+      password: 'password123',
+      displayName: '鼠',
+      avatarColor: '#3b82f6',
+    })
+    const users = await loadUsers()
+    users[0].loginAliases = ['羽松']
+    await saveUsers(users)
+
+    expect((await authenticateLogin('羽松', 'password123')).status).toBe('ok')
+    expect((await authenticateLogin('羽松', 'wrong')).status).toBe('invalid')
+    expect(await isIdentityAvailable('羽松')).toBe(false)
+    // The alias is not a display identity: other pages still show the 用户名.
+    expect((await findUser('hc_1234'))?.displayName).toBe('鼠')
+  })
+
   it('defaults an empty 用户名 to the HC号', async () => {
     const user = await createUser({
       username: 'dave',

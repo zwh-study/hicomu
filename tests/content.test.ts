@@ -11,6 +11,7 @@ import {
   listContentView,
   loadContent,
   restoreContent,
+  setContentFeatured,
   updateContent,
 } from '../lib/content'
 import { listCommunityAudit } from '../lib/audit'
@@ -72,6 +73,72 @@ describe('content', () => {
     expect(views[0].mine).toBe(true)
     expect(item.id).toBe(views[0].id)
     expect(views[0].anonymous).toBe(false)
+  })
+
+  it('stores categories, supports search/category filters, and toggles featured', async () => {
+    const community = await createCommunity({ owner: 'alice', name: 'Cat', slug: 'cat-test' })
+    await addMember(community.id, 'bob')
+    const alpha = await createContent({
+      community,
+      plugin: officialPlugins.feed,
+      author: alice,
+      body: '苹果',
+      media: [],
+      anonymous: false,
+      visibility: 'members',
+      category: 'alpha',
+    })
+    await createContent({
+      community,
+      plugin: officialPlugins.feed,
+      author: alice,
+      body: '香蕉',
+      media: [],
+      anonymous: false,
+      visibility: 'members',
+      category: 'beta',
+    })
+    const base = { community, pluginId: 'feed', viewer: alice }
+    expect((await listContentView({ ...base, categories: ['alpha'] })).map((item) => item.id)).toEqual([alpha.id])
+    expect((await listContentView({ ...base, query: '香蕉' })).map((item) => item.body)).toEqual(['香蕉'])
+    expect(await listContentView({ ...base, featuredOnly: true })).toHaveLength(0)
+
+    await setContentFeatured({
+      community,
+      item: alpha,
+      actor: alice,
+      membership: await getMembership(community.id, 'alice'),
+      featured: true,
+    })
+    await setContentFeatured({
+      community,
+      item: alpha,
+      actor: alice,
+      membership: await getMembership(community.id, 'alice'),
+      featured: true,
+    })
+    const featured = await listContentView({ ...base, featuredOnly: true })
+    expect(featured).toHaveLength(1)
+    expect(featured[0].featuredAt).toBeTypeOf('number')
+
+    await expect(
+      setContentFeatured({
+        community,
+        item: alpha,
+        actor: bob,
+        membership: await getMembership(community.id, 'bob'),
+        featured: false,
+      }),
+    ).rejects.toThrow('forbidden')
+
+    await setContentFeatured({
+      community,
+      item: alpha,
+      actor: alice,
+      membership: await getMembership(community.id, 'alice'),
+      featured: false,
+    })
+    expect(await listContentView({ ...base, featuredOnly: true })).toHaveLength(0)
   })
 
   it('strips the author of anonymous posts from members, community admins, owners, and site admins', async () => {

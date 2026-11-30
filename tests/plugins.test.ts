@@ -28,6 +28,7 @@ describe('official plugins', () => {
       'invite-code',
       'join-request',
       'open-join',
+      'programs',
       'qa',
       'space-header',
       'text-block',

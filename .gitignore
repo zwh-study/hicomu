@@ -5,3 +5,6 @@ data
 *.tmp
 tsconfig.tsbuildinfo
 next-env.d.ts
+
+# HC migration reports contain usernames; never commit them
+hc-migration-report-*.json

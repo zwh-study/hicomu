@@ -17,12 +17,13 @@ function sameDay(a: number, b: number): boolean {
  * (HC's conversation style) while keeping the avatar column's width.
  */
 export function isGroupedMessage(
-  previous: { from: string; ts: number } | undefined,
-  current: { from: string; ts: number },
+  previous: { from: string; ts: number; legacyFrom?: string } | undefined,
+  current: { from: string; ts: number; legacyFrom?: string },
 ): boolean {
   if (!previous) return false
   return (
-    previous.from === current.from &&
+    // Imported messages share the archive account; group by the legacy display name.
+    (previous.legacyFrom ?? previous.from) === (current.legacyFrom ?? current.from) &&
     sameDay(previous.ts, current.ts) &&
     current.ts - previous.ts <= CHAT_GROUP_GAP_MS
   )

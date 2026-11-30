@@ -1,7 +1,7 @@
 import { officialPlugins } from './plugins/registry'
 import { parsePortalConfig } from './portal-config'
 import { DEFAULT_THEME } from './theme'
-import type { PortalConfig, Theme } from './types'
+import type { HomeStyle, PortalConfig, Theme } from './types'
 
 /**
  * Templates carry structure only: plugins + configs + layout + theme. Never members,
@@ -24,6 +24,8 @@ export interface Template {
   joinPluginId: string
   /** Optional M2.6 home form; absent means the entry list derived from `layout`. */
   portal?: PortalConfig
+  /** Optional blog-index display style. */
+  homeStyle?: HomeStyle
 }
 
 export interface CommunityTemplate {
@@ -32,6 +34,10 @@ export interface CommunityTemplate {
   description: string
   pluginIds: string[]
   layout: string[]
+  /** Optional official palette and portal arrangement (HC template #0 uses both). */
+  theme?: Theme
+  portal?: PortalConfig
+  homeStyle?: HomeStyle
 }
 
 export const officialTemplates: CommunityTemplate[] = [
@@ -62,6 +68,84 @@ export const officialTemplates: CommunityTemplate[] = [
     description: '群聊 + 动态 + 问答',
     pluginIds: ['invite-code', 'chat', 'feed', 'qa'],
     layout: ['chat', 'feed', 'qa'],
+  },
+  {
+    // Template #0 for the HC migration: today's HC home page, structural only.
+    // Blogs first, then a Q&A shelf, then the mini-program shelf and the group chat.
+    id: 'hc',
+    name: 'HC 社区',
+    description: '今日 HC 的首页结构：博客流 + 问答货架 + 小程序 + 群聊',
+    pluginIds: ['invite-code', 'chat', 'blog', 'qa', 'programs', 'space-header'],
+    layout: ['blog', 'qa', 'programs', 'chat'],
+    homeStyle: 'hc',
+    theme: {
+      primary: '#1a7f4b',
+      bg: '#faf7f2',
+      surface: '#ffffff',
+      text: '#1f2937',
+      radius: 12,
+    },
+    portal: {
+      preset: 'hc',
+      modules: [
+        {
+          id: 'hc-header',
+          pluginId: 'space-header',
+          mode: 'header',
+          limit: 5,
+          config: { style: 'hc', showIntro: true, showMemberCount: true, showCompose: true },
+        },
+        {
+          id: 'hc-blog',
+          pluginId: 'blog',
+          mode: 'stream',
+          title: '最新文章',
+          limit: 6,
+          config: { layout: 'grid' },
+        },
+        {
+          id: 'hc-qa',
+          pluginId: 'qa',
+          mode: 'stream',
+          title: '问答 · 大家在问',
+          limit: 8,
+          config: { layout: 'list' },
+        },
+        {
+          // The second blog block continues after the first six cards; the module
+          // partition in loadPortalStreams guarantees no repeats.
+          id: 'hc-blog-2',
+          pluginId: 'blog',
+          mode: 'stream',
+          title: '继续阅读',
+          limit: 6,
+          config: { layout: 'grid' },
+        },
+        {
+          id: 'hc-programs',
+          pluginId: 'programs',
+          mode: 'stream',
+          title: '小程序',
+          limit: 8,
+          config: { layout: 'grid' },
+        },
+        {
+          id: 'hc-blog-rest',
+          pluginId: 'blog',
+          mode: 'stream',
+          title: '更多文章',
+          limit: 20,
+          config: { layout: 'grid' },
+        },
+        {
+          id: 'hc-chat',
+          pluginId: 'chat',
+          mode: 'chat',
+          limit: 5,
+          config: {},
+        },
+      ],
+    },
   },
 ]
 
@@ -145,6 +229,7 @@ export function parseTemplate(raw: unknown): Template {
 
   if (!plugins.some((plugin) => plugin.id === 'chat')) plugins.unshift({ id: 'chat', config: {} })
 
+  const homeStyle = raw.homeStyle === 'hc' || raw.homeStyle === 'standard' ? raw.homeStyle : undefined
   let joinPluginId = typeof raw.joinPluginId === 'string' ? raw.joinPluginId : ''
   if (!joinPluginId || !plugins.some((plugin) => plugin.id === joinPluginId) || !isJoinPlugin(joinPluginId)) {
     joinPluginId = plugins.find((plugin) => isJoinPlugin(plugin.id))?.id ?? ''
@@ -193,6 +278,7 @@ export function parseTemplate(raw: unknown): Template {
     theme: parseTheme(raw.theme),
     joinPluginId,
     ...(portal ? { portal } : {}),
+    ...(homeStyle ? { homeStyle } : {}),
   }
 }
 
@@ -206,7 +292,9 @@ export function officialTemplateAsTemplate(id: string | undefined): Template {
     description: template.description,
     plugins: template.pluginIds.map((pluginId) => ({ id: pluginId, config: {} })),
     layout: [...template.layout],
-    theme: DEFAULT_THEME,
+    theme: template.theme ?? DEFAULT_THEME,
     joinPluginId: 'invite-code',
+    ...(template.portal ? { portal: template.portal } : {}),
+    ...(template.homeStyle ? { homeStyle: template.homeStyle } : {}),
   }
 }

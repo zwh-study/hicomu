@@ -196,6 +196,8 @@ export async function createCommunity(input: {
     visibility: input.visibility ?? 'private',
     templateId: template.id,
     theme: template.theme,
+    // Homes always use the standard blog list; communities may choose the dense HC form.
+    homeStyle: template.homeStyle ?? 'standard',
     createdAt: now,
     hiddenAt: null,
   }

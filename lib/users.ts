@@ -27,7 +27,9 @@ function conflictsWith(users: User[], name: string, exceptUsername?: string): bo
   return users.some(
     (user) =>
       user.username !== exceptUsername &&
-      (identityKey(user.username) === key || identityKey(user.displayName) === key),
+      (identityKey(user.username) === key ||
+        identityKey(user.displayName) === key ||
+        (user.loginAliases ?? []).some((alias) => identityKey(alias) === key)),
   )
 }
 
@@ -185,6 +187,14 @@ function lookupLogin(users: User[], identifier: string): LoginLookup {
   // must always be able to log in.
   const byHcId = users.find((user) => identityKey(user.username) === key)
   if (byHcId) return { kind: 'user', user: byHcId }
+
+  // Legacy HC usernames survive as aliases when the old name had to become a HC号.
+  // A single alias wins over display names; multiple matches stay ambiguous.
+  const byAlias = users.filter((user) =>
+    (user.loginAliases ?? []).some((alias) => identityKey(alias) === key),
+  )
+  if (byAlias.length === 1) return { kind: 'user', user: byAlias[0] }
+  if (byAlias.length > 1) return { kind: 'ambiguous', matches: byAlias.length }
 
   const byDisplayName = users.filter((user) => identityKey(user.displayName) === key)
   if (byDisplayName.length === 0) return { kind: 'none' }

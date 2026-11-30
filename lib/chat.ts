@@ -1,3 +1,4 @@
+import { promises as fs } from 'node:fs'
 import { id } from './ids'
 import { p } from './paths'
 import { appendJsonl, readJson, readJsonl, withLock, writeJsonAtomic } from './store'
@@ -14,6 +15,24 @@ const DEFAULT_LIMIT = 100
 const MAX_MENTIONS = 20
 
 type ReadMarks = { readAt: Record<string, number> }
+
+/** The room is append-only; a stat check keeps the 3-second poll from re-parsing it. */
+const chatCache = new Map<string, { size: number; mtimeMs: number; messages: ChatMessage[] }>()
+
+async function loadChatMessages(spaceId: string): Promise<ChatMessage[]> {
+  const file = p.chatMessages(spaceId)
+  let stat: Awaited<ReturnType<typeof fs.stat>> | null = null
+  try {
+    stat = await fs.stat(file)
+    const hit = chatCache.get(file)
+    if (hit && hit.size === stat.size && hit.mtimeMs === stat.mtimeMs) return hit.messages
+  } catch {
+    // Missing file → readJsonl returns [].
+  }
+  const messages = await readJsonl<ChatMessage>(file)
+  if (stat) chatCache.set(file, { size: stat.size, mtimeMs: stat.mtimeMs, messages })
+  return messages
+}
 
 function readMarksPath(spaceId: string): string {
   return `${p.chatMessages(spaceId)}.read.json`
@@ -91,7 +110,7 @@ export async function listChatMessagesPage(input: {
   if (!membership) throw new Error('not_a_member')
   const limit =
     input.limit && input.limit > 0 ? Math.min(input.limit, DEFAULT_LIMIT) : DEFAULT_LIMIT
-  const messages = await readJsonl<ChatMessage>(p.chatMessages(input.spaceId))
+  const messages = await loadChatMessages(input.spaceId)
 
   let end = messages.length
   if (input.beforeMessageId) {
@@ -139,7 +158,7 @@ export async function unreadCount(input: {
 }): Promise<number> {
   const membership = await getMembership(input.spaceId, input.username)
   if (!membership) return 0
-  const messages = await readJsonl<ChatMessage>(p.chatMessages(input.spaceId))
+  const messages = await loadChatMessages(input.spaceId)
   const marks = await readJson<ReadMarks>(readMarksPath(input.spaceId), { readAt: {} })
   const since = marks.readAt[input.username] ?? 0
   let count = 0
@@ -182,7 +201,7 @@ export async function markChatReadUpTo(input: {
 }): Promise<number> {
   const membership = await getMembership(input.spaceId, input.username)
   if (!membership) throw new Error('not_a_member')
-  const messages = await readJsonl<ChatMessage>(p.chatMessages(input.spaceId))
+  const messages = await loadChatMessages(input.spaceId)
   const target = messages.find((message) => message.id === input.messageId)
   if (!target) throw new Error('message_not_found')
   const file = readMarksPath(input.spaceId)
@@ -204,7 +223,7 @@ export async function markChatReadUpTo(input: {
  * answer and there is no second copy to keep in sync.
  */
 export async function lastChatMessage(spaceId: string): Promise<ChatMessage | null> {
-  const messages = await readJsonl<ChatMessage>(p.chatMessages(spaceId))
+  const messages = await loadChatMessages(spaceId)
   return messages.length > 0 ? messages[messages.length - 1] : null
 }
 
@@ -215,7 +234,7 @@ export async function unreadMentions(input: {
 }): Promise<number> {
   const membership = await getMembership(input.spaceId, input.username)
   if (!membership) return 0
-  const messages = await readJsonl<ChatMessage>(p.chatMessages(input.spaceId))
+  const messages = await loadChatMessages(input.spaceId)
   const marks = await readJson<ReadMarks>(readMarksPath(input.spaceId), { readAt: {} })
   const since = marks.readAt[input.username] ?? 0
   return messages.filter(

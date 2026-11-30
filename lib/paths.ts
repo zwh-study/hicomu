@@ -6,6 +6,8 @@ export function dataDir(): string {
 
 export const p = {
   users: () => path.join(dataDir(), 'users.json'),
+  /** One site-wide announcement (popup). */
+  announcement: () => path.join(dataDir(), 'announcement.json'),
   siteInvites: () => path.join(dataDir(), 'site-invites.json'),
   loginAttempts: () => path.join(dataDir(), 'login-attempts.jsonl'),
   /** One index for every Space (communities and homes). */
@@ -27,6 +29,14 @@ export const p = {
     path.join(dataDir(), 'spaces', spaceId, 'content', `${pluginId}.jsonl`),
   chatMessages: (spaceId: string) => path.join(dataDir(), 'spaces', spaceId, 'chat.jsonl'),
   spaceMedia: (spaceId: string) => path.join(dataDir(), 'spaces', spaceId, 'media'),
+  /** Mini-program plugin: entries, per-user storage and per-program shared storage. */
+  spacePrograms: (spaceId: string) => path.join(dataDir(), 'spaces', spaceId, 'programs.json'),
+  spaceProgramData: (spaceId: string) => path.join(dataDir(), 'spaces', spaceId, 'program-data.json'),
+  spaceProgramShared: (spaceId: string) => path.join(dataDir(), 'spaces', spaceId, 'program-shared.json'),
+  /** Blog likes + personal follows (comments live in the blog content log). */
+  spaceBlogSocial: (spaceId: string) => path.join(dataDir(), 'spaces', spaceId, 'blog-social.json'),
+  /** Q&A personal follows and the per-user seen watermark. */
+  spaceQaSocial: (spaceId: string) => path.join(dataDir(), 'spaces', spaceId, 'qa-social.json'),
   spaceAudit: (spaceId: string) => path.join(dataDir(), 'spaces', spaceId, 'audit.jsonl'),
   dmThread: (threadId: string) => path.join(dataDir(), 'dm', `${threadId}.jsonl`),
   dmMedia: (threadId: string) => path.join(dataDir(), 'dm-media', threadId),

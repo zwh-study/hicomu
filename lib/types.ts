@@ -6,7 +6,9 @@ export type HomeVisibility = 'self' | 'friends' | 'public'
 export type SpaceKind = 'community' | 'home'
 /** `Space` is the technical container; the union is narrowed by `kind`. */
 export type SpaceVisibility = CommunityVisibility | HomeVisibility
-export type ContentVisibility = 'members' | 'public'
+/** Blog index display: the default card list or HC's dense full-width three-column grid. */
+export type HomeStyle = 'standard' | 'hc'
+export type ContentVisibility = 'author' | 'members' | 'public'
 export type PrefTheme = 'system' | 'light' | 'dark'
 export type PrefDensity = 'comfortable' | 'compact'
 
@@ -26,6 +28,8 @@ export interface User {
   avatarColor: string
   /** Our own `/api/avatars/<file>` URL, or null for the colour+initial fallback. */
   avatarImage?: string | null
+  /** Legacy HC login names kept working after a migration renamed the HC号. */
+  loginAliases?: string[]
   passwordHash: string
   passwordSalt: string
   siteRole: SiteRole
@@ -55,6 +59,8 @@ export interface Space {
   visibility: SpaceVisibility
   templateId: string
   theme: Theme
+  /** Communities only; homes always use the standard blog list. */
+  homeStyle?: HomeStyle
   createdAt: number
   hiddenAt: number | null
 }
@@ -168,6 +174,10 @@ export interface Content {
   title?: string
   /** How the body should be read. Absent means plain text. */
   format?: 'plain' | 'markdown'
+  /** Optional plugin-owned category key (blog topics / Q&A categories). */
+  category?: string
+  /** Moderator-picked featured timestamp (Q&A shelf); null/absent means not featured. */
+  featuredAt?: number | null
   /**
    * Q&A answers point at their question. Absent/null means a top-level item; the feed and
    * blog never set it, and Q&A list reads filter on it.
@@ -196,6 +206,8 @@ export interface ContentView {
   hiddenAt: number | null
   title?: string
   format?: 'plain' | 'markdown'
+  category?: string
+  featuredAt?: number | null
   parentId?: string | null
 }
 
@@ -259,6 +271,8 @@ export interface DMMessage {
   from: string
   body: string
   ts: number
+  /** Display name from an imported legacy chat, when `from` is the shared archive account. */
+  legacyFrom?: string
   /** Images uploaded to this conversation's own media scope; at most MAX_CHAT_IMAGES. */
   media?: string[]
   /** Present when this message quotes another. */

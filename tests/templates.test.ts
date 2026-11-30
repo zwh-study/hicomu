@@ -48,7 +48,31 @@ function rawTemplate(overrides: Record<string, unknown> = {}) {
 
 describe('templates', () => {
   it('ships blog and Q&A official templates', () => {
-    expect(officialTemplates.map((template) => template.id)).toEqual(['standard', 'blank', 'blog', 'qa'])
+    expect(officialTemplates.map((template) => template.id)).toEqual(['standard', 'blank', 'blog', 'qa', 'hc'])
+  })
+
+  it('creates the HC structure template with theme and portal', async () => {
+    const community = await createCommunity({
+      owner: 'alice',
+      name: 'HC Test',
+      slug: 'hc-template',
+      templateId: 'hc',
+    })
+    expect(community.theme).toMatchObject({ primary: '#1a7f4b', bg: '#faf7f2', radius: 12 })
+    expect(community.homeStyle).toBe('hc')
+    const manifest = await loadCommunityManifest(community.id)
+    expect(manifest.plugins.map((plugin) => plugin.id).sort()).toEqual(
+      expect.arrayContaining(['blog', 'chat', 'invite-code', 'programs', 'qa', 'space-header']),
+    )
+    expect(manifest.portal?.modules.map((module) => [module.pluginId, module.mode])).toEqual([
+      ['space-header', 'header'],
+      ['blog', 'stream'],
+      ['qa', 'stream'],
+      ['blog', 'stream'],
+      ['programs', 'stream'],
+      ['blog', 'stream'],
+      ['chat', 'chat'],
+    ])
   })
 
   it('normalizes an imported template: adds core chat and the chosen join plugin', () => {

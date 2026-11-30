@@ -64,6 +64,14 @@ export function joinAccessFor(
   return typeof invite === 'string' && invite.trim().length > 0 ? 'join' : 'none'
 }
 
+/** Author-only rows are invisible to everyone except their author (moderators included). */
+export function canViewContent(
+  item: { authorUsername: string; visibility: ContentVisibility },
+  viewer: { username: string },
+): boolean {
+  return item.visibility !== 'author' || item.authorUsername === viewer.username
+}
+
 export function contentCeiling(community: Space): ContentVisibility {
   return community.visibility === 'public' ? 'public' : 'members'
 }
@@ -73,7 +81,9 @@ export function clampContentVisibility(
   manifest: PluginManifest,
   requested: ContentVisibility,
 ): ContentVisibility {
-  // Fail closed: anything unrecognised is treated as the most restrictive value.
+  // Author-only is stricter than any plugin/community ceiling, so it never needs clamping.
+  if (requested === 'author') return 'author'
+  // Fail closed: anything unrecognised is treated as the most restrictive shared value.
   const wanted: ContentVisibility = requested === 'public' ? 'public' : 'members'
   const pluginMax: ContentVisibility = manifest.visibility.max === 'public' ? 'public' : 'members'
   const order: ContentVisibility[] = ['members', 'public']

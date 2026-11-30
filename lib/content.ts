@@ -1,8 +1,9 @@
+import { promises as fs } from 'node:fs'
 import { getMembership } from './communities'
 import { id } from './ids'
 import { p } from './paths'
 import { appendJsonl, readJsonl } from './store'
-import { clampContentVisibility } from './visibility'
+import { canViewContent, clampContentVisibility } from './visibility'
 import { appendCommunityAudit } from './audit'
 import { findUser } from './users'
 import type {
@@ -23,8 +24,12 @@ type ContentEvent =
       body?: string
       title?: string
       format?: 'plain' | 'markdown'
+      category?: string
       at: number
     }
+  /** Moderator feature toggle (currently the Q&A shelf). No author identity is stored. */
+  | { type: 'feature'; id: string; at: number; by: string | null }
+  | { type: 'unfeature'; id: string; at: number; by: string | null }
   // `by` is never read by the reducer. It is nulled whenever recording the hider would
   // narrow down the author of an anonymous post (see hideContent).
   | { type: 'hide'; id: string; at: number; by: string | null }
@@ -38,6 +43,7 @@ type ContentEvent =
       body?: string
       media?: string[]
       mediaMap?: Record<string, string>
+      category?: string
     }
 
 const MAX_BODY_LENGTH = 100_000
@@ -53,8 +59,20 @@ function assertSameCommunity(community: Space, item: Content): void {
   if (item.spaceId !== community.id) throw new Error('community_mismatch')
 }
 
+/** Append-only JSONL is re-read by every home/list request; keep a stat-checked parse. */
+const contentCache = new Map<string, { size: number; mtimeMs: number; items: Content[] }>()
+
 export async function loadContent(spaceId: string, pluginId: string): Promise<Content[]> {
-  const events = await readJsonl<ContentEvent>(fileOf(spaceId, pluginId))
+  const file = fileOf(spaceId, pluginId)
+  let stat: Awaited<ReturnType<typeof fs.stat>> | null = null
+  try {
+    stat = await fs.stat(file)
+    const hit = contentCache.get(file)
+    if (hit && hit.size === stat.size && hit.mtimeMs === stat.mtimeMs) return [...hit.items]
+  } catch {
+    // Missing file: readJsonl returns [] below.
+  }
+  const events = await readJsonl<ContentEvent>(file)
   const byId = new Map<string, Content>()
   for (const event of events) {
     if (event.type === 'create') {
@@ -65,8 +83,15 @@ export async function loadContent(spaceId: string, pluginId: string): Promise<Co
         if (typeof event.body === 'string') item.body = event.body
         if (typeof event.title === 'string') item.title = event.title
         if (event.format === 'markdown' || event.format === 'plain') item.format = event.format
+        if (typeof event.category === 'string') item.category = event.category
         item.editedAt = event.at
       }
+    } else if (event.type === 'feature') {
+      const item = byId.get(event.id)
+      if (item) item.featuredAt = event.at
+    } else if (event.type === 'unfeature') {
+      const item = byId.get(event.id)
+      if (item) item.featuredAt = null
     } else if (event.type === 'hide') {
       const item = byId.get(event.id)
       if (item) {
@@ -86,11 +111,14 @@ export async function loadContent(spaceId: string, pluginId: string): Promise<Co
         if (typeof event.body === 'string') item.body = event.body
         if (Array.isArray(event.media)) item.media = event.media
         if (event.mediaMap) item.mediaMap = event.mediaMap
+        if (typeof event.category === 'string') item.category = event.category
         item.editedAt = event.at
       }
     }
   }
-  return [...byId.values()].sort((a, b) => b.createdAt - a.createdAt)
+  const items = [...byId.values()].sort((a, b) => b.createdAt - a.createdAt)
+  if (stat) contentCache.set(file, { size: stat.size, mtimeMs: stat.mtimeMs, items })
+  return [...items]
 }
 
 export function canModerate(community: Space, membership: Membership | null): boolean {
@@ -125,6 +153,8 @@ export async function createContent(input: {
   visibility: ContentVisibility
   title?: string
   format?: 'plain' | 'markdown'
+  /** Plugin-owned category key; wrappers validate against their own table. */
+  category?: string
   /** Q&A answers only; the plugin wrapper checks that the parent exists. */
   parentId?: string | null
   /** Republishing the same blog elsewhere: all copies share one original id. */
@@ -146,6 +176,12 @@ export async function createContent(input: {
     if ([...title].length > MAX_TITLE_LENGTH) throw new Error('title_too_long')
   }
   const format = input.format === 'markdown' ? 'markdown' : input.format === 'plain' ? 'plain' : undefined
+  let category: string | undefined
+  if (input.category !== undefined) {
+    if (typeof input.category !== 'string') throw new Error('invalid_category')
+    category = input.category.trim().slice(0, 40)
+    if (!category) throw new Error('invalid_category')
+  }
   const parentId = input.parentId ?? null
   if (parentId !== null && (typeof parentId !== 'string' || !parentId)) throw new Error('invalid_parent')
   if (input.anonymous && !input.plugin.supportsAnonymous) throw new Error('anonymous_not_supported')
@@ -170,6 +206,7 @@ export async function createContent(input: {
     hiddenAt: null,
     ...(title ? { title } : {}),
     ...(format ? { format } : {}),
+    ...(category ? { category } : {}),
     ...(parentId ? { parentId } : {}),
     ...(input.originalId ? { originalId: input.originalId } : {}),
   }
@@ -184,6 +221,7 @@ export async function updateContent(input: {
   body: string
   title?: string
   format?: 'plain' | 'markdown'
+  category?: string
 }): Promise<Content> {
   assertSameCommunity(input.community, input.item)
   // Authorship is what grants edit rights — an anonymised record still belongs to its author.
@@ -198,6 +236,12 @@ export async function updateContent(input: {
     if ([...title].length > MAX_TITLE_LENGTH) throw new Error('title_too_long')
   }
   const format = input.format === 'markdown' ? 'markdown' : input.format === 'plain' ? 'plain' : undefined
+  let category: string | undefined
+  if (input.category !== undefined) {
+    if (typeof input.category !== 'string') throw new Error('invalid_category')
+    category = input.category.trim().slice(0, 40)
+    if (!category) throw new Error('invalid_category')
+  }
   const at = Date.now()
   await appendJsonl(fileOf(input.community.id, input.item.pluginId), {
     type: 'update',
@@ -205,6 +249,7 @@ export async function updateContent(input: {
     body,
     ...(title !== undefined ? { title } : {}),
     ...(format !== undefined ? { format } : {}),
+    ...(category !== undefined ? { category } : {}),
     at,
   } satisfies ContentEvent)
   return {
@@ -212,6 +257,7 @@ export async function updateContent(input: {
     body,
     ...(title !== undefined ? { title } : {}),
     ...(format !== undefined ? { format } : {}),
+    ...(category !== undefined ? { category } : {}),
     editedAt: at,
   }
 }
@@ -288,6 +334,40 @@ export async function restoreContent(input: {
 }
 
 /**
+ * Moderator feature toggle. Idempotent: featuring an already-featured row appends nothing.
+ * Anonymous rows are safe: `by` names the moderator, not the author.
+ */
+export async function setContentFeatured(input: {
+  community: Space
+  item: Content
+  actor: User
+  membership: Membership | null
+  featured: boolean
+}): Promise<void> {
+  assertSameCommunity(input.community, input.item)
+  if (!canModerateSpace(input.community, input.actor, input.membership)) throw new Error('forbidden')
+  // Callers often hold an item loaded before an earlier toggle; re-read the current row
+  // so a double click cannot append a duplicate feature/unfeature event.
+  const current =
+    (await loadContent(input.community.id, input.item.pluginId)).find((item) => item.id === input.item.id) ??
+    input.item
+  const already = Boolean(current.featuredAt)
+  if (already === input.featured) return
+  await appendJsonl(fileOf(input.community.id, input.item.pluginId), {
+    type: input.featured ? 'feature' : 'unfeature',
+    id: input.item.id,
+    at: Date.now(),
+    by: input.actor.username,
+  } satisfies ContentEvent)
+  await appendCommunityAudit(input.community.id, {
+    actor: input.actor.username,
+    action: input.featured ? 'content.feature' : 'content.unfeature',
+    targetType: 'content',
+    targetId: input.item.id,
+  })
+}
+
+/**
  * The product's core promise: an anonymous post never carries its author back to anyone
  * but the author themselves. Site admins get no exception here either — revealing an
  * author requires the explicit, audited unmask route (Task 11), never a read projection.
@@ -324,6 +404,8 @@ export async function projectContent(
     hiddenAt: item.hiddenAt,
     ...(item.title !== undefined ? { title: item.title } : {}),
     ...(item.format !== undefined ? { format: item.format } : {}),
+    ...(item.category !== undefined ? { category: item.category } : {}),
+    ...(item.featuredAt !== undefined ? { featuredAt: item.featuredAt } : {}),
     ...(item.parentId !== undefined ? { parentId: item.parentId } : {}),
     ...(item.originalId ? { originalId: item.originalId } : {}),
   }
@@ -345,6 +427,16 @@ export async function listContentView(input: {
   order?: 'asc' | 'desc'
   /** Batch-loaded users for this page, so a list does not re-read users.json per row. */
   users?: Map<string, User>
+  /** Only this author's rows (the blog "我的文章" view; author-only posts stay private). */
+  author?: string
+  /** Case-insensitive title/body search. */
+  query?: string
+  /** Only rows whose category is in this set (blog board → topics). */
+  categories?: string[]
+  /** Featured rows only (Q&A shelf). */
+  featuredOnly?: boolean
+  /** Only these content ids (Q&A "只看关注"). */
+  ids?: string[]
   /**
    * Reading surfaces (home streams) pass true: a hidden row must not consume a module's
    * limit even for a moderator. The moderation queue keeps the default false.
@@ -364,6 +456,17 @@ export async function listContentView(input: {
     // keep seeing it (greyed out) because they are the ones who can restore it; for the
     // author, "hide my own post" is the 删除 action and the row is simply gone.
     if (item.hiddenAt && (input.excludeHidden === true || !moderator)) return false
+    if (!canViewContent(item, input.viewer)) return false
+    if (input.author && item.authorUsername !== input.author) return false
+    if (input.ids && !input.ids.includes(item.id)) return false
+    if (input.categories && input.categories.length > 0 && !input.categories.includes(item.category ?? '')) {
+      return false
+    }
+    if (input.featuredOnly && !item.featuredAt) return false
+    if (input.query) {
+      const needle = input.query.trim().toLowerCase()
+      if (needle && !`${item.title ?? ''}\n${item.body}`.toLowerCase().includes(needle)) return false
+    }
     if (input.before && item.createdAt >= input.before) return false
     if (input.parentId !== undefined && (item.parentId ?? null) !== input.parentId) return false
     return true
