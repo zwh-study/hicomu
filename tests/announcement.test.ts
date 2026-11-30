@@ -1,0 +1,64 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import {
+  activeAnnouncement,
+  getAnnouncement,
+  importAnnouncementLegacy,
+  saveAnnouncement,
+} from '../lib/announcement'
+
+let dir: string
+
+beforeEach(async () => {
+  dir = await mkdtemp(path.join(tmpdir(), 'hicomu-announcement-'))
+  process.env.HICOMU_DATA_DIR = dir
+})
+
+afterEach(async () => {
+  delete process.env.HICOMU_DATA_DIR
+  await rm(dir, { recursive: true, force: true })
+})
+
+describe('site announcement', () => {
+  it('keeps a draft private and publishes only enabled announcements', async () => {
+    const draft = await saveAnnouncement({
+      actor: 'root',
+      title: '维护通知',
+      body: '今晚停服',
+      enabled: false,
+    })
+    expect(draft.enabled).toBe(false)
+    expect(await getAnnouncement()).toMatchObject({ title: '维护通知' })
+    expect(await activeAnnouncement()).toBeNull()
+
+    await saveAnnouncement({
+      actor: 'root',
+      title: '维护通知',
+      body: '今晚停服',
+      enabled: true,
+    })
+    expect(await activeAnnouncement()).toMatchObject({ title: '维护通知', enabled: true })
+  })
+
+  it('validates title/body and leaves an existing announcement untouched on import', async () => {
+    await expect(
+      saveAnnouncement({ actor: 'root', title: '  ', body: 'x', enabled: true }),
+    ).rejects.toThrow('invalid_title')
+    await expect(
+      saveAnnouncement({ actor: 'root', title: 'x', body: '', enabled: true }),
+    ).rejects.toThrow('invalid_body')
+
+    await saveAnnouncement({ actor: 'root', title: '现有', body: '正文', enabled: true })
+    expect(
+      await importAnnouncementLegacy({
+        title: '旧公告',
+        body: '旧正文',
+        updatedAt: 1,
+        updatedBy: 'hc-migration',
+      }),
+    ).toBe(false)
+    expect((await getAnnouncement())?.title).toBe('现有')
+  })
+})

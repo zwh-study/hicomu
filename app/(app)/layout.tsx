@@ -4,6 +4,7 @@ import { listCommunitiesForUser, getMembership } from '@/lib/communities'
 import { getPrefs } from '@/lib/prefs'
 import { getEnabledPlugins } from '@/lib/plugins/host'
 import { publicUser } from '@/lib/users'
+import { listThreads } from '@/lib/dm'
 import { Shell } from '@/components/Shell'
 import type { CommunityRole, Prefs } from '@/lib/types'
 
@@ -49,6 +50,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
 
   const selectedSpaceId = (await cookies()).get('hicomu_current_community')?.value ?? null
+  const unreadDms = user
+    ? (await listThreads(user.username)).filter(
+        (thread) =>
+          Boolean(thread.lastFrom) &&
+          thread.lastMessageAt > (thread.readAt?.[user.username] ?? 0) &&
+          thread.lastFrom !== user.username,
+      ).length
+    : 0
 
   return (
     <Shell
@@ -58,6 +67,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       routes={routes}
       prefs={prefs}
       selectedSpaceId={selectedSpaceId}
+      unreadDms={unreadDms}
     >
       {children}
     </Shell>

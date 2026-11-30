@@ -21,12 +21,14 @@ export function SideNav({
   roles,
   routes,
   showExplore = true,
+  unreadDms = 0,
 }: {
   current: Space | null
   communities: Space[]
   roles: Record<string, CommunityRole>
   routes: Record<string, string[]>
   showExplore?: boolean
+  unreadDms?: number
 }) {
   const pathname = usePathname() || ''
   const active = activeTab(pathname)
@@ -56,6 +58,9 @@ export function SideNav({
             >
               <NavIcon icon={tab.icon} />
               <span>{tab.label}</span>
+              {tab.href === '/messages' && unreadDms > 0 ? (
+                <span className="hc-tab-badge">{unreadDms > 99 ? '99+' : unreadDms}</span>
+              ) : null}
             </Link>
           )
         })}

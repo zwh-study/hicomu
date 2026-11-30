@@ -361,7 +361,7 @@ export function ChatRoom({
     try {
       const payload: { body: string; media?: string[]; quote?: MessageRef } = { body }
       if (images.images.length > 0) payload.media = images.images
-      if (quoting) payload.quote = toQuote(quoting, nameOf(quoting.from))
+      if (quoting) payload.quote = toQuote(quoting, quoting.legacyFrom ?? nameOf(quoting.from))
       const res = await fetch(`/api/communities/${spaceId}/chat`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -414,7 +414,7 @@ export function ChatRoom({
         {quoting ? (
           <div className="hc-quote-bar">
             <span className="hc-quote-bar-text">
-              引用 <b>{nameOf(quoting.from)}</b>：{quoting.body.slice(0, 40) || '[图片]'}
+              引用 <b>{quoting.legacyFrom ?? nameOf(quoting.from)}</b>：{quoting.body.slice(0, 40) || '[图片]'}
               {quoting.body.length > 40 ? '…' : ''}
             </span>
             <button type="button" className="hc-quote-bar-close" aria-label="取消引用" onClick={() => setQuoting(null)}>
@@ -558,7 +558,12 @@ function Bubble({
 }) {
   const longPress = useLongPress(onOpenMenu)
   const images = (message.media ?? []).filter((url) => isCommunityMediaUrl(url, spaceId))
-  const profile = profileOf(message.from)
+  // Imported chat keeps the old display name even though storage points at the archive
+  // account. It is a label only; avatars use a neutral colour.
+  const senderName = message.legacyFrom ?? nameOf(message.from)
+  const profile = message.legacyFrom
+    ? { username: message.from, name: message.legacyFrom, avatarColor: '#94a3b8', avatarImage: null }
+    : profileOf(message.from)
   const showAvatar = !grouped
   const showNick = !mine && !grouped
   return (
@@ -578,7 +583,7 @@ function Bubble({
         ) : null}
       </span>
       <div className="hc-message-body">
-        {showNick ? <span className="hc-message-nick">{nameOf(message.from)}</span> : null}
+        {showNick ? <span className="hc-message-nick">{senderName}</span> : null}
         <div
           className={['hc-message', mine ? 'hc-message-mine' : '', mentionedMe && !mine ? 'hc-message-mention' : '']
             .filter(Boolean)

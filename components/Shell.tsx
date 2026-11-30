@@ -12,6 +12,8 @@ import { CommunitySwitcher } from './CommunitySwitcher'
 import { MessageBanner } from './MessageBanner'
 import { NavCounter } from './NavCounter'
 import { ImageLightbox } from './ImageLightbox'
+import { SiteAnnouncement } from './SiteAnnouncement'
+import { ScrollRestoration } from './ScrollRestoration'
 
 // Fallbacks used outside a themed community (消息 / 我的 / ingress).
 const PERSONAL_BG = { light: '#f5f7fb', dark: '#0f172a' }
@@ -43,6 +45,7 @@ export function Shell({
   routes,
   prefs,
   selectedSpaceId,
+  unreadDms = 0,
   children,
 }: {
   user: PublicUser | null
@@ -52,6 +55,8 @@ export function Shell({
   prefs: Prefs
   /** The community chosen in the switcher; DMs wear its colours. */
   selectedSpaceId?: string | null
+  /** Unread DM threads for the bottom-tab badge. */
+  unreadDms?: number
   children: React.ReactNode
 }) {
   const pathname = usePathname() || ''
@@ -123,6 +128,8 @@ export function Shell({
       {user ? <MessageBanner currentUserId={user.username} /> : null}
       {user ? <NavCounter /> : null}
       <ImageLightbox />
+      <ScrollRestoration />
+      <SiteAnnouncement />
       <div className="hc-frame">
         <SideNav
           current={switchSpace}
@@ -130,6 +137,7 @@ export function Shell({
           roles={roles}
           routes={routes}
           showExplore={prefs.explore}
+          unreadDms={unreadDms}
         />
         <div className="hc-col">
           <header className="hc-topbar">
@@ -161,7 +169,7 @@ export function Shell({
             )}
           </header>
           <main className="hc-main">{children}</main>
-          <BottomTabs showExplore={prefs.explore} />
+          <BottomTabs showExplore={prefs.explore} unreadDms={unreadDms} />
         </div>
       </div>
     </div>
