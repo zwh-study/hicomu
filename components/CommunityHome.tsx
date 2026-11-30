@@ -34,7 +34,7 @@ export function CommunityHome({
   const basePath = `/c/${community.slug}`
 
   return (
-    <div className="hc-community-home">
+    <div className={community.homeStyle === 'hc' ? 'hc-community-home hc-home-dense' : 'hc-community-home'}>
       <div className="hc-home-tools">
         {isAdmin ? (
           <Link className="hc-admin-link hc-home-admin" href={`${basePath}/settings`}>

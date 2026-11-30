@@ -191,6 +191,98 @@ M2 的测试在 `tests/blog.test.ts`、`tests/qa.test.ts`、`tests/templates.tes
 群聊引用卡片仍未实现（M3/M4）。细节见
 [`docs/customization.md`](docs/customization.md) 和 [`docs/spaces.md`](docs/spaces.md)。
 
+## M3：小程序插件、HC 结构模板与迁移
+
+### 小程序（官方社区插件）
+
+- 插件 id `programs`，装在某个社区里；主页模块、导航入口、货架都由这个插件提供。
+- 每个小程序是一个**单文件 HTML**，在密封 iframe（`allow-scripts`，没有 `allow-same-origin`）
+  里跑：拿不到登录态、读不到站内数据、也跳不出站外。正文只以 JSON 从
+  `/api/communities/<id>/programs/<pid>/html` 发出，客户端塞进 `srcdoc`；**不要把它改成
+  `text/html`**，否则用户上传的脚本会成为本站文档。
+- 两个版本槽位：`live`（已上线）与 `pending`（待审）。作者改版不会让线上版本下线；
+  社区站长/管理员审核通过后才替换。驳回只丢掉待审版本，线上版本不动。
+- 存储：`hez.storage`（每人 × 每程序一格，1 MB）与 `hez.shared`（每程序一格，所有人共用，
+  作者名下 256 KB）。每条共享记录只对盒子暴露「是不是我写的」，不暴露作者。
+- 每个作者在每个社区最多 20 个、上传总量 1 MB；下架/恢复不删数据。
+- 主要文件：`lib/programs.ts`、`lib/program-data.ts`、`lib/program-shared.ts`、
+  `components/ProgramSandbox.tsx`、`components/ProgramsPage.tsx`；路由在
+  `app/api/communities/[id]/programs/` 与 `app/(app)/c/[slug]/programs/`。
+
+### HC 结构模板 #0
+
+创建社区时选「HC 社区」（`templateId: 'hc'`，`lib/templates.ts`）会得到今日 HC 的首页结构：
+头部 + 博客 6 条 + 问答货架 + 博客 6 条 + 小程序货架 + 博客 20 条 + 群聊入口。
+模板只带结构、主题（HC 绿 `#1a7f4b`、暖底 `#faf7f2`）与模块顺序，不带成员/内容/媒体。
+主页布局仍可在「主页布局与主题」里改；HC 只是起始布局，不是写死的默认形态。
+
+**第一批 HC 外观（2026-11-30）**：博客/问答都补了 HC 式的搜索、分类 chips、字数/分类
+卡片 chrome；问答有精选区、最新/最早/回答最多/换一批排序；HC 模板首页按
+「6 → 问答货架 → 6 → 小程序货架 → 20 → 群聊」交错。分类用 HC 原表（博客两级、问答一级），
+迁移脚本会把 HC 的 `category` 与 `featuredAt` 一并迁入。博客卡片默认封面沿用 HC 的
+**按版块预设 SVG**（`public/feed/covers/`，`lib/feed-covers.ts`）：文章自己的图优先，
+没有图就用所在版块的预设，不看子版块；没有版块才退回社区色渐变。
+
+**第二、三批 HC 功能（2026-11-30）**：博客点赞/关注/评论（评论复用 `Content.parentId`，
+互动数据在 `blog-social.json`）；博客/问答「只看关注」、问答列表「新」标记；底栏消息
+红点；提问/回答支持配图。博客/问答配图在上传前复用**聊天图片压缩规则**
+（≤640KB 直通，大图长边≤2560、目标约 1MB、JPEG；GIF 原样保留动画）。站点管理员可在
+「我的 → 设置 → 站点公告」编辑全站弹窗；弹窗使用当前主题的 `--hc-*` 变量，读者关掉后
+同一版本不再弹，改过公告才会重新出现。HC 旧公告已作为**草稿**导入，不直接打扰读者。
+
+**社区主页样式选项**：管理后台 →「主页布局与主题」→ 社区主页样式，可选「标准」或
+「HC 满版」。HC 满版让**社区主页**撑满可用宽度，主页博客流用三列卡片，封面右下角显示
+字数，隐藏摘要，问答货架改成横向卡片；HC 模板/迁移社区默认使用满版。博客列表页和
+详情页不受影响。
+主壳的返回滚动位置也做了恢复：从文章返回上一页会回到进入前的位置，而不是页面顶部。
+布局页右上/左侧的「插件」面板可以拖动（标题旁的 ⠿ 把手），位置保存在本机；HC 满版下如果挡住内容，直接拖开即可。HC 的博客互动数据已随迁移导入；问答关注旧数据是 HMAC 匿名
+编号，没有服务器 `SESSION_SECRET` 对不回人，报告里会注明。
+
+### HC 迁移
+
+```bash
+# HC 服务器：先停服，再打包数据
+tar czf hc-export.tgz \
+  data/users.json data/blog.json data/blog-images.json \
+  data/qa.json data/qa-media \
+  data/programs.json data/program-data.json data/program-shared.json
+
+# HiComu 服务器：先停服，再解包执行（--dry-run 先看报告，不写任何文件）
+node scripts/migrate-hc.mjs --from /path/to/hc/data --data /path/to/hicomu/data --dry-run
+node scripts/migrate-hc.mjs --from /path/to/hc/data --data /path/to/hicomu/data
+# 跑完再启动 HiComu
+```
+
+脚本做的事与边界：
+
+- 用户：密码 `salt/hash` 原样搬（scrypt 算法相同，密码不用重设）；`username` 不合规会
+  规范化成合法 HC号（中文名会加 `hc_` 前缀或短哈希），`displayName` 保留原名，冲突时加
+  「（HC）」；`avatarColor` 规范化；HC 的 `role: owner/admin` → `siteRole: admin`；
+  `altOf` 丢弃并写进报告。旧 HC 登录名如果既不等于新 HC号也不等于新用户名，会写成
+  `loginAliases`，**旧名字仍然能登录**；实在和别人重名的会单独列出来让人工通知。
+  重名策略用 `--conflict rename|skip`（默认 rename，跳过模式不建号也不迁该作者内容）。
+- 内容：博客 → `blog` 内容事件；问答问题/回答 → `qa` 内容事件；站级群聊 → 社区群聊
+  `chat.jsonl`（问答本来就是匿名，
+  迁入后挂在 `hc_archive` 归档账号下，所有读者看到「匿名」）。
+  博客可见性映射：HC `public` / `secret` → 社区成员可见（HC 的密钥本来就是全站用户都知道的）；
+  HC `private` / `custom` → **仅作者可见**（`visibility: 'author'`，内核新增的一档；
+  custom 名单和私密文章密码无法迁移，只有作者本人能看，报告会写清楚）。
+  未知可见性一律落到「仅作者可见」，不会静默升级成成员可见。博客列表有「我的文章」
+  页签（作者能看到自己的仅自己可见文章），博客/问答列表都有「更早的」翻页。
+- 图片：博客 base64 图与 `qa-media` 文件复制进该社区的 `media/`，正文/附件 URL 改写。
+- 小程序：`live/pending/hiddenAt/category` 原样保留，个人存储与共享存储按人/按程序搬。
+- 群聊：HC 的站级群聊搬进社区 #1 的群聊插件；已撤回的消息不回魂，空消息跳过；
+  HC 已不存在的昵称（游客、已删除账号、张宝）挂在 `hc_archive` 下但保留原昵称显示。
+- 不迁：私聊、收藏、剪贴板、专注、匿名信、设备白名单、
+  全局站点模式；报告里逐项列出。
+- 幂等：内容/小程序按原 id 跳过；用户按迁移记录 + 密码 salt/hash 识别；重复跑不会产生
+  重复内容，也不覆盖已有 HiComu 账号。
+- 生成的社区：`private` + 邀请码、不进目录；默认站主是 HC 的第一个管理员，可用
+  `--owner` 指定。报告默认写到当前目录 `hc-migration-report-*.json`，可 `--report` 指定。
+
+**未迁完的 HC 数据（私聊、收藏、博客评论/点赞/关注等）与私聊迁移方案**见
+[`docs/hc-migration-backlog.md`](docs/hc-migration-backlog.md)。
+
 ## 会话（私聊 / 群聊）的实现说明
 
 改动话功能前先看 [`docs/chat.md`](docs/chat.md)：数据模型、已读标记为什么用时间戳而不是计数器、"别人发消息不拽底 / 自己发消息回底"这组相反的规则、滚到顶部加载更早消息的分页与 `scrollTop` 补偿、HC 里可借鉴的做法，以及已经踩过的坑。

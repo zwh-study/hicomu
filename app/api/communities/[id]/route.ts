@@ -59,6 +59,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     primary?: string
     visibility?: string
     avatarImage?: unknown
+    homeStyle?: unknown
   }
   try {
     const parsed = (await request.json()) as unknown
@@ -108,6 +109,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       }
       if (body.avatarImage === null) target.avatarImage = null
       else if (typeof body.avatarImage === 'string') target.avatarImage = body.avatarImage
+      if (body.homeStyle === 'standard' || body.homeStyle === 'hc') target.homeStyle = body.homeStyle
     })
     if (!community) return apiError('not_found', '社区不存在', 404)
 

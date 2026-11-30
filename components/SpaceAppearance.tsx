@@ -25,6 +25,7 @@ export function SpaceAppearance({ space }: { space: Space }) {
   const kind = space.kind
   const apiBase = kind === 'community' ? `/api/communities/${space.id}` : `/api/homes/${space.id}`
   const [primary, setPrimary] = useState(space.theme.primary)
+  const [homeStyle, setHomeStyle] = useState<'standard' | 'hc'>(space.homeStyle === 'hc' ? 'hc' : 'standard')
   const [avatarImage, setAvatarImage] = useState<string | null>(space.avatarImage ?? null)
   const [busy, setBusy] = useState('')
   const [message, setMessage] = useState('')
@@ -63,6 +64,10 @@ export function SpaceAppearance({ space }: { space: Space }) {
 
   async function saveTheme() {
     await patch({ primary }, '主题色已保存', 'theme')
+  }
+
+  async function saveHomeStyle() {
+    await patch({ homeStyle }, '社区主页样式已保存', 'homeStyle')
   }
 
   async function uploadAvatar(file: File | undefined) {
@@ -162,6 +167,27 @@ export function SpaceAppearance({ space }: { space: Space }) {
           <p className="hc-hint">家的头像与名字在「我的 → 编辑资料」修改。</p>
         ) : null}
       </section>
+
+      {kind === 'community' ? (
+        <section className="hc-card">
+          <h2 className="hc-section-title">社区主页样式</h2>
+          <label className="hc-field">
+            样式
+            <select
+              className="hc-input"
+              value={homeStyle}
+              onChange={(event) => setHomeStyle(event.target.value === 'hc' ? 'hc' : 'standard')}
+            >
+              <option value="standard">标准卡片</option>
+              <option value="hc">HC 满版（宽屏三列，内容撑满）</option>
+            </select>
+          </label>
+          <button className="hc-button" type="button" onClick={() => void saveHomeStyle()} disabled={busy !== ''}>
+            保存样式
+          </button>
+          <p className="hc-hint">HC 满版让社区主页撑满宽度，博客流用三列卡片；博客列表和详情页不受影响。</p>
+        </section>
+      ) : null}
 
       {message ? (
         <p className="hc-hint" role="status">

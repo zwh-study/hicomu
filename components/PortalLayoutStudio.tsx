@@ -125,6 +125,9 @@ export function PortalLayoutStudio({
   const [enabled, setEnabled] = useState<Set<string>>(new Set(enabledIds))
   const [editingId, setEditingId] = useState<string | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const paletteRef = useRef<HTMLElement | null>(null)
+  const [palettePos, setPalettePos] = useState<{ x: number; y: number } | null>(null)
+  const paletteDrag = useRef<{ dx: number; dy: number; pointerId: number } | null>(null)
   const [busyAdd, setBusyAdd] = useState<string | null>(null)
   const [uploadingId, setUploadingId] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -140,6 +143,71 @@ export function PortalLayoutStudio({
   // Settings fields can fire several changes before React re-renders; always read the
   // latest list from a ref so one field cannot overwrite another with a stale closure.
   const modulesRef = useRef<PortalModule[]>(initialModules)
+
+  const PALETTE_POS_KEY = 'hicomu-studio-palette-pos'
+
+  /** Keep the floating palette inside the viewport after a drag/resize. */
+  function clampPalette(x: number, y: number): { x: number; y: number } {
+    const panel = paletteRef.current
+    const width = panel?.offsetWidth ?? 126
+    const height = panel?.offsetHeight ?? 320
+    return {
+      x: Math.min(Math.max(8, x), Math.max(8, window.innerWidth - width - 8)),
+      y: Math.min(Math.max(8, y), Math.max(8, window.innerHeight - height - 8)),
+    }
+  }
+
+  function startPaletteDrag(event: React.PointerEvent<HTMLElement>) {
+    if (event.button !== 0 || !paletteRef.current) return
+    const rect = paletteRef.current.getBoundingClientRect()
+    paletteDrag.current = {
+      dx: event.clientX - rect.left,
+      dy: event.clientY - rect.top,
+      pointerId: event.pointerId,
+    }
+    event.currentTarget.setPointerCapture(event.pointerId)
+    event.preventDefault()
+  }
+
+  function movePaletteDrag(event: React.PointerEvent<HTMLElement>) {
+    const drag = paletteDrag.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    setPalettePos(clampPalette(event.clientX - drag.dx, event.clientY - drag.dy))
+  }
+
+  function endPaletteDrag(event: React.PointerEvent<HTMLElement>) {
+    const drag = paletteDrag.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    paletteDrag.current = null
+    setPalettePos((current) => {
+      if (current) {
+        try {
+          localStorage.setItem(PALETTE_POS_KEY, JSON.stringify(current))
+        } catch {
+          // Private mode: the position simply won't persist.
+        }
+      }
+      return current
+    })
+  }
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(PALETTE_POS_KEY)
+      if (raw) {
+        const parsed = JSON.parse(raw) as { x?: unknown; y?: unknown }
+        if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
+          requestAnimationFrame(() => setPalettePos(clampPalette(parsed.x as number, parsed.y as number)))
+        }
+      }
+    } catch {
+      // Ignore malformed/private storage.
+    }
+    const onResize = () => setPalettePos((current) => (current ? clampPalette(current.x, current.y) : current))
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const presetRef = useRef<PortalPreset | undefined>(initialPreset)
   const router = useRouter()
 
@@ -345,8 +413,12 @@ export function PortalLayoutStudio({
     return true
   }
 
+  const denseHome = space.kind === 'community' && space.homeStyle === 'hc'
   return (
-    <div className="hc-studio" data-palette-open={paletteOpen ? 'true' : 'false'}>
+    <div
+      className={denseHome ? 'hc-studio hc-home-dense' : 'hc-studio'}
+      data-palette-open={paletteOpen ? 'true' : 'false'}
+    >
       <button
         className="hc-studio-fab"
         type="button"
@@ -355,8 +427,26 @@ export function PortalLayoutStudio({
       >
         插件
       </button>
-      <aside className="hc-card hc-studio-palette-panel">
-        <h2 className="hc-section-title">插件</h2>
+      <aside
+        ref={paletteRef}
+        className="hc-card hc-studio-palette-panel"
+        style={palettePos ? { left: palettePos.x, top: palettePos.y, transform: 'none' } : undefined}
+      >
+        <div className="hc-studio-palette-head">
+          <h2 className="hc-section-title">插件</h2>
+          <button
+            type="button"
+            className="hc-studio-palette-grip"
+            aria-label="拖动插件面板"
+            title="拖动插件面板"
+            onPointerDown={startPaletteDrag}
+            onPointerMove={movePaletteDrag}
+            onPointerUp={endPaletteDrag}
+            onPointerCancel={endPaletteDrag}
+          >
+            ⠿
+          </button>
+        </div>
         <p className="hc-hint">拖到主页任意位置添加；点一下加到末尾。</p>
         <div className="hc-studio-palette">
           {addOptions.map((option) => (
