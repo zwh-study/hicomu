@@ -174,6 +174,9 @@ export async function SpaceBlogIndex({
     ...(scope === 'mine' ? { limit: 200 } : {}),
     ...(before ? { before } : {}),
   })
+  // The list and its cursor share one clock: creation or the later edit.
+  const lastPost = posts[posts.length - 1]
+  const lastAt = lastPost ? Math.max(lastPost.createdAt, lastPost.editedAt ?? 0) : 0
   const postIds = posts.map((post) => post.id)
   const likeMap = space.kind === 'community' ? await likeInfo(space.id, postIds, viewer.username) : new Map()
   const commentMap = space.kind === 'community' ? await blogCommentCounts(space.id) : new Map()
@@ -315,7 +318,7 @@ export async function SpaceBlogIndex({
         <div className="hc-pager">
           <Link
             className="hc-text-button"
-            href={hrefFor({ before: posts[posts.length - 1]!.createdAt })}
+            href={hrefFor({ before: lastAt })}
           >
             更早的文章 →
           </Link>

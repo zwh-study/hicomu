@@ -411,6 +411,11 @@ export async function projectContent(
   }
 }
 
+/** The time a list should place an item at: creation, or the later edit. */
+function listTime(item: Content): number {
+  return Math.max(item.createdAt, item.editedAt ?? 0)
+}
+
 export async function listContentView(input: {
   community: Space
   pluginId: string
@@ -425,6 +430,12 @@ export async function listContentView(input: {
   parentId?: string | null
   /** Q&A answer threads read oldest-first; every feed-style list keeps newest-first. */
   order?: 'asc' | 'desc'
+  /**
+   * Which timestamp orders the list and its `before` cursor. The default preserves the
+   * kernel's creation order; blog passes `updated` because HC put recently edited posts
+   * on top (a post edited today must not stay buried at its original creation date).
+   */
+  orderBy?: 'created' | 'updated'
   /** Batch-loaded users for this page, so a list does not re-read users.json per row. */
   users?: Map<string, User>
   /** Only this author's rows (the blog "我的文章" view; author-only posts stay private). */
@@ -467,11 +478,15 @@ export async function listContentView(input: {
       const needle = input.query.trim().toLowerCase()
       if (needle && !`${item.title ?? ''}\n${item.body}`.toLowerCase().includes(needle)) return false
     }
-    if (input.before && item.createdAt >= input.before) return false
+    if (input.before) {
+      const at = input.orderBy === 'updated' ? listTime(item) : item.createdAt
+      if (at >= input.before) return false
+    }
     if (input.parentId !== undefined && (item.parentId ?? null) !== input.parentId) return false
     return true
   })
   if (input.order === 'asc') visible.sort((a, b) => a.createdAt - b.createdAt)
+  else if (input.orderBy === 'updated') visible.sort((a, b) => listTime(b) - listTime(a))
   const page = visible.slice(0, input.limit ?? DEFAULT_LIST_LIMIT)
   // Resolved sequentially on purpose: a page is at most a few dozen items and the user
   // lookup is a local file read. Promise.all here would burst a dozen reads at once.

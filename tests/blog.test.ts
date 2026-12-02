@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createUser, findUser } from '../lib/users'
 import { addMember, createCommunity, getMembership } from '../lib/communities'
 import { installPlugin, loadCommunityManifest } from '../lib/plugins/host'
@@ -153,6 +153,68 @@ describe('blog plugin', () => {
     expect(updated.category).toBe('story')
     expect((await listBlogPosts({ ...base, categories: ['fiction'] }))).toHaveLength(0)
     expect((await listBlogPosts({ ...base, categories: ['story'] }))).toHaveLength(1)
+  })
+
+  it('orders by the last edit and paginates by that time', async () => {
+    const community = await spaceWithBlog()
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-12-01T10:00:00Z'))
+      const first = await createBlogPost({
+        community,
+        plugin: getPlugin('blog'),
+        author: alice,
+        title: '先写的',
+        body: '正文',
+        media: [],
+        visibility: 'members',
+        category: 'fiction',
+      })
+      vi.setSystemTime(new Date('2026-12-01T10:05:00Z'))
+      const second = await createBlogPost({
+        community,
+        plugin: getPlugin('blog'),
+        author: alice,
+        title: '后写的',
+        body: '正文',
+        media: [],
+        visibility: 'members',
+        category: 'fiction',
+      })
+      expect((await listBlogPosts({ community, viewer: alice })).map((post) => post.id)).toEqual([
+        second.id,
+        first.id,
+      ])
+
+      vi.setSystemTime(new Date('2026-12-01T10:10:00Z'))
+      const edited = await updateBlogPost({
+        community,
+        item: first,
+        actor: alice,
+        title: first.title ?? '',
+        body: '改过了',
+        category: 'fiction',
+      })
+      expect(edited.editedAt).toBe(Date.parse('2026-12-01T10:10:00Z'))
+
+      // HC's rule: an edited post jumps back above a newer one.
+      expect((await listBlogPosts({ community, viewer: alice })).map((post) => post.id)).toEqual([
+        first.id,
+        second.id,
+      ])
+
+      // "更早的文章" continues after the last row's update time, not its creation time.
+      const page = await listBlogPosts({ community, viewer: alice, limit: 1 })
+      expect(page.map((post) => post.id)).toEqual([first.id])
+      const cursor = Math.max(page[0].createdAt, page[0].editedAt ?? 0)
+      expect(
+        (await listBlogPosts({ community, viewer: alice, limit: 1, before: cursor })).map(
+          (post) => post.id,
+        ),
+      ).toEqual([second.id])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('shows an author-only post to its author and nobody else', async () => {

@@ -36,6 +36,9 @@ export async function listBlogPosts(input: {
     limit: input.limit,
     before: input.before,
     parentId: null,
+    // HC's blog list lived by "last touched", not "first published": an edited post
+    // jumps back to the top. Keep that here, including the `before` page cursor.
+    orderBy: 'updated',
     users: input.users,
     excludeHidden: input.excludeHidden,
     author: input.author,
