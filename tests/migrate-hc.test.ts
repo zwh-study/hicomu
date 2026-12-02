@@ -51,7 +51,7 @@ beforeEach(async () => {
         username: 'zwh2',
         salt: 'a'.repeat(32),
         hash: 'b'.repeat(128),
-        role: 'admin',
+        role: 'owner',
         avatarColor: '#FFB74D',
         createdAt: 1000,
         lastSeenAt: 2000,
@@ -62,6 +62,7 @@ beforeEach(async () => {
         displayName: '鼠',
         salt: 'c'.repeat(32),
         hash: 'd'.repeat(128),
+        role: 'admin',
         createdAt: 1500,
       },
     ],
@@ -107,6 +108,15 @@ beforeEach(async () => {
   await writeJson(path.join(hcDir, 'announcement.json'), {
     announcement: { text: '旧站公告', updatedAt: 1700, version: 3 },
     confirmed: { zwh2: 3 },
+  })
+  await writeJson(path.join(hcDir, 'invite-codes.json'), {
+    version: 1,
+    codes: [
+      // Already used by an account; must arrive spent.
+      { code: 'BOUND001', createdAt: 1210, boundTo: 'zwh2', boundAt: 1220 },
+      // Never used; must stay redeemable.
+      { code: 'FREE0001', createdAt: 1230 },
+    ],
   })
   await writeJson(path.join(hcDir, 'blog-social.json'), {
     comments: {
@@ -297,15 +307,32 @@ describe('migrate-hc', () => {
       displayName: 'zwh2',
       passwordSalt: 'a'.repeat(32),
       passwordHash: 'b'.repeat(128),
-      siteRole: 'admin',
+      siteRole: 'owner',
       avatarColor: '#ffb74d',
     })
     const renamed = users.find((user: { displayName: string }) => user.displayName === '鼠')
+    expect(renamed.siteRole).toBe('admin')
     expect(renamed.username).toBe('hc_1')
     expect(renamed.loginAliases).toEqual(['测试用户1'])
     expect(users.find((user: { displayName: string }) => user.displayName === 'HC 迁移归档').username).toBe(
       'hc_archive',
     )
+    expect(report.users.owner).toBe('zwh2')
+
+    // HC's site-wide invite codes survive: the used one arrives spent, the free one works.
+    expect(report.siteInvites).toMatchObject({
+      source: 2,
+      imported: 2,
+      alreadyPresent: 0,
+      available: 1,
+    })
+    const siteInvites = JSON.parse(await readFile(path.join(destDir, 'site-invites.json'), 'utf8')).invites
+    const boundInvite = siteInvites.find((invite: { code: string }) => invite.code === 'BOUND001')
+    expect(boundInvite).toMatchObject({ createdBy: 'hc-migration', maxUses: 1, uses: 1 })
+    expect(boundInvite.expiresAt).toBeGreaterThan(Date.now())
+    expect(
+      siteInvites.find((invite: { code: string }) => invite.code === 'FREE0001'),
+    ).toMatchObject({ maxUses: 1, uses: 0 })
 
     const spaces = JSON.parse(await readFile(path.join(destDir, 'spaces.json'), 'utf8')).spaces
     expect(spaces).toHaveLength(1)
@@ -446,6 +473,21 @@ describe('migrate-hc', () => {
     expect(again.report.content.commentsHidden).toBe(0)
   })
 
+  it('restores the site owner role on a re-run after an old migration lost it', async () => {
+    await migrate()
+    const usersPath = path.join(destDir, 'users.json')
+    const users = JSON.parse(await readFile(usersPath, 'utf8')).users
+    users.find((user: { username: string }) => user.username === 'zwh2').siteRole = 'admin'
+    await writeFile(usersPath, JSON.stringify({ users }, null, 2))
+
+    const again = await migrate()
+    expect(again.report.users.rolesUpgraded).toBe(1)
+    const after = JSON.parse(await readFile(usersPath, 'utf8')).users
+    expect(
+      after.find((user: { username: string }) => user.username === 'zwh2').siteRole,
+    ).toBe('owner')
+  })
+
   it('is idempotent across re-runs', async () => {
     await migrate()
     const { report } = await migrate()
@@ -453,6 +495,7 @@ describe('migrate-hc', () => {
     expect(report.content.blog).toBe(0)
     expect(report.content.qaQuestions).toBe(0)
     expect(report.programs.imported).toBe(0)
+    expect(report.siteInvites).toMatchObject({ imported: 0, alreadyPresent: 2 })
 
     const users = JSON.parse(await readFile(path.join(destDir, 'users.json'), 'utf8')).users
     expect(users).toHaveLength(3)

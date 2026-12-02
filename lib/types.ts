@@ -1,4 +1,5 @@
-export type SiteRole = 'admin' | 'user'
+/** The site owner (站长) is unique; admins may be promoted/demoted by the owner. */
+export type SiteRole = 'owner' | 'admin' | 'user'
 export type CommunityRole = 'owner' | 'admin' | 'builder' | 'member'
 export type CommunityVisibility = 'private' | 'unlisted' | 'public'
 /** Homes use their own three-level visibility; `friends` reuses the DM relation table. */
@@ -239,6 +240,7 @@ export interface JoinRequest {
 export interface SiteInvite {
   code: string
   createdBy: string
+  createdAt?: number
   expiresAt: number
   maxUses: number
   uses: number

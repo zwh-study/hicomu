@@ -1,5 +1,6 @@
 import { apiError, assertSameOrigin, json } from '../../../lib/http'
 import { requireUserFromRequest } from '../../../lib/session'
+import { isSiteAdmin } from '../../../lib/users'
 import { activeAnnouncement, saveAnnouncement } from '../../../lib/announcement'
 
 /** Public popup payload. Draft/disabled announcements never leave the server. */
@@ -20,7 +21,7 @@ export async function PATCH(request: Request) {
   } catch {
     return apiError('unauthorized', '未登录', 401)
   }
-  if (user.siteRole !== 'admin') return apiError('forbidden', '没有权限', 403)
+  if (!isSiteAdmin(user)) return apiError('forbidden', '没有权限', 403)
 
   let body: { title?: unknown; body?: unknown; enabled?: unknown }
   try {

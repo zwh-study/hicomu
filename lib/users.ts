@@ -112,6 +112,45 @@ export async function findUser(username: string): Promise<User | null> {
   return (await loadUsers()).find((user) => user.username === username) ?? null
 }
 
+/** Owner and admins share the site-management powers; only the owner edits admins. */
+export function isSiteAdmin(user: Pick<User, 'siteRole'> | null | undefined): boolean {
+  return user?.siteRole === 'owner' || user?.siteRole === 'admin'
+}
+
+/** Site owner first, then admins by display name. */
+export async function listSiteAdmins(): Promise<User[]> {
+  return (await loadUsers())
+    .filter((user) => isSiteAdmin(user))
+    .sort((a, b) => {
+      if (a.siteRole !== b.siteRole) return a.siteRole === 'owner' ? -1 : 1
+      return a.displayName.localeCompare(b.displayName, 'zh-Hans-CN')
+    })
+}
+
+/**
+ * Promote/demote a site admin. Owner-only; the owner role itself never changes here, so
+ * there is always exactly one owner (the migrated HC owner or whoever holds it).
+ */
+export async function setSiteRole(input: {
+  actor: User
+  username: string
+  role: 'admin' | 'user'
+}): Promise<User> {
+  if (input.actor.siteRole !== 'owner') throw new Error('forbidden')
+  return withLock(p.users(), async () => {
+    const users = await loadUsers()
+    const target = users.find((user) => user.username === input.username)
+    if (!target) throw new Error('user_not_found')
+    if (target.siteRole === 'owner') throw new Error('cannot_change_owner')
+    if (target.username === input.actor.username) throw new Error('cannot_change_self')
+    if (target.siteRole !== input.role) {
+      target.siteRole = input.role
+      await saveUsers(users)
+    }
+    return target
+  })
+}
+
 /** Whether a proposed HC号 or 用户名 is free in the shared login namespace. */
 export async function isIdentityAvailable(value: string): Promise<boolean> {
   return !conflictsWith(await loadUsers(), value)

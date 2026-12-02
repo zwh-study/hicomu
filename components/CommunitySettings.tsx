@@ -99,6 +99,7 @@ export function CommunitySettings({
   joinRequests,
   members,
   reports,
+  siteAdmin,
 }: {
   community: Space
   role: CommunityRole
@@ -107,6 +108,8 @@ export function CommunitySettings({
   joinRequests: (JoinRequest & { displayName: string })[]
   members: Member[]
   reports: Report[]
+  /** The viewer is also a site owner/admin: show the site-invite entry. */
+  siteAdmin: boolean
 }) {
   const [name, setName] = useState(community.name)
   const [intro, setIntro] = useState(community.intro)
@@ -288,6 +291,16 @@ export function CommunitySettings({
 
   return (
     <div className="hc-settings">
+      {siteAdmin ? (
+        <section className="hc-card">
+          <h2 className="hc-section-title">站点邀请码</h2>
+          <p className="hc-hint">注册新账号用；站长和站点管理员可以查看和生成。</p>
+          <Link className="hc-text-button" href="/me/settings/site#site-invites">
+            打开站点管理 →
+          </Link>
+        </section>
+      ) : null}
+
       <section className="hc-card">
         <h2 className="hc-section-title">基本信息</h2>
         <label className="hc-field">

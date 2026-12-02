@@ -4,7 +4,7 @@ import { getCommunityBySlug, getMembership, loadMembers } from '@/lib/communitie
 import { listInvites, listJoinRequests } from '@/lib/joins'
 import { joinPluginId, loadCommunityManifest } from '@/lib/plugins/host'
 import { listReports } from '@/lib/reports'
-import { loadUsers } from '@/lib/users'
+import { isSiteAdmin, loadUsers } from '@/lib/users'
 import { CommunitySettings } from '@/components/CommunitySettings'
 import { BackLink } from '@/components/BackLink'
 
@@ -60,6 +60,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
         joinRequests={joinRequests}
         members={members}
         reports={await listReports(community.id)}
+        siteAdmin={isSiteAdmin(user)}
       />
     </section>
   )

@@ -276,13 +276,17 @@ node scripts/migrate-hc.mjs --from /path/to/hc/data --data /path/to/hicomu/data
 - 用户：密码 `salt/hash` 原样搬（scrypt 算法相同，密码不用重设）；`username` 不合规会
   规范化成合法 HC号（中文名会加 `hc_` 前缀或短哈希），`displayName` 保留原名，冲突时加
   「（HC）」（HC 区分大小写、HiComu 不区分，只差大小写的两个旧账号会有一个被加后缀）；
-  `avatarColor` 规范化；HC 的 `role: owner/admin` → `siteRole: admin`；`altOf` 丢弃并写进报告。
+  `avatarColor` 规范化；HC 的 `role: owner` → HiComu **站长**（唯一），`role: admin` →
+  **管理员**，站长可在「我的 → 设置 → 站点管理」任免管理员；`altOf` 丢弃并写进报告。
   旧 HC 登录名只要不等于新 HC号，就会写成 `loginAliases`，**旧名字仍然能登录**（即使它恰好
   等于自己的用户名也保留，以后改用户名不影响登录）。同一个人有多个只差大小写的旧账号时，
   保留后创建的那个的干净名字；早创建的账号让位（`_hc` / `（HC）`）。只有旧登录名撞上后创建
   账号的 HC号/别名时才无法保留，会单独列出来让人工通知（报告里的 `aliasBlocked` /
   `aliasShadows`）。
   重名策略用 `--conflict rename|skip`（默认 rename，跳过模式不建号也不迁该作者内容）。
+- 站点邀请码：HC 的 `invite-codes.json` 继承到 `data/site-invites.json`；已绑定账号的码记为
+  已用，未用的继续可用于注册。站长和管理员可在「我的 → 设置 → 站点管理」查看、复制、生成，
+  社区设置页也有入口。
 - 内容：博客 → `blog` 内容事件；问答问题/回答 → `qa` 内容事件；站级群聊 → 社区群聊
   `chat.jsonl`（问答本来就是匿名，
   迁入后挂在 `hc_archive` 归档账号下，所有读者看到「匿名」）。

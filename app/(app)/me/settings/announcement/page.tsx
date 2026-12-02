@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
+import { isSiteAdmin } from '@/lib/users'
 import { getAnnouncement } from '@/lib/announcement'
 import { BackLink } from '@/components/BackLink'
 import { AnnouncementEditor } from '@/components/AnnouncementEditor'
@@ -7,7 +8,7 @@ import { AnnouncementEditor } from '@/components/AnnouncementEditor'
 /** Site announcement management, site-admin only. */
 export default async function AnnouncementSettingsPage() {
   const user = await requireUser()
-  if (user.siteRole !== 'admin') notFound()
+  if (!isSiteAdmin(user)) notFound()
   const announcement = await getAnnouncement()
 
   return (

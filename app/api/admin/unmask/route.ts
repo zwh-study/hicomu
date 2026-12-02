@@ -1,5 +1,6 @@
 import { apiError, assertSameOrigin, json } from '../../../../lib/http'
 import { requireUserFromRequest } from '../../../../lib/session'
+import { isSiteAdmin } from '../../../../lib/users'
 import { loadContent } from '../../../../lib/content'
 import { appendSiteAudit } from '../../../../lib/audit'
 
@@ -20,7 +21,7 @@ export async function POST(request: Request) {
   } catch {
     return apiError('unauthorized', '未登录', 401)
   }
-  if (user.siteRole !== 'admin') return apiError('forbidden', '只有站点管理员可以揭开', 403)
+  if (!isSiteAdmin(user)) return apiError('forbidden', '只有站点管理员可以揭开', 403)
 
   let body: { spaceId?: string; pluginId?: string; contentId?: string; reason?: string }
   try {

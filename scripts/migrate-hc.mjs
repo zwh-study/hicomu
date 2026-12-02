@@ -269,6 +269,9 @@ const report = {
     aliasBlocked: [],
     aliasShadows: [],
     altOfDropped: [],
+    /** Existing accounts whose site role was upgraded on a re-run (owner/admin). */
+    rolesUpgraded: 0,
+    owner: '',
   },
   content: {
     blog: 0,
@@ -294,6 +297,8 @@ const report = {
     imagesMissing: [],
   },
   programs: { imported: 0, skipped: 0, dataCells: 0, sharedCells: 0 },
+  /** HC's site-wide registration codes, inherited into site-invites.json. */
+  siteInvites: { source: 0, imported: 0, alreadyPresent: 0, available: 0 },
   dm: null,
   announcement: 'none',
   dropped: [],
@@ -366,6 +371,20 @@ function identityFree(name) {
   return !identityKeys.has(String(name).toLowerCase())
 }
 
+/** Re-runs must lift an already-migrated account to its HC site role; never downgrade. */
+function upgradeSiteRole(existing, sourceRole) {
+  if (!existing) return false
+  if (sourceRole === 'owner' && existing.siteRole !== 'owner') {
+    existing.siteRole = 'owner'
+    return true
+  }
+  if (sourceRole === 'admin' && existing.siteRole === 'user') {
+    existing.siteRole = 'admin'
+    return true
+  }
+  return false
+}
+
 for (const hc of planningUsers) {
   const oldName = String(hc.username ?? '')
   if (!oldName) continue
@@ -374,6 +393,8 @@ for (const hc of planningUsers) {
   // the migration bookkeeping, and the exact password salt/hash (unique to the account).
   const remembered = migrationState.users?.[oldName]
   if (remembered && destUsers.some((user) => user.username === remembered)) {
+    const existing = destUsers.find((user) => user.username === remembered)
+    if (upgradeSiteRole(existing, hc.role)) report.users.rolesUpgraded += 1
     usernameMap.set(oldName, remembered)
     report.users.skipped.push({ username: oldName, reason: 'already_migrated', username_after: remembered })
     continue
@@ -383,6 +404,7 @@ for (const hc of planningUsers) {
       (user) => user.passwordSalt === hc.salt && user.passwordHash === hc.hash,
     )
     if (sameCredentials) {
+      if (upgradeSiteRole(sameCredentials, hc.role)) report.users.rolesUpgraded += 1
       usernameMap.set(oldName, sameCredentials.username)
       report.users.skipped.push({ username: oldName, reason: 'already_migrated', username_after: sameCredentials.username })
       continue
@@ -467,8 +489,9 @@ for (const hc of planningUsers) {
     avatarColor: validHexColor(hc.avatarColor) ? hc.avatarColor.toLowerCase() : avatarColorOf(displayName),
     passwordHash: String(hc.hash ?? ''),
     passwordSalt: String(hc.salt ?? ''),
-    // HC's `owner` is the site owner; both owner and admin become site admins.
-    siteRole: hc.role === 'owner' || hc.role === 'admin' ? 'admin' : 'user',
+    // HC's `owner` keeps the site owner role; admins stay admins, not owners.
+    siteRole:
+      hc.role === 'owner' ? 'owner' : hc.role === 'admin' ? 'admin' : 'user',
     createdAt: typeof hc.createdAt === 'number' ? hc.createdAt : Date.now(),
     lastSeenAt: typeof hc.lastSeenAt === 'number' ? hc.lastSeenAt : (typeof hc.createdAt === 'number' ? hc.createdAt : Date.now()),
     avatarImage: null,
@@ -507,6 +530,7 @@ if (!ownerCandidate) {
   console.error('HC 数据里没有可用的用户，无法确定社区站主；用 --owner 指定一个已有的 HiComu HC号')
   process.exit(2)
 }
+report.users.owner = ownerCandidate
 
 // ---------------------------------------------------------------------------
 // 2. Users
@@ -601,6 +625,49 @@ for (const [oldName, mappedUsername] of usernameMap) {
 report.users.loginAudit = loginAudit
 
 await writeJson(usersPath, { users: destUsers })
+
+// ---------------------------------------------------------------------------
+// 2b. Site invite codes inherited from HC
+// ---------------------------------------------------------------------------
+//
+// HC had one site-wide code per account registration (`boundTo` = the account it created,
+// no expiry). HiComu's registration consumes a site invite, so the old codes must come
+// along or existing unused codes stop working. Bound codes are imported as spent; unused
+// ones stay available. Codes are single-use and never expire here (100 years), matching
+// HC. A re-run only adds codes that are not in site-invites.json yet.
+const HC_CODE_TTL_MS = 100 * 365 * 24 * 60 * 60 * 1000
+const hcInviteFile = await readJson(path.join(FROM, 'invite-codes.json'), { codes: [] })
+const hcInviteCodes = Array.isArray(hcInviteFile)
+  ? hcInviteFile
+  : Array.isArray(hcInviteFile.codes)
+    ? hcInviteFile.codes
+    : []
+const siteInvitesPath = path.join(DATA, 'site-invites.json')
+const siteInvitesFile = await readJson(siteInvitesPath, { invites: [] })
+if (!Array.isArray(siteInvitesFile.invites)) siteInvitesFile.invites = []
+const knownSiteCodes = new Set(siteInvitesFile.invites.map((invite) => invite.code))
+const inviteNow = Date.now()
+for (const hcCode of hcInviteCodes) {
+  if (!hcCode || typeof hcCode.code !== 'string' || hcCode.code.trim() === '') continue
+  report.siteInvites.source += 1
+  if (knownSiteCodes.has(hcCode.code)) {
+    report.siteInvites.alreadyPresent += 1
+    continue
+  }
+  const used = Boolean(hcCode.boundTo)
+  siteInvitesFile.invites.push({
+    code: hcCode.code,
+    createdBy: 'hc-migration',
+    createdAt: typeof hcCode.createdAt === 'number' ? hcCode.createdAt : inviteNow,
+    expiresAt: inviteNow + HC_CODE_TTL_MS,
+    maxUses: 1,
+    uses: used ? 1 : 0,
+  })
+  knownSiteCodes.add(hcCode.code)
+  report.siteInvites.imported += 1
+  if (!used) report.siteInvites.available += 1
+}
+if (report.siteInvites.imported > 0) await writeJson(siteInvitesPath, siteInvitesFile)
 
 // ---------------------------------------------------------------------------
 // 3. Community + manifest
@@ -1722,7 +1789,6 @@ const droppedFiles = [
   ['user-keys.json', '用户自备模型 Key（敏感，不迁）'],
   ['user-key-secret', '用户 Key 加密密钥（敏感，不迁）'],
   ['browser-cookies.json', '浏览器站点登录 Cookie（敏感，不迁）'],
-  ['invite-codes.json', 'HC 站点邀请码（新社区会生成自己的邀请码）'],
   ['curfew.json', '宵禁 / 上课禁用'],
   ['rate-limit.json', '限流记录'],
   ['play-gate.json', 'HC.Any.play 设备闸'],
@@ -1803,6 +1869,19 @@ const displayChanges = report.users.renamed.filter((item) => item.displayNameCha
 console.log(
   `  用户：导入 ${report.users.imported} / 来源 ${report.users.source}，HC号变化 ${usernameChanges}，用户名调整 ${displayChanges}，保留旧登录名 ${report.users.aliasCount ?? 0}，跳过 ${report.users.skipped.length}`,
 )
+const siteOwner = destUsers.find((user) => user.username === report.users.owner)
+if (siteOwner) {
+  const adminCount = destUsers.filter((user) => user.siteRole === 'admin').length
+  console.log(
+    `  站点角色：站长 ${siteOwner.displayName}（${siteOwner.username}），管理员 ${adminCount} 人` +
+      (report.users.rolesUpgraded ? `；本次修复 ${report.users.rolesUpgraded} 个旧账号的角色` : ''),
+  )
+}
+if (report.siteInvites.source > 0) {
+  console.log(
+    `  站点邀请码：继承 ${report.siteInvites.imported} 个（可用 ${report.siteInvites.available} 个，已存在 ${report.siteInvites.alreadyPresent} 个）`,
+  )
+}
 console.log(
   `  博客：${report.content.blog} 篇（公开 ${report.content.blogVisibility.public} / 密钥 ${report.content.blogVisibility.secret} / 仅自己 ${report.content.blogVisibility.private + report.content.blogVisibility.custom}）`,
 )
