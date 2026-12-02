@@ -6,6 +6,7 @@ import { isBlogCategory } from '../../../../../../../lib/blog-categories'
 import { isQACategory } from '../../../../../../../lib/qa-categories'
 import { syncBlogPlacements } from '../../../../../../../lib/blog-republish'
 import { assertPluginEnabled } from '../../../../../../../lib/plugins/host'
+import type { ContentVisibility } from '../../../../../../../lib/types'
 
 type Params = { id: string; plugin: string; contentId: string }
 
@@ -35,7 +36,14 @@ export async function PATCH(request: Request, context: { params: Promise<Params>
     return apiError('unauthorized', '未登录', 401)
   }
 
-  let body: { body?: unknown; title?: unknown; format?: unknown; category?: unknown; action?: unknown }
+  let body: {
+    body?: unknown
+    title?: unknown
+    format?: unknown
+    category?: unknown
+    visibility?: unknown
+    action?: unknown
+  }
   try {
     const parsed = (await request.json()) as unknown
     if (!parsed || typeof parsed !== 'object') return apiError('invalid_input', '请求格式错误', 400)
@@ -49,7 +57,7 @@ export async function PATCH(request: Request, context: { params: Promise<Params>
     const community = await getCommunityById(id)
     if (!community || community.hiddenAt) return apiError('not_found', '内容不存在', 404)
     if (!validPluginId(plugin)) return apiError('not_found', '内容不存在', 404)
-    await assertPluginEnabled(id, plugin)
+    const enabledPlugin = await assertPluginEnabled(id, plugin)
     const item = await findItem(id, plugin, contentId)
     // Non-members and missing items both look like "no such content": the item's very
     // existence inside a private community is not something an outsider may confirm.
@@ -78,6 +86,14 @@ export async function PATCH(request: Request, context: { params: Promise<Params>
       if (plugin === 'blog' && !isBlogCategory(body.category)) return apiError('invalid_input', '分类不正确', 400)
       if (plugin === 'qa' && !isQACategory(body.category)) return apiError('invalid_input', '分类不正确', 400)
     }
+    if (
+      body.visibility !== undefined &&
+      body.visibility !== 'author' &&
+      body.visibility !== 'members' &&
+      body.visibility !== 'public'
+    ) {
+      return apiError('invalid_input', '可见性不正确', 400)
+    }
     const updated = await updateContent({
       community,
       item,
@@ -86,6 +102,10 @@ export async function PATCH(request: Request, context: { params: Promise<Params>
       title: typeof body.title === 'string' ? body.title : undefined,
       format: body.format === 'markdown' ? 'markdown' : undefined,
       ...(typeof body.category === 'string' ? { category: body.category } : {}),
+      plugin: enabledPlugin,
+      ...(body.visibility !== undefined
+        ? { visibility: body.visibility as ContentVisibility }
+        : {}),
     })
     if (plugin === 'blog') {
       await syncBlogPlacements({
@@ -95,6 +115,9 @@ export async function PATCH(request: Request, context: { params: Promise<Params>
         title: updated.title ?? '',
         body: updated.body,
         ...(updated.category !== undefined ? { category: updated.category } : {}),
+        ...(body.visibility !== undefined
+          ? { visibility: body.visibility as ContentVisibility }
+          : {}),
       })
     }
     return json({ item: updated })
@@ -107,6 +130,7 @@ export async function PATCH(request: Request, context: { params: Promise<Params>
     if (code === 'empty_title') return apiError('invalid_input', '标题不能为空', 400)
     if (code === 'title_too_long') return apiError(code, '标题过长', 400)
     if (code === 'invalid_category') return apiError('invalid_input', '分类不正确', 400)
+    if (code === 'invalid_visibility') return apiError('invalid_input', '可见性不正确', 400)
     if (code === 'invalid_community_id') return apiError('not_found', '内容不存在', 404)
     return apiError('internal_error', '修改失败', 500)
   }

@@ -516,6 +516,17 @@ body:has(.hc-app[data-theme="light"]) { background: #f5f7fb; }
 
 /* Second-level plugin page head (breadcrumb, then title). */
 .hc-page-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+/* Reading surfaces (blog/QA detail, editor): the ← must stay reachable after scrolling. */
+.hc-page-head-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  justify-content: space-between;
+  padding: 6px 0;
+  margin-bottom: 8px;
+  background: var(--hc-bg, #f5f7fb);
+}
+.hc-page-head-action { margin-left: auto; }
 .hc-back { font-size: 14px; opacity: .7; font-weight: 600; }
 .hc-back:hover { opacity: 1; }
 .hc-page-title { margin: 0 0 16px; font-size: 22px; }
@@ -2618,6 +2629,7 @@ button.hc-back:hover { opacity: 1; }
 .hc-blog-scope a:hover { opacity: .8; }
 .hc-blog-scope .hc-blog-scope-on { opacity: 1; font-weight: 650; color: var(--hc-primary, #3b82f6); }
 .hc-pager { display: flex; justify-content: center; padding: 14px 0 4px; }
+.hc-infinite-sentinel { display: flex; justify-content: center; padding: 18px 0 8px; }
 
 /* ---- HC list chrome: search / category chips / QA sorts / featured ---- */
 .hc-search-row { display: flex; gap: 8px; margin: 0 0 10px; }

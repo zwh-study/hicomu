@@ -359,7 +359,7 @@ export function BlogEditor({
           body,
           format: 'markdown',
           category,
-          ...(editing ? {} : { visibility }),
+          visibility,
         }),
       })
       if (!res.ok) {
@@ -475,31 +475,26 @@ export function BlogEditor({
         />
 
         <div className="hc-ed-meta">
-          {editing ? (
-            <span className={visibility === 'public' ? 'hc-vis-chip hc-vis-public' : 'hc-vis-chip hc-vis-members'}>
-              {visibility === 'public' ? '公开' : visibility === 'author' ? '仅自己可见' : membersLabel}
-            </span>
-          ) : (
-            <label className="hc-ed-field">
-              可见性
-              <select
-                value={visibility}
-                onChange={(event) =>
-                  setVisibility(
-                    event.target.value === 'public'
-                      ? 'public'
-                      : event.target.value === 'author'
-                        ? 'author'
-                        : 'members',
-                  )
-                }
-              >
-                <option value="author">仅自己可见</option>
-                <option value="members">{membersLabel}</option>
-                {supportsPublic ? <option value="public">公开到探索</option> : null}
-              </select>
-            </label>
-          )}
+          <label className="hc-ed-field">
+            可见性
+            <select
+              value={visibility}
+              onChange={(event) =>
+                setVisibility(
+                  event.target.value === 'public'
+                    ? 'public'
+                    : event.target.value === 'author'
+                      ? 'author'
+                      : 'members',
+                )
+              }
+            >
+              <option value="author">仅自己可见</option>
+              <option value="members">{membersLabel}</option>
+              {supportsPublic ? <option value="public">公开到探索</option> : null}
+              {!supportsPublic && visibility === 'public' ? <option value="public">公开</option> : null}
+            </select>
+          </label>
           <label className="hc-ed-field">
             分类
             <select value={category} onChange={(event) => setCategory(event.target.value)}>

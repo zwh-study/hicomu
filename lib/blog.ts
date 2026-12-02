@@ -142,6 +142,8 @@ export async function updateBlogPost(input: {
   title: string
   body: string
   category?: string
+  plugin?: PluginManifest
+  visibility?: ContentVisibility
 }): Promise<Content> {
   if (!input.title.trim()) throw new Error('empty_title')
   if (input.category !== undefined && !isBlogCategory(input.category)) throw new Error('invalid_category')
@@ -153,6 +155,8 @@ export async function updateBlogPost(input: {
     body: input.body,
     format: 'markdown',
     ...(input.category !== undefined ? { category: input.category } : {}),
+    ...(input.plugin ? { plugin: input.plugin } : {}),
+    ...(input.visibility !== undefined ? { visibility: input.visibility } : {}),
   })
 }
 

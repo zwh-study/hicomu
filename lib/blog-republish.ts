@@ -6,7 +6,8 @@ import { copyMediaToSpace } from './media'
 import { isCommunityMediaUrl } from './media-url'
 import { assertPluginEnabled } from './plugins/host'
 import { blogExcerpt } from './blog'
-import type { Content, Membership, Space, User } from './types'
+import { clampContentVisibility } from './visibility'
+import type { Content, ContentVisibility, Membership, Space, User } from './types'
 
 /**
  * One blog asset, many placements. Every copy shares `originalId`; editing any placement
@@ -361,6 +362,7 @@ export async function syncBlogPlacements(input: {
   title: string
   body: string
   category?: string
+  visibility?: ContentVisibility
 }): Promise<void> {
   if (input.item.authorUsername !== input.actor.username) throw new Error('forbidden')
   const originalId = originalOf(input.item)
@@ -380,6 +382,12 @@ export async function syncBlogPlacements(input: {
         media: input.item.media,
         existingMap: item.mediaMap,
       })
+      // Visibility is per placement: a home/community may have a lower ceiling.
+      let targetVisibility: ContentVisibility | undefined
+      if (input.visibility !== undefined) {
+        const plugin = await assertPluginEnabled(space.id, 'blog').catch(() => null)
+        if (plugin) targetVisibility = clampContentVisibility(space, plugin, input.visibility)
+      }
       await appendJsonl(p.spaceContent(space.id, 'blog'), {
         type: 'sync',
         id: item.id,
@@ -389,6 +397,7 @@ export async function syncBlogPlacements(input: {
         media: copied.media,
         mediaMap: copied.mediaMap,
         ...(input.category !== undefined ? { category: input.category } : {}),
+        ...(targetVisibility !== undefined ? { visibility: targetVisibility } : {}),
       })
     }
   }

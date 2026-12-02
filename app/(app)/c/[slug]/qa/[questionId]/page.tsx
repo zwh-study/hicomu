@@ -59,7 +59,7 @@ export default async function QaQuestionPage({
 
   return (
     <section className="hc-qa-thread">
-      <div className="hc-page-head">
+      <div className="hc-page-head hc-page-head-sticky">
         <BackLink
           fallback={fromHome ? `/c/${community.slug}` : `/c/${community.slug}/qa`}
           label={fromHome ? community.name : '问答'}

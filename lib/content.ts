@@ -25,6 +25,8 @@ type ContentEvent =
       title?: string
       format?: 'plain' | 'markdown'
       category?: string
+      /** Author may widen/narrow their own post (author ↔ members ↔ public). */
+      visibility?: ContentVisibility
       at: number
     }
   /** Moderator feature toggle (currently the Q&A shelf). No author identity is stored. */
@@ -44,6 +46,7 @@ type ContentEvent =
       media?: string[]
       mediaMap?: Record<string, string>
       category?: string
+      visibility?: ContentVisibility
     }
 
 const MAX_BODY_LENGTH = 100_000
@@ -84,6 +87,9 @@ export async function loadContent(spaceId: string, pluginId: string): Promise<Co
         if (typeof event.title === 'string') item.title = event.title
         if (event.format === 'markdown' || event.format === 'plain') item.format = event.format
         if (typeof event.category === 'string') item.category = event.category
+        if (event.visibility === 'author' || event.visibility === 'members' || event.visibility === 'public') {
+          item.visibility = event.visibility
+        }
         item.editedAt = event.at
       }
     } else if (event.type === 'feature') {
@@ -112,6 +118,9 @@ export async function loadContent(spaceId: string, pluginId: string): Promise<Co
         if (Array.isArray(event.media)) item.media = event.media
         if (event.mediaMap) item.mediaMap = event.mediaMap
         if (typeof event.category === 'string') item.category = event.category
+        if (event.visibility === 'author' || event.visibility === 'members' || event.visibility === 'public') {
+          item.visibility = event.visibility
+        }
         item.editedAt = event.at
       }
     }
@@ -222,6 +231,13 @@ export async function updateContent(input: {
   title?: string
   format?: 'plain' | 'markdown'
   category?: string
+  /** The enabled plugin manifest, needed to clamp a visibility ceiling. */
+  plugin?: PluginManifest
+  /**
+   * The author may change their own post's audience. This used to be creation-only,
+   * which left an author-only post unable to become visible again.
+   */
+  visibility?: ContentVisibility
 }): Promise<Content> {
   assertSameCommunity(input.community, input.item)
   // Authorship is what grants edit rights — an anonymised record still belongs to its author.
@@ -242,6 +258,21 @@ export async function updateContent(input: {
     category = input.category.trim().slice(0, 40)
     if (!category) throw new Error('invalid_category')
   }
+  let visibility: ContentVisibility | undefined
+  if (input.visibility !== undefined) {
+    if (
+      input.visibility !== 'author' &&
+      input.visibility !== 'members' &&
+      input.visibility !== 'public'
+    ) {
+      throw new Error('invalid_visibility')
+    }
+    // Same ceiling as creation: the space/plugin may not allow public.
+    const clamped = input.plugin
+      ? clampContentVisibility(input.community, input.plugin, input.visibility)
+      : input.visibility
+    visibility = input.item.anonymous && clamped === 'public' ? 'members' : clamped
+  }
   const at = Date.now()
   await appendJsonl(fileOf(input.community.id, input.item.pluginId), {
     type: 'update',
@@ -250,6 +281,7 @@ export async function updateContent(input: {
     ...(title !== undefined ? { title } : {}),
     ...(format !== undefined ? { format } : {}),
     ...(category !== undefined ? { category } : {}),
+    ...(visibility !== undefined ? { visibility } : {}),
     at,
   } satisfies ContentEvent)
   return {
@@ -258,6 +290,7 @@ export async function updateContent(input: {
     ...(title !== undefined ? { title } : {}),
     ...(format !== undefined ? { format } : {}),
     ...(category !== undefined ? { category } : {}),
+    ...(visibility !== undefined ? { visibility } : {}),
     editedAt: at,
   }
 }

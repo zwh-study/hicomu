@@ -18,6 +18,7 @@ import { BlogSocialBar } from './BlogSocialBar'
 import { BlogCommentForm } from './BlogCommentForm'
 import { BlogCommentActions } from './BlogCommentActions'
 import { Avatar } from './Avatar'
+import { InfiniteScroll } from './InfiniteScroll'
 import { PortalCard } from './PortalCard'
 import type { Membership, Space, User } from '@/lib/types'
 
@@ -103,6 +104,7 @@ export async function SpaceBlogIndex({
   board,
   topic,
   followedOnly = false,
+  limit,
 }: {
   ctx: SpaceBlogContext
   /** `mine` shows the viewer's own posts, including author-only ones. */
@@ -116,10 +118,15 @@ export async function SpaceBlogIndex({
   topic?: string
   /** Only posts this viewer follows. */
   followedOnly?: boolean
+  /** Rows to render now; infinite scroll asks the server for a larger slice. */
+  limit?: number
 }) {
   const { space, viewer, membership, canModerate, canWrite, spaceBase } = ctx
   const plugin = await assertPluginEnabled(space.id, 'blog').catch(() => null)
   if (!plugin) notFound()
+
+  // 30 rows per request, growing by 30 as the reader scrolls; 300 is the safety cap.
+  const pageSize = Math.min(Math.max(Math.floor(limit ?? 30), 30), 300)
 
   const activeTopic = topic && isBlogCategory(topic) ? topic : undefined
   const activeBoard =
@@ -140,6 +147,7 @@ export async function SpaceBlogIndex({
     query?: string
     before?: number
     followed?: boolean
+    limit?: number
   }) => {
     const params = new URLSearchParams()
     const nextScope = next.scope ?? scope
@@ -154,6 +162,10 @@ export async function SpaceBlogIndex({
     const nextFollowed = next.followed === undefined ? followedOnly : next.followed
     if (nextFollowed) params.set('followed', '1')
     if (nextBefore) params.set('before', String(nextBefore))
+    // Only the infinite-scroll request passes a limit; filters start from the first page.
+    if (next.limit !== undefined && next.limit > 30) {
+      params.set('limit', String(Math.min(next.limit, 300)))
+    }
     const encoded = params.toString()
     return `${spaceBase}/blog${encoded ? `?${encoded}` : ''}`
   }
@@ -169,14 +181,9 @@ export async function SpaceBlogIndex({
     ...(categories ? { categories } : {}),
     ...(followedOnly ? { ids: [...followed] } : {}),
     ...(query.trim() ? { query: query.trim() } : {}),
-    // "我的文章" is the only route to older author-only posts; show the author's own
-    // page in one go (up to 200), while the shared list keeps a 30-row page.
-    ...(scope === 'mine' ? { limit: 200 } : {}),
+    limit: pageSize,
     ...(before ? { before } : {}),
   })
-  // The list and its cursor share one clock: creation or the later edit.
-  const lastPost = posts[posts.length - 1]
-  const lastAt = lastPost ? Math.max(lastPost.createdAt, lastPost.editedAt ?? 0) : 0
   const postIds = posts.map((post) => post.id)
   const likeMap = space.kind === 'community' ? await likeInfo(space.id, postIds, viewer.username) : new Map()
   const commentMap = space.kind === 'community' ? await blogCommentCounts(space.id) : new Map()
@@ -314,15 +321,11 @@ export async function SpaceBlogIndex({
         </div>
       )}
 
-      {posts.length >= (scope === 'mine' ? 200 : 30) ? (
-        <div className="hc-pager">
-          <Link
-            className="hc-text-button"
-            href={hrefFor({ before: lastAt })}
-          >
-            更早的文章 →
-          </Link>
-        </div>
+      {posts.length >= pageSize && pageSize < 300 ? (
+        <InfiniteScroll
+          currentLimit={pageSize}
+          nextHref={hrefFor({ limit: Math.min(pageSize + 30, 300) })}
+        />
       ) : null}
       {before ? (
         <div className="hc-pager">
@@ -372,8 +375,16 @@ export async function SpaceBlogPost({
 
   return (
     <section>
-      <div className="hc-page-head">
+      <div className="hc-page-head hc-page-head-sticky">
         <BackLink fallback={backHref} label={fromHome ? space.name : '博客'} />
+        {view.mine && !view.hiddenAt ? (
+          <Link
+            className="hc-text-button hc-page-head-action"
+            href={`${spaceBase}/blog/${view.id}/edit${fromHome ? '?from=home' : ''}`}
+          >
+            编辑
+          </Link>
+        ) : null}
       </div>
 
       <article className="hc-blog-post">
@@ -427,14 +438,6 @@ export async function SpaceBlogPost({
         ) : null}
 
         <footer className="hc-blog-post-foot">
-          {view.mine && !view.hiddenAt ? (
-            <Link
-              className="hc-text-button"
-              href={`${spaceBase}/blog/${view.id}/edit${fromHome ? '?from=home' : ''}`}
-            >
-              编辑
-            </Link>
-          ) : null}
           <BlogPostActions
             spaceId={space.id}
             postId={view.id}
@@ -549,7 +552,7 @@ export async function SpaceBlogEdit({
 
   return (
     <section>
-      <div className="hc-page-head">
+      <div className="hc-page-head hc-page-head-sticky">
         <BackLink
           fallback={`${spaceBase}/blog/${post.id}${fromHome ? '?from=home' : ''}`}
           label="文章"

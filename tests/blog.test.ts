@@ -249,6 +249,45 @@ describe('blog plugin', () => {
     }
   })
 
+  it('lets the author change a post between author-only and members after publishing', async () => {
+    const community = await spaceWithBlog()
+    const post = await createBlogPost({
+      community,
+      plugin: getPlugin('blog'),
+      author: alice,
+      title: '日记',
+      body: '正文',
+      media: [],
+      visibility: 'author',
+    })
+    expect(await listBlogPosts({ community, viewer: bob })).toHaveLength(0)
+
+    const widened = await updateBlogPost({
+      community,
+      item: post,
+      actor: alice,
+      title: post.title ?? '',
+      body: post.body,
+      visibility: 'members',
+      plugin: getPlugin('blog'),
+    })
+    expect(widened.visibility).toBe('members')
+    expect((await getBlogPost(community.id, post.id))?.visibility).toBe('members')
+    expect((await listBlogPosts({ community, viewer: bob })).map((item) => item.id)).toContain(post.id)
+
+    const narrowed = await updateBlogPost({
+      community,
+      item: widened,
+      actor: alice,
+      title: widened.title ?? '',
+      body: widened.body,
+      visibility: 'author',
+      plugin: getPlugin('blog'),
+    })
+    expect(narrowed.visibility).toBe('author')
+    expect(await listBlogPosts({ community, viewer: bob })).toHaveLength(0)
+  })
+
   it('shows an author-only post to its author and nobody else', async () => {
     const community = await spaceWithBlog()
     await addMember(community.id, 'bob')

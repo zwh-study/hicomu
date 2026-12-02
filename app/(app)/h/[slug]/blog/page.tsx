@@ -13,6 +13,7 @@ export default async function HomeBlogPage({
   searchParams: Promise<{
     mine?: string | string[]
     before?: string | string[]
+    limit?: string | string[]
     q?: string | string[]
     board?: string | string[]
     topic?: string | string[]
@@ -20,10 +21,13 @@ export default async function HomeBlogPage({
 }) {
   const user = await requireUser()
   const { slug } = await params
-  const { mine, before, q, board, topic } = await searchParams
+  const { mine, before, limit, q, board, topic } = await searchParams
   const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value) ?? ''
   const parsedBefore = Number(Array.isArray(before) ? before[0] : before)
   const beforeTs = Number.isFinite(parsedBefore) && parsedBefore > 0 ? parsedBefore : undefined
+  const parsedLimit = Number(Array.isArray(limit) ? limit[0] : limit)
+  const pageLimit =
+    Number.isFinite(parsedLimit) && parsedLimit > 30 ? Math.min(Math.floor(parsedLimit), 300) : undefined
   const home = await getHomeBySlug(slug)
   if (!home || home.hiddenAt) notFound()
 
@@ -35,6 +39,7 @@ export default async function HomeBlogPage({
       ctx={homeBlogContext(home, user)}
       scope={(Array.isArray(mine) ? mine[0] : mine) === '1' ? 'mine' : 'all'}
       before={beforeTs}
+      limit={pageLimit}
       query={one(q)}
       board={one(board) || undefined}
       topic={one(topic) || undefined}
