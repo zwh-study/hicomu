@@ -375,7 +375,7 @@ export async function SpaceBlogPost({
 
   return (
     <section>
-      <div className="hc-page-head hc-page-head-sticky">
+      <div className="hc-page-head">
         <BackLink fallback={backHref} label={fromHome ? space.name : '博客'} />
       </div>
 
@@ -552,7 +552,7 @@ export async function SpaceBlogEdit({
 
   return (
     <section>
-      <div className="hc-page-head hc-page-head-sticky">
+      <div className="hc-page-head">
         <BackLink
           fallback={`${spaceBase}/blog/${post.id}${fromHome ? '?from=home' : ''}`}
           label="文章"

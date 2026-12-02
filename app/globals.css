@@ -516,22 +516,22 @@ body:has(.hc-app[data-theme="light"]) { background: #f5f7fb; }
 .hc-join-form .hc-input { flex: 1; min-width: 0; }
 .hc-join-form .hc-button { border: 0; cursor: pointer; flex: none; }
 
-/* Second-level plugin page head (breadcrumb, then title). */
-.hc-page-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
-/* Reading surfaces (blog/QA detail, editor): the ← must stay reachable after scrolling.
-   Sticky `top: 0` pins to .hc-main's content box, leaving its top padding as a 16–22px
-   band where article text would show through. The ::before extends the bar's own
-   background up over that band; the extra bottom padding keeps the next line clear. */
-.hc-page-head-sticky {
+/* Every page head is the sticky back/action bar. Sticky `top: 0` pins to .hc-main's
+   content box, leaving its top padding as a 16–22px band where page content would show
+   through. The ::before extends the bar's own background up over that band; the extra
+   bottom padding keeps the next line from sitting against the bar. */
+.hc-page-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   position: sticky;
   top: 0;
   z-index: 20;
-  justify-content: space-between;
   padding: 8px 0 10px;
   margin-bottom: 8px;
   background: var(--hc-bg, #f5f7fb);
 }
-.hc-page-head-sticky::before {
+.hc-page-head::before {
   content: '';
   position: absolute;
   left: 0;
