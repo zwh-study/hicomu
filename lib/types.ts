@@ -4,7 +4,7 @@ export type CommunityRole = 'owner' | 'admin' | 'builder' | 'member'
 export type CommunityVisibility = 'private' | 'unlisted' | 'public'
 /** Homes use their own three-level visibility; `friends` reuses the DM relation table. */
 export type HomeVisibility = 'self' | 'friends' | 'public'
-export type SpaceKind = 'community' | 'home'
+export type SpaceKind = 'community' | 'home' | 'explore'
 /** `Space` is the technical container; the union is narrowed by `kind`. */
 export type SpaceVisibility = CommunityVisibility | HomeVisibility
 /** Blog index display: the default card list or HC's dense full-width three-column grid. */
@@ -48,7 +48,10 @@ export interface PublicUser {
 
 export interface Space {
   id: string
-  /** Communities have a membership table and join plugins; homes have neither. */
+  /**
+   * Communities have a membership table and join plugins; homes have neither. The site
+   * explore space is a memberless, public singleton that site admins arrange.
+   */
   kind: SpaceKind
   slug: string
   name: string
@@ -82,7 +85,15 @@ export interface PluginInstall {
 
 export type PortalPreset = 'entry' | 'stream' | 'grid' | 'hc'
 /** A module instance's render shape. `header`, `chat` and `text` are single-purpose. */
-export type PortalModuleMode = 'entry' | 'stream' | 'header' | 'chat' | 'text' | 'image' | 'music'
+export type PortalModuleMode =
+  | 'entry'
+  | 'stream'
+  | 'header'
+  | 'chat'
+  | 'text'
+  | 'image'
+  | 'music'
+  | 'explore'
 
 /**
  * One placement on a space home. The same plugin may appear many times; `id` identifies

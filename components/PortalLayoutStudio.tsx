@@ -31,8 +31,10 @@ import type {
   PortalModuleMode,
   PortalPreset,
   Space,
+  SpaceKind,
   User,
 } from '@/lib/types'
+import type { ExploreItem } from '@/lib/explore'
 import type { PortalStream } from '@/lib/portal'
 import type { ResolvedPortalModule } from '@/lib/portal-config'
 import { PortalModuleView } from './PortalModules'
@@ -52,6 +54,7 @@ const MODE_LABEL: Record<PortalModuleMode, string> = {
   text: '固定文字',
   image: '图片',
   music: '音乐',
+  explore: '公开内容',
 }
 
 const ALIGN_LABEL: Record<string, string> = {
@@ -103,10 +106,12 @@ export function PortalLayoutStudio({
   installedIds,
   enabledIds,
   streams,
+  exploreItems,
+  exploreViewer,
 }: {
-  /** `/api/communities/<id>` or `/api/homes/<id>`. */
+  /** `/api/communities/<id>`, `/api/homes/<id>` or `/api/explore`. */
   apiBase: string
-  kind: 'community' | 'home'
+  kind: SpaceKind
   space: Space
   basePath: string
   memberCount?: number
@@ -120,6 +125,9 @@ export function PortalLayoutStudio({
   enabledIds: string[]
   /** Server slices for the saved list; new modules show an empty block until refresh. */
   streams: PortalStream[]
+  /** Public items for the site-wide explore stream preview. */
+  exploreItems?: ExploreItem[]
+  exploreViewer?: boolean
 }) {
   const [modules, setModules] = useState<PortalModule[]>(initialModules)
   const [preset, setPreset] = useState<PortalPreset | undefined>(initialPreset)
@@ -223,10 +231,14 @@ export function PortalLayoutStudio({
   type AddOption = { key: string; pluginId: string; mode: PortalModuleMode; label: string }
   // One tile per plugin (label is just the plugin name). The block's own 设置 switches a
   // stream plugin between entry/stream; two tiles for the same plugin only added noise.
-  // Music is one-per-space: hide the tile once the player exists.
+  // Music and the site-wide explore feed are one-per-space: hide the tile once present.
   const hasMusic = modules.some((module) => module.pluginId === 'music')
+  const hasExplore = modules.some((module) => module.pluginId === 'explore')
   const addOptions: AddOption[] = catalog
-    .filter((plugin) => plugin.id !== 'music' || !hasMusic)
+    .filter(
+      (plugin) =>
+        (plugin.id !== 'music' || !hasMusic) && (plugin.id !== 'explore' || !hasExplore),
+    )
     .map((plugin) => ({
       key: `${plugin.id}:${moduleModesFor(plugin.id)[0]}`,
       pluginId: plugin.id,
@@ -408,6 +420,13 @@ export function PortalLayoutStudio({
       setError('每个空间只能有一个音乐模块')
       return
     }
+    if (
+      option.pluginId === 'explore' &&
+      modulesRef.current.some((module) => module.pluginId === 'explore')
+    ) {
+      setError('每个空间只能有一个公开内容模块')
+      return
+    }
     setBusyAdd(option.key)
     setError('')
     try {
@@ -415,7 +434,16 @@ export function PortalLayoutStudio({
       const current = modulesRef.current
       const at = Math.max(0, Math.min(index, current.length))
       const next = [...current]
-      next.splice(at, 0, makeModule({ id: newId(), pluginId: option.pluginId, mode: option.mode }))
+      next.splice(
+        at,
+        0,
+        makeModule({
+          id: newId(),
+          pluginId: option.pluginId,
+          mode: option.mode,
+          ...(option.pluginId === 'explore' ? { limit: 20 } : {}),
+        }),
+      )
       commit(next, presetRef.current, 100)
       setEditingId(next[at].id)
     } finally {
@@ -517,19 +545,21 @@ export function PortalLayoutStudio({
             </button>
           ))}
         </div>
-        <div className="hc-portal-starters">
-          <span className="hc-hint">起始布局：</span>
-          {PORTAL_PRESETS.map((value) => (
-            <button
-              key={value}
-              className="hc-text-button"
-              type="button"
-              onClick={() => applyStarter(value)}
-            >
-              {PRESET_LABEL[value]}
-            </button>
-          ))}
-        </div>
+        {kind !== 'explore' ? (
+          <div className="hc-portal-starters">
+            <span className="hc-hint">起始布局：</span>
+            {PORTAL_PRESETS.map((value) => (
+              <button
+                key={value}
+                className="hc-text-button"
+                type="button"
+                onClick={() => applyStarter(value)}
+              >
+                {PRESET_LABEL[value]}
+              </button>
+            ))}
+          </div>
+        ) : null}
         <p className="hc-hint">{saving ? '保存中…' : '改动会自动保存'}</p>
         {message ? (
           <p className="hc-hint" role="status">
@@ -633,7 +663,7 @@ export function PortalLayoutStudio({
                   >
                     {editingId === module.id ? '收起' : '设置'}
                   </button>
-                  {module.pluginId !== 'music' ? (
+                  {module.pluginId !== 'music' && module.pluginId !== 'explore' ? (
                     <button className="hc-text-button" type="button" onClick={() => duplicate(index)}>
                       复制
                     </button>
@@ -653,11 +683,16 @@ export function PortalLayoutStudio({
                   blogEnabled={blogEnabled}
                   canWrite={false}
                   showEmpty
+                  exploreItems={exploreItems}
+                  exploreViewer={exploreViewer}
                 />
 
                 {editingId === module.id ? (
                   <div className="hc-studio-block-settings">
-                    {module.mode !== 'header' && module.mode !== 'image' && module.mode !== 'music' ? (
+                    {module.mode !== 'header' &&
+                    module.mode !== 'image' &&
+                    module.mode !== 'music' &&
+                    module.mode !== 'explore' ? (
                       <label className="hc-field">
                         标题
                         <input
@@ -929,6 +964,25 @@ export function PortalLayoutStudio({
                           <option value="entry">入口</option>
                           <option value="stream">信息流</option>
                         </select>
+                      </label>
+                    ) : null}
+
+                    {module.mode === 'explore' ? (
+                      <label className="hc-field">
+                        条数
+                        <input
+                          className="hc-input"
+                          type="number"
+                          min={1}
+                          max={MAX_PORTAL_LIMIT}
+                          value={module.limit}
+                          onChange={(event) =>
+                            update(index, (current) => ({
+                              ...current,
+                              limit: clampPortalLimit(Number(event.target.value)),
+                            }))
+                          }
+                        />
                       </label>
                     ) : null}
 

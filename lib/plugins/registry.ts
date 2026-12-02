@@ -173,6 +173,24 @@ export const officialPlugins: Record<string, PluginManifest> = {
     supportsAnonymous: false,
     core: false,
   },
+  explore: {
+    id: 'explore',
+    name: '公开内容',
+    version: '1.0.0',
+    author: 'official',
+    kind: 'official',
+    icon: 'explore',
+    description: '全站公开内容流，可放在探索页的任意位置',
+    // No nav surface on purpose: an entry-mode explore module would link to a route that
+    // does not exist. It is a single stream module owned by the site explore space.
+    surfaces: [{ type: 'home-module', slot: 'main', size: 'full' }],
+    permissions: [],
+    storage: { scope: 'community', quotaBytes: 1024 * 1024 },
+    configSchema: { type: 'object', properties: {} },
+    visibility: { default: 'public', max: 'public' },
+    supportsAnonymous: false,
+    core: false,
+  },
   qa: {
     id: 'qa',
     name: '问答',

@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers'
 import { optionalUser } from '@/lib/session'
-import { listCommunitiesForUser, getMembership } from '@/lib/communities'
+import { listCommunitiesForUser, getMembership, getExploreSpace } from '@/lib/communities'
 import { getPrefs } from '@/lib/prefs'
 import { getEnabledPlugins } from '@/lib/plugins/host'
 import { publicUser } from '@/lib/users'
@@ -49,6 +49,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     }
   }
 
+  // The explore page is its own Space with its own colours; the shell cannot read the
+  // pathname, so it receives the theme here and switches on `/explore` client-side.
+  const exploreSpace = await getExploreSpace()
   const selectedSpaceId = (await cookies()).get('hicomu_current_community')?.value ?? null
   const unreadDms = user
     ? (await listThreads(user.username)).filter(
@@ -67,6 +70,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       routes={routes}
       prefs={prefs}
       selectedSpaceId={selectedSpaceId}
+      exploreSpace={exploreSpace}
       unreadDms={unreadDms}
     >
       {children}

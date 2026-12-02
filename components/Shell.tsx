@@ -45,6 +45,7 @@ export function Shell({
   routes,
   prefs,
   selectedSpaceId,
+  exploreSpace = null,
   unreadDms = 0,
   children,
 }: {
@@ -55,6 +56,8 @@ export function Shell({
   prefs: Prefs
   /** The community chosen in the switcher; DMs wear its colours. */
   selectedSpaceId?: string | null
+  /** The site explore Space; `/explore` wears its colours instead of the last community's. */
+  exploreSpace?: Space | null
   /** Unread DM threads for the bottom-tab badge. */
   unreadDms?: number
   children: React.ReactNode
@@ -80,13 +83,15 @@ export function Shell({
   const current = slug ? communities.find((community) => community.slug === slug) ?? null : null
   const insideCommunity = Boolean(slug) && Boolean(current)
 
-  // A community page always uses its own theme. Everywhere else — messages, 探索, 我的 —
-  // the last confirmed community carries its colours, unless no community was chosen.
+  // A community page always uses its own theme. 探索 has its own Space theme. Everywhere
+  // else — messages, 我的 — the last confirmed community carries its colours, unless no
+  // community was chosen.
   const selected = selectedSpaceId
     ? communities.find((community) => community.id === selectedSpaceId) ?? null
     : null
   const switchSpace = current ?? selected
-  const styleSpace = switchSpace
+  const isExplore = pathname === '/explore' || pathname.startsWith('/explore/')
+  const styleSpace = isExplore && exploreSpace ? exploreSpace : switchSpace
 
   // Entering a community confirms it: persist it so the theme follows on the personal
   // pages too. The cookie is the same one the switcher writes.

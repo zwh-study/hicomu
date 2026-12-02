@@ -15,7 +15,11 @@ export async function GET(request: Request, context: { params: Promise<{ spaceId
 
     let canRead: boolean
     let isPublic: boolean
-    if (space.kind === 'community') {
+    if (space.kind === 'explore') {
+      // The site explore page is public for guests; its uploaded images/music follow it.
+      canRead = true
+      isPublic = true
+    } else if (space.kind === 'community') {
       const membership = user ? await getMembership(spaceId, user.username) : null
       const access = communityAccess(user, space, membership)
       // A private community's media is not world-readable, and an unlisted one only opens

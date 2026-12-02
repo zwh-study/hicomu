@@ -29,7 +29,7 @@ import type { PluginManifest, PortalConfig, PortalModule, PortalModuleMode, Port
  * inline edit can find the same instance it rendered.
  */
 
-export type ResolvedPortalModuleKind = 'community' | 'home'
+export type ResolvedPortalModuleKind = 'community' | 'home' | 'explore'
 
 export interface ResolvedPortalModule {
   id: string
@@ -122,6 +122,10 @@ export function parsePortalConfig(raw: unknown): PortalConfig {
   const modules = raw.modules.map((module) => parseModule(module, seenIds))
   // A space has one music player, not a playlist of duplicate players.
   if (modules.filter((module) => module.pluginId === 'music').length > 1) {
+    throw new Error('invalid_portal')
+  }
+  // The site-wide public feed is a single stream, not a repeated block.
+  if (modules.filter((module) => module.pluginId === 'explore').length > 1) {
     throw new Error('invalid_portal')
   }
   return {

@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
 import { isSiteAdmin, listSiteAdmins } from '@/lib/users'
@@ -17,6 +18,13 @@ export default async function SiteSettingsPage() {
         <BackLink fallback="/me/settings" label="设置" />
       </div>
       <h1 className="hc-page-title">站点管理</h1>
+      <section className="hc-card">
+        <h2 className="hc-section-title">探索页</h2>
+        <p className="hc-hint">编排全站公开内容页的模块、名称、简介与主题色。</p>
+        <Link className="hc-button" href="/explore/settings/layout">
+          打开探索页设置 →
+        </Link>
+      </section>
       <SiteAdminPanel
         viewer={{
           username: user.username,

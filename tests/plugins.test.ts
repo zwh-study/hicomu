@@ -19,10 +19,11 @@ import {
 } from '../lib/plugins/host'
 
 describe('official plugins', () => {
-  it('ships the M1 plugins, M2 blog/Q&A, and the M2 join plugins', () => {
+  it('ships the M1 plugins, M2 blog/Q&A, the join plugins and the explore feed', () => {
     expect(Object.keys(officialPlugins).sort()).toEqual([
       'blog',
       'chat',
+      'explore',
       'feed',
       'image-block',
       'invite-code',

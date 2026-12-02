@@ -5,6 +5,7 @@ import type {
   PortalModule,
   PortalModuleMode,
   PortalPreset,
+  SpaceKind,
 } from './types'
 
 /**
@@ -37,7 +38,8 @@ export function isPortalModuleMode(value: unknown): value is PortalModuleMode {
     value === 'chat' ||
     value === 'text' ||
     value === 'image' ||
-    value === 'music'
+    value === 'music' ||
+    value === 'explore'
   )
 }
 
@@ -55,6 +57,7 @@ export function moduleModesFor(pluginId: string): PortalModuleMode[] {
   if (pluginId === 'text-block') return ['text']
   if (pluginId === 'image-block') return ['image']
   if (pluginId === 'music') return ['music']
+  if (pluginId === 'explore') return ['explore']
   if (STREAM_PLUGIN_IDS.has(pluginId)) return ['entry', 'stream']
   return ['entry']
 }
@@ -131,7 +134,7 @@ export function isValidModulePlugin(pluginId: string): boolean {
 export function starterModules(
   preset: PortalPreset,
   installedIds: Iterable<string>,
-  kind: 'community' | 'home',
+  kind: SpaceKind,
   makeId: () => string,
 ): PortalModule[] {
   const installed = new Set(installedIds)
@@ -145,9 +148,10 @@ export function starterModules(
     modules.push(makeModule({ id: makeId(), pluginId, mode, ...options }))
   }
 
-  // The identity header is always part of a starter. It is allowed to render even in a
-  // legacy space that never installed its plugin, so applying a starter must not drop it.
-  if (officialPlugins['space-header']) {
+  // The identity header is always part of a community/home starter. A legacy space that
+  // never installed its plugin must not lose it. Explore has fixed page chrome and no
+  // header module in its catalog.
+  if (kind !== 'explore' && officialPlugins['space-header']) {
     modules.push(
       makeModule({
         id: makeId(),
@@ -156,6 +160,10 @@ export function starterModules(
         config: { style: preset === 'hc' ? 'hc' : 'hero' },
       }),
     )
+  }
+  if (kind === 'explore') {
+    add('explore', 'explore', { limit: 20 })
+    return modules
   }
   if (kind === 'community' && preset !== 'hc') add('chat', 'chat')
 

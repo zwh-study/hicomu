@@ -3,8 +3,7 @@ import { requireUser } from '@/lib/session'
 import { getHomeBySlug } from '@/lib/communities'
 import { homeAccess } from '@/lib/visibility'
 import { loadCommunityManifest } from '@/lib/plugins/host'
-import { officialPlugins } from '@/lib/plugins/registry'
-import { HOME_PLUGIN_IDS } from '@/lib/homes'
+import { moduleCatalogFor } from '@/lib/plugin-catalog'
 import { loadPortalStreams, resolvePortalModules } from '@/lib/portal'
 import { findUser } from '@/lib/users'
 import { BackLink } from '@/components/BackLink'
@@ -31,10 +30,7 @@ export default async function HomeLayoutPage({ params }: { params: Promise<{ slu
   const blogEnabled = manifest.plugins.some((install) => install.id === 'blog' && install.enabled)
   const basePath = `/h/${home.slug}`
 
-  const catalog = HOME_PLUGIN_IDS.flatMap((pluginId) => {
-    const plugin = officialPlugins[pluginId]
-    return plugin ? [plugin] : []
-  })
+  const catalog = moduleCatalogFor('home')
   const installedIds = manifest.plugins.map((install) => install.id)
   const enabledIds = manifest.plugins
     .filter((install) => install.enabled)

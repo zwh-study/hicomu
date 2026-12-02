@@ -1,11 +1,13 @@
 import Link from 'next/link'
 import type { Space, User } from '@/lib/types'
+import type { ExploreItem } from '@/lib/explore'
 import type { ResolvedPortalModule } from '@/lib/portal-config'
 import type { PortalStream, PortalStreamItem } from '@/lib/portal'
 import { SpaceHeader } from './SpaceHeader'
 import { TextBlock } from './TextBlock'
 import { ImageBlock } from './ImageBlock'
 import { MusicBlock } from './MusicBlock'
+import { PublicFeed } from './PublicFeed'
 import { Avatar } from './Avatar'
 import { PortalCard } from './PortalCard'
 import { programIconText, programTileColor } from '@/lib/program-display'
@@ -215,17 +217,23 @@ export function PortalModuleView({
   canWrite,
   /** The studio shows an empty block so a freshly added module is visible. */
   showEmpty = false,
+  exploreItems,
+  exploreViewer,
 }: {
   space: Space
   module: ResolvedPortalModule
   stream?: PortalStream
-  /** `/c/<slug>` or `/h/<slug>`. */
+  /** `/c/<slug>` or `/h/<slug>`; the site explore page passes `/explore`. */
   basePath: string
   memberCount?: number
   owner?: User | null
   blogEnabled: boolean
   canWrite: boolean
   showEmpty?: boolean
+  /** Public items for the site-wide explore stream module. */
+  exploreItems?: ExploreItem[]
+  /** Whether the explore feed may show "进入社区" links (false for guests). */
+  exploreViewer?: boolean
 }) {
   if (module.mode === 'header') {
     return (
@@ -258,6 +266,19 @@ export function PortalModuleView({
   }
   if (module.mode === 'music') {
     return <MusicBlock spaceId={space.id} initialConfig={module.config} showEmpty={showEmpty} />
+  }
+  if (module.mode === 'explore') {
+    return (
+      <section className="hc-portal-section">
+        <header className="hc-portal-section-head">
+          <h2>{moduleHeading(module)}</h2>
+        </header>
+        <PublicFeed
+          items={(exploreItems ?? []).slice(0, module.limit)}
+          viewer={Boolean(exploreViewer)}
+        />
+      </section>
+    )
   }
   if (module.mode === 'entry') {
     return <EntryLink module={module} basePath={basePath} />
@@ -321,16 +342,20 @@ export function PortalModules({
   owner,
   blogEnabled,
   canWrite,
+  exploreItems,
+  exploreViewer,
 }: {
   space: Space
   modules: ResolvedPortalModule[]
   streams: PortalStream[]
-  /** `/c/<slug>` or `/h/<slug>`. */
+  /** `/c/<slug>` or `/h/<slug>`; the site explore page passes `/explore`. */
   basePath: string
   memberCount?: number
   owner?: User | null
   blogEnabled: boolean
   canWrite: boolean
+  exploreItems?: ExploreItem[]
+  exploreViewer?: boolean
 }) {
   return (
     <>
@@ -345,6 +370,8 @@ export function PortalModules({
           owner={owner}
           blogEnabled={blogEnabled}
           canWrite={canWrite}
+          exploreItems={exploreItems}
+          exploreViewer={exploreViewer}
         />
       ))}
     </>

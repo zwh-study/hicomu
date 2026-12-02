@@ -42,6 +42,7 @@ export async function spaceAccess(
   viewer: User | null,
 ): Promise<HomeAccess | CommunityAccess> {
   if (space.kind === 'home') return homeAccess(space, viewer)
+  if (space.kind === 'explore') return space.visibility === 'public' ? 'public' : 'none'
   const membership = viewer ? await getMembership(space.id, viewer.username) : null
   return communityAccess(viewer, space, membership)
 }
@@ -73,6 +74,7 @@ export function canViewContent(
 }
 
 export function contentCeiling(community: Space): ContentVisibility {
+  if (community.kind === 'explore') return 'public'
   return community.visibility === 'public' ? 'public' : 'members'
 }
 

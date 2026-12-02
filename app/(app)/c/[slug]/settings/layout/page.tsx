@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
 import { getCommunityBySlug, getMembership, loadMembers } from '@/lib/communities'
 import { loadCommunityManifest } from '@/lib/plugins/host'
-import { officialPlugins } from '@/lib/plugins/registry'
+import { moduleCatalogFor } from '@/lib/plugin-catalog'
 import { loadPortalStreams, resolvePortalModules } from '@/lib/portal'
 import { BackLink } from '@/components/BackLink'
 import { PortalLayoutStudio } from '@/components/PortalLayoutStudio'
@@ -33,12 +33,7 @@ export default async function CommunityLayoutPage({ params }: { params: Promise<
   const blogEnabled = manifest.plugins.some((install) => install.id === 'blog' && install.enabled)
   const basePath = `/c/${community.slug}`
 
-  const modulePlugins = Object.values(officialPlugins).filter(
-    (plugin) =>
-      plugin.kind === 'official' &&
-      plugin.surfaces.some((surface) => surface.type === 'home-module') &&
-      !plugin.surfaces.some((surface) => surface.type === 'join'),
-  )
+  const modulePlugins = moduleCatalogFor('community')
   const installedIds = manifest.plugins.map((install) => install.id)
   const enabledIds = manifest.plugins
     .filter((install) => install.enabled)

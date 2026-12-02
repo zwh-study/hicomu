@@ -21,9 +21,17 @@ async function errorText(res: Response, fallback: string): Promise<string> {
  * Avatar + theme colour for the layout/theme page. The community avatar is a Space
  * image; a home uses the owner's profile avatar, so only the theme colour applies there.
  */
-export function SpaceAppearance({ space }: { space: Space }) {
+export function SpaceAppearance({
+  space,
+  apiBase,
+}: {
+  space: Space
+  /** Overrides the kind-derived API base; the explore settings use `/api/explore`. */
+  apiBase?: string
+}) {
   const kind = space.kind
-  const apiBase = kind === 'community' ? `/api/communities/${space.id}` : `/api/homes/${space.id}`
+  const base =
+    apiBase ?? (kind === 'community' ? `/api/communities/${space.id}` : `/api/homes/${space.id}`)
   const [primary, setPrimary] = useState(space.theme.primary)
   const [homeStyle, setHomeStyle] = useState<'standard' | 'hc'>(space.homeStyle === 'hc' ? 'hc' : 'standard')
   const [avatarImage, setAvatarImage] = useState<string | null>(space.avatarImage ?? null)
@@ -42,7 +50,7 @@ export function SpaceAppearance({ space }: { space: Space }) {
     clearStatus()
     setBusy(busyKey)
     try {
-      const res = await fetch(apiBase, {
+      const res = await fetch(base, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),

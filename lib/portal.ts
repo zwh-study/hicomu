@@ -13,6 +13,8 @@ import { withLock } from './store'
 import { appendCommunityAudit } from './audit'
 import { loadCommunityManifest, saveCommunityManifest } from './plugins/host'
 import { officialPlugins } from './plugins/registry'
+import { getSpaceById } from './communities'
+import { isModulePluginAllowed } from './plugin-catalog'
 import { loadUsers } from './users'
 import { MAX_TOTAL_STREAM_ITEMS } from './portal-modules'
 import {
@@ -62,11 +64,19 @@ function ensureHeaderInstall(manifest: Awaited<ReturnType<typeof loadCommunityMa
 
 export async function savePortalConfig(spaceId: string, raw: unknown, actor: string): Promise<PortalConfig> {
   const portal = parsePortalConfig(raw)
+  // The UI catalogs are per kind; enforce the same rule on the server so a crafted
+  // request cannot put the site-wide explore feed into a community/home.
+  const space = await getSpaceById(spaceId)
+  if (!space) throw new Error('invalid_space')
+  if (portal.modules.some((module) => !isModulePluginAllowed(space.kind, module.pluginId))) {
+    throw new Error('invalid_portal')
+  }
   await withLock(p.spaceManifest(spaceId), async () => {
     const manifest = await loadCommunityManifest(spaceId)
     // A legacy space edits its way into the new model; install the header plugin so the
-    // identity module remains a first-class, toggleable plugin afterwards.
-    ensureHeaderInstall(manifest)
+    // identity module remains a first-class, toggleable plugin afterwards. Explore has a
+    // fixed page head and deliberately excludes the space-header module from its catalog.
+    if (space.kind !== 'explore') ensureHeaderInstall(manifest)
     manifest.portal = portal
     // Keep the legacy string list authoritative for templates and old readers. The
     // ordered modules come first; everything else already in layout (chat, join plugins,
@@ -94,11 +104,11 @@ export async function savePortalConfig(spaceId: string, raw: unknown, actor: str
  */
 export async function loadEditablePortal(
   spaceId: string,
-  kind: 'community' | 'home',
+  kind: 'community' | 'home' | 'explore',
 ): Promise<PortalConfig> {
   return withLock(p.spaceManifest(spaceId), async () => {
     const manifest = await loadCommunityManifest(spaceId)
-    ensureHeaderInstall(manifest)
+    if (kind !== 'explore') ensureHeaderInstall(manifest)
     if (isStoredPortal(manifest.portal)) {
       const stored = normalizePortalConfig(manifest.portal)
       if (stored) {
@@ -200,7 +210,9 @@ export async function loadPortalStreams(input: {
   const spaceBase =
     input.community.kind === 'home'
       ? `/h/${input.community.slug}`
-      : `/c/${input.community.slug}`
+      : input.community.kind === 'explore'
+        ? '/explore'
+        : `/c/${input.community.slug}`
 
   // How many rows each plugin needs in total; later modules continue after earlier ones.
   const totals = new Map<string, number>()

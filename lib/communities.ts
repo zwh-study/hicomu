@@ -10,7 +10,7 @@ import type {
   Membership,
 } from './types'
 import { officialPlugins } from './plugins/registry'
-import { pluginHasModule, starterModules } from './portal-modules'
+import { makeModule, pluginHasModule, starterModules } from './portal-modules'
 import { officialTemplateAsTemplate, type Template } from './templates'
 import { DEFAULT_THEME } from './theme'
 
@@ -25,8 +25,12 @@ const SPACES_LOCK = 'spaces-index'
 
 const RESERVED = new Set([
   'admin', 'api', 'settings', 'login', 'register', 'messages', 'me',
-  'communities', 'c', 'h', 'join', 'new', 'about',
+  'communities', 'c', 'h', 'join', 'new', 'about', 'explore',
 ])
+
+/** The site explore space is a singleton with a stable, UUID-shaped id (media needs it). */
+export const EXPLORE_SPACE_ID = '00000000-0000-4000-8000-000000000001'
+export const EXPLORE_SPACE_SLUG = 'explore'
 const SLUG_RE = /^[a-z0-9-]{3,32}$/
 /** Home addresses are the owner's HC号, so they may contain underscores too. */
 const HOME_SLUG_RE = /^[a-z0-9_]{3,24}$/
@@ -88,8 +92,10 @@ export async function loadCommunities(): Promise<Space[]> {
  */
 export async function saveCommunities(communities: Space[]): Promise<void> {
   await withLock(SPACES_LOCK, async () => {
-    const homes = (await loadSpaces()).filter((space) => space.kind === 'home')
-    await saveSpaces([...homes, ...communities])
+    // Homes and the site explore space share this file; a community-settings write must
+    // never drop them.
+    const others = (await loadSpaces()).filter((space) => space.kind !== 'community')
+    await saveSpaces([...others, ...communities])
   })
 }
 
@@ -221,7 +227,7 @@ export async function createCommunity(input: {
   const header = officialPlugins['space-header']
   const seenPlugins = new Set<string>()
   const installs = template.plugins
-    .filter((entry) => officialPlugins[entry.id])
+    .filter((entry) => officialPlugins[entry.id] && entry.id !== 'explore')
     .map((entry) => ({
       id: entry.id,
       version: officialPlugins[entry.id].version,
@@ -235,7 +241,10 @@ export async function createCommunity(input: {
   }
   const layout = [
     ...new Set([...(header ? [header.id] : []), ...template.layout]),
-  ].filter((pluginId) => officialPlugins[pluginId] && pluginHasModule(officialPlugins[pluginId]))
+  ].filter(
+    (pluginId) =>
+      pluginId !== 'explore' && officialPlugins[pluginId] && pluginHasModule(officialPlugins[pluginId]),
+  )
   const portal =
     template.portal ??
     {
@@ -363,6 +372,60 @@ export async function ensureHomeForUser(owner: string, displayName: string): Pro
     }
     throw error
   }
+}
+
+export async function getExploreSpace(): Promise<Space | null> {
+  return (await loadSpaces()).find((space) => space.kind === 'explore') ?? null
+}
+
+/**
+ * The site explore page is a memberless, public singleton Space. It is created lazily
+ * on the first /explore visit, never by a migration script. Its fixed page head carries
+ * name/intro (site admins edit them), and the manifest seeds the one public-content feed;
+ * site admins arrange text/image/music around it in the layout studio.
+ */
+export async function ensureExploreSpace(): Promise<Space> {
+  const existing = await getExploreSpace()
+  if (existing) return existing
+  return withLock(SPACES_LOCK, async () => {
+    const spaces = await loadSpaces()
+    const raced = spaces.find((space) => space.kind === 'explore')
+    if (raced) return raced
+
+    const now = Date.now()
+    const id = spaces.some((space) => space.id === EXPLORE_SPACE_ID) ? randomUUID() : EXPLORE_SPACE_ID
+    const space: Space = {
+      id,
+      kind: 'explore',
+      slug: EXPLORE_SPACE_SLUG,
+      name: '探索',
+      intro: '全站的公开内容都在这里。',
+      cover: null,
+      avatarImage: null,
+      ownerUsername: 'system',
+      visibility: 'public',
+      templateId: 'explore',
+      theme: DEFAULT_THEME,
+      createdAt: now,
+      hiddenAt: null,
+    }
+    const plugin = officialPlugins['explore']
+    const manifest: SpaceManifest = {
+      plugins: plugin ? [{ id: plugin.id, version: plugin.version, enabled: true, config: {} }] : [],
+      layout: ['explore'],
+      visibility: 'public',
+      theme: DEFAULT_THEME,
+      portal: {
+        modules: [
+          makeModule({ id: 'explore-feed', pluginId: 'explore', mode: 'explore', limit: 20 }),
+        ],
+      },
+    }
+    await writeJsonAtomic(p.spaceManifest(id), manifest)
+    spaces.push(space)
+    await saveSpaces(spaces)
+    return space
+  })
 }
 
 export async function addMember(spaceId: string, username: string, role: CommunityRole = 'member'): Promise<Membership> {
