@@ -46,6 +46,7 @@ export default async function DMThreadPage({ params }: { params: Promise<{ threa
         {peerName}
       </h1>
       <DMChat
+        key={threadId}
         threadId={threadId}
         initial={page.messages}
         initialHasMore={page.hasMore}

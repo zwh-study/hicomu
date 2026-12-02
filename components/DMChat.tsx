@@ -18,6 +18,7 @@ import { EmojiPicker } from './EmojiPicker'
 import { useChatImageUpload } from './useChatImageUpload'
 import { useChatPosition } from './useChatPosition'
 import { mergeMessagePages } from '@/lib/chat-position'
+import { readChatCache, writeChatCache } from '@/lib/chat-cache'
 import { displayBody } from '@/lib/mentions-display'
 import { isThreadMediaUrl } from '@/lib/media-url'
 import { isGroupedMessage } from '@/lib/chat-grouping'
@@ -96,7 +97,12 @@ export function DMChat({
       : username === peerUsername
         ? { username, name: peerName, avatarColor: peerAvatarColor, avatarImage: peerAvatarImage }
         : { username, name: username, avatarColor: '#64748b', avatarImage: null }
-  const [messages, setMessages] = useState<DMMessage[]>(initial)
+  const cacheKey = `dm:${currentUser}:${threadId}`
+  // The first render may be a browser-back restore of a stale RSC payload. Start from
+  // what this client last showed, then merge the server's first screenful into it.
+  const [messages, setMessages] = useState<DMMessage[]>(() =>
+    mergeMessagePages(readChatCache(cacheKey), initial),
+  )
   const [body, setBody] = useState('')
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
@@ -119,6 +125,17 @@ export function DMChat({
     validateUrl: validateMedia,
   })
 
+  // RSC refreshes (a new server payload for this route) arrive as a new `initial`.
+  // Merge instead of replacing so pages the reader scrolled back for are kept.
+  useEffect(() => {
+    setMessages((current) => mergeMessagePages(current, initial))
+  }, [initial])
+
+  // Keep the memory cache current so a back/forward restore does not rewind the list.
+  useEffect(() => {
+    writeChatCache(cacheKey, messages)
+  }, [cacheKey, messages])
+
   // Same visibility-gated polling as the group chat; the thread id in the deps means a
   // route change to another conversation restarts the timer instead of leaking it.
   useEffect(() => {
@@ -134,6 +151,10 @@ export function DMChat({
       setMessages((current) => mergeMessagePages(current, next))
     }
 
+    // A back/forward restore can hand us a stale cached first screenful. Do not wait
+    // POLL_MS before correcting it; one immediate read is the same request the timer
+    // would have made.
+    void refresh()
     const timer = window.setInterval(refresh, POLL_MS)
     const onVisibility = () => {
       if (document.visibilityState === 'visible') void refresh()

@@ -20,6 +20,7 @@ import { EmojiPicker } from './EmojiPicker'
 import { useChatImageUpload } from './useChatImageUpload'
 import { useChatPosition } from './useChatPosition'
 import { mergeMessagePages } from '@/lib/chat-position'
+import { readChatCache, writeChatCache } from '@/lib/chat-cache'
 import { displayBody } from '@/lib/mentions-display'
 import { isCommunityMediaUrl } from '@/lib/media-url'
 import { isGroupedMessage } from '@/lib/chat-grouping'
@@ -90,7 +91,11 @@ export function ChatRoom({
    */
   members: ChatMember[]
 }) {
-  const [messages, setMessages] = useState<DMMessage[]>(initial)
+  const cacheKey = `chat:${currentUser}:${spaceId}`
+  /** A back/forward restore reuses the first RSC payload; the cache knows better. */
+  const [messages, setMessages] = useState<DMMessage[]>(() =>
+    mergeMessagePages(readChatCache(cacheKey), initial),
+  )
   const [body, setBody] = useState('')
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
@@ -218,6 +223,16 @@ export function ChatRoom({
     }
   }
 
+  // A fresh RSC payload arrives as a new `initial`; merge, never replace.
+  useEffect(() => {
+    setMessages((current) => mergeMessagePages(current, initial))
+  }, [initial])
+
+  // Keep the memory cache current so browser back/forward does not rewind the room.
+  useEffect(() => {
+    writeChatCache(cacheKey, messages)
+  }, [cacheKey, messages])
+
   useEffect(() => {
     let cancelled = false
     let seq = 0
@@ -232,6 +247,8 @@ export function ChatRoom({
       setMessages((current) => mergeMessagePages(current, next))
     }
 
+    // Correct a stale back/forward payload now rather than after the first interval.
+    void tick()
     const timer = window.setInterval(tick, POLL_MS)
     const onVisibility = () => {
       if (document.visibilityState === 'visible') void tick()

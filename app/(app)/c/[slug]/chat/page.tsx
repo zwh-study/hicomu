@@ -50,6 +50,7 @@ export default async function ChatPage({ params }: { params: Promise<{ slug: str
           so the community name is the honest title. The `#` matches the inbox row. */}
       <h1 className="hc-page-title"># {community.name}</h1>
       <ChatRoom
+        key={community.id}
         spaceId={community.id}
         initial={page.messages}
         initialHasMore={page.hasMore}
