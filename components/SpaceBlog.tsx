@@ -377,30 +377,33 @@ export async function SpaceBlogPost({
     <section>
       <div className="hc-page-head hc-page-head-sticky">
         <BackLink fallback={backHref} label={fromHome ? space.name : '博客'} />
-        {view.mine && !view.hiddenAt ? (
-          <Link
-            className="hc-text-button hc-page-head-action"
-            href={`${spaceBase}/blog/${view.id}/edit${fromHome ? '?from=home' : ''}`}
-          >
-            编辑
-          </Link>
-        ) : null}
       </div>
 
       <article className="hc-blog-post">
         <header className="hc-blog-post-head">
           <h1 className="hc-blog-post-title">{view.title ?? '（无标题）'}</h1>
-          <p className="hc-blog-post-meta">
+          <div className="hc-blog-post-byline">
             {!view.anonymous ? (
-              <Avatar
-                name={view.authorName ?? '匿名'}
-                color={view.authorColor ?? '#64748b'}
-                image={view.authorImage}
-                size={22}
-                href={view.authorUsername ? `/h/${view.authorUsername}` : undefined}
-              />
+              <div className="hc-blog-author">
+                <Avatar
+                  name={view.authorName ?? '匿名'}
+                  color={view.authorColor ?? '#64748b'}
+                  image={view.authorImage}
+                  size={22}
+                  href={view.authorUsername ? `/h/${view.authorUsername}` : undefined}
+                />
+                {view.mine && !view.hiddenAt ? (
+                  <Link
+                    className="hc-text-button hc-blog-author-edit"
+                    href={`${spaceBase}/blog/${view.id}/edit${fromHome ? '?from=home' : ''}`}
+                  >
+                    编辑
+                  </Link>
+                ) : null}
+              </div>
             ) : null}
-            <span>{view.authorName ?? '匿名'}</span>
+            <p className="hc-blog-post-meta">
+              <span>{view.authorName ?? '匿名'}</span>
             <span>{blogCategoryPath(view.category)}</span>
             <span>约 {[...view.body].length} 字</span>
             <time dateTime={new Date(view.createdAt).toISOString()} suppressHydrationWarning>
@@ -414,7 +417,8 @@ export async function SpaceBlogPost({
             ) : ctx.showAudience && view.visibility !== 'public' ? (
               <span className="hc-badge">{ctx.membersLabel}</span>
             ) : null}
-          </p>
+            </p>
+          </div>
         </header>
 
         <MarkdownBody source={view.body} />

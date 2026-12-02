@@ -105,7 +105,9 @@ body:has(.hc-app[data-theme="light"]) { background: #f5f7fb; }
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 16px;
+  /* Sticky page heads extend upward by exactly this much to cover the top padding. */
+  --hc-pad-y: 16px;
+  padding: var(--hc-pad-y) 16px;
   max-width: 720px;
   width: 100%;
   margin: 0 auto;
@@ -150,7 +152,7 @@ body:has(.hc-app[data-theme="light"]) { background: #f5f7fb; }
   .hc-col .hc-tabs { display: none; }
   .hc-topbar-switcher { display: none; }
   .hc-topbar { justify-content: flex-end; padding: 8px 20px; }
-  .hc-main { max-width: 980px; padding: 22px 24px; }
+  .hc-main { max-width: 980px; --hc-pad-y: 22px; padding: var(--hc-pad-y) 24px; }
 
   .hc-app[data-theme="dark"] .hc-side { border-right-color: rgba(255, 255, 255, .1); }
   .hc-app[data-theme="dark"] .hc-side-item:hover { background: rgba(255, 255, 255, .07); }
@@ -252,7 +254,7 @@ body:has(.hc-app[data-theme="light"]) { background: #f5f7fb; }
 
 /* Density: compact visibly trims the padding the shell controls. */
 .hc-app[data-density="compact"] .hc-topbar { padding: 6px 12px; }
-.hc-app[data-density="compact"] .hc-main { padding: 10px 12px; }
+.hc-app[data-density="compact"] .hc-main { --hc-pad-y: 10px; padding: var(--hc-pad-y) 12px; }
 .hc-app[data-density="compact"] .hc-tab { padding: 8px 0; font-size: 13px; }
 .hc-app[data-density="compact"] .hc-community-row { padding: 8px 10px; }
 .hc-app[data-density="compact"] .hc-empty { padding: 40px 12px; }
@@ -516,17 +518,29 @@ body:has(.hc-app[data-theme="light"]) { background: #f5f7fb; }
 
 /* Second-level plugin page head (breadcrumb, then title). */
 .hc-page-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
-/* Reading surfaces (blog/QA detail, editor): the ← must stay reachable after scrolling. */
+/* Reading surfaces (blog/QA detail, editor): the ← must stay reachable after scrolling.
+   Sticky `top: 0` pins to .hc-main's content box, leaving its top padding as a 16–22px
+   band where article text would show through. The ::before extends the bar's own
+   background up over that band; the extra bottom padding keeps the next line clear. */
 .hc-page-head-sticky {
   position: sticky;
   top: 0;
   z-index: 20;
   justify-content: space-between;
-  padding: 6px 0;
+  padding: 8px 0 10px;
   margin-bottom: 8px;
   background: var(--hc-bg, #f5f7fb);
 }
-.hc-page-head-action { margin-left: auto; }
+.hc-page-head-sticky::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(0px - var(--hc-pad-y, 16px));
+  height: var(--hc-pad-y, 16px);
+  background: inherit;
+  pointer-events: none;
+}
 .hc-back { font-size: 14px; opacity: .7; font-weight: 600; }
 .hc-back:hover { opacity: 1; }
 .hc-page-title { margin: 0 0 16px; font-size: 22px; }
@@ -888,6 +902,11 @@ body:has(.hc-app[data-theme="light"]) { background: #f5f7fb; }
 }
 .hc-blog-post-head { margin-bottom: 14px; }
 .hc-blog-post-title { margin: 4px 0 8px; font-size: 24px; line-height: 1.35; word-break: break-word; }
+/* The author avatar sits in its own column so the edit link can live directly under it. */
+.hc-blog-post-byline { display: flex; align-items: flex-start; gap: 10px; }
+.hc-blog-post-byline .hc-blog-post-meta { flex: 1; min-width: 0; }
+.hc-blog-author { display: flex; flex-direction: column; align-items: center; gap: 3px; flex: none; }
+.hc-blog-author-edit { font-size: 11px; line-height: 1.1; padding: 0; opacity: .75; }
 .hc-blog-post-meta {
   display: flex;
   gap: 10px;
