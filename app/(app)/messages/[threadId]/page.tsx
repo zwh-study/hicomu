@@ -41,6 +41,7 @@ export default async function DMThreadPage({ params }: { params: Promise<{ threa
           color={peerUser?.avatarColor ?? '#64748b'}
           image={peerUser?.avatarImage ?? null}
           size={28}
+          href={`/h/${peer}`}
         />
         {peerName}
       </h1>

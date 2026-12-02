@@ -269,6 +269,7 @@ export function ProgramsPage({
                       color={program.ownerColor}
                       image={program.ownerImage}
                       size={16}
+                      href={`/h/${program.owner}`}
                     />
                     {program.ownerName} · {formatBytes(program.pending?.bytes ?? 0)}
                   </span>

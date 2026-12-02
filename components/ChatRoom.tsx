@@ -579,6 +579,7 @@ function Bubble({
             color={profile.avatarColor}
             image={profile.avatarImage}
             size={40}
+            href={message.legacyFrom ? undefined : `/h/${profile.username}`}
           />
         ) : null}
       </span>

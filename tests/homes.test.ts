@@ -3,7 +3,13 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createUser, findUser } from '../lib/users'
-import { addMember, createCommunity, createHome, getHomeBySlug } from '../lib/communities'
+import {
+  addMember,
+  createCommunity,
+  createHome,
+  ensureHomeForUser,
+  getHomeBySlug,
+} from '../lib/communities'
 import { addFriend } from '../lib/dm'
 import { loadCommunityManifest } from '../lib/plugins/host'
 import { getPlugin } from '../lib/plugins/registry'
@@ -33,6 +39,23 @@ afterEach(async () => {
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
 
 describe('homes (M2.5)', () => {
+  it('gives every account a public home by default, without a create step', async () => {
+    const home = await ensureHomeForUser('alice', 'Alice')
+    expect(home).toMatchObject({
+      kind: 'home',
+      slug: 'alice',
+      ownerUsername: 'alice',
+      name: 'Alice 的家',
+      visibility: 'public',
+    })
+    const again = await ensureHomeForUser('alice', 'Alice')
+    expect(again.id).toBe(home.id)
+    expect((await loadCommunityManifest(home.id)).plugins.map((install) => install.id)).toEqual([
+      'space-header',
+      'blog',
+    ])
+  })
+
   it('creates a home with its header and personal blog modules', async () => {
     const home = await createHome({ owner: 'alice', name: 'Alice Home' })
     const manifest = await loadCommunityManifest(home.id)

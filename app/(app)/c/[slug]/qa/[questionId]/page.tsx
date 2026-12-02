@@ -89,6 +89,7 @@ export default async function QaQuestionPage({
                 color={view.authorColor ?? '#64748b'}
                 image={view.authorImage}
                 size={20}
+                href={view.authorUsername ? `/h/${view.authorUsername}` : undefined}
               />
             ) : null}
             <span>{authorLabel(view)}</span>
@@ -139,6 +140,7 @@ export default async function QaQuestionPage({
                     color={answer.authorColor ?? '#64748b'}
                     image={answer.authorImage}
                     size={18}
+                    href={answer.authorUsername ? `/h/${answer.authorUsername}` : undefined}
                   />
                 ) : null}
                 <span>{authorLabel(answer)}</span>

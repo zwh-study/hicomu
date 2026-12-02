@@ -468,6 +468,7 @@ function DMBubble({
             color={profile.avatarColor}
             image={profile.avatarImage}
             size={40}
+            href={`/h/${profile.username}`}
           />
         ) : null}
       </span>

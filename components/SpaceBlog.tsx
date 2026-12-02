@@ -386,6 +386,7 @@ export async function SpaceBlogPost({
                 color={view.authorColor ?? '#64748b'}
                 image={view.authorImage}
                 size={22}
+                href={view.authorUsername ? `/h/${view.authorUsername}` : undefined}
               />
             ) : null}
             <span>{view.authorName ?? '匿名'}</span>
@@ -461,6 +462,7 @@ export async function SpaceBlogPost({
                     color={comment.authorColor ?? '#64748b'}
                     image={comment.authorImage}
                     size={26}
+                    href={comment.authorUsername ? `/h/${comment.authorUsername}` : undefined}
                   />
                 ) : null}
                 <div className="hc-comment-main">

@@ -2,10 +2,9 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { optionalUser } from '@/lib/session'
 import { getPrefs } from '@/lib/prefs'
-import { getHomeForUser } from '@/lib/communities'
+import { ensureHomeForUser } from '@/lib/communities'
 import { listFriendUsernames } from '@/lib/dm'
 import { LogoutButton } from '@/components/LogoutButton'
-import { CreateHomeForm } from '@/components/CreateHomeForm'
 import { Avatar } from '@/components/Avatar'
 
 const THEME_LABEL: Record<string, string> = { system: '跟随系统', light: '浅色', dark: '深色' }
@@ -26,7 +25,8 @@ export default async function MePage() {
 
   const [prefs, home, friends] = await Promise.all([
     getPrefs(user.username),
-    getHomeForUser(user.username),
+    // A home is a default product, not something to create first.
+    ensureHomeForUser(user.username, user.displayName),
     listFriendUsernames(user.username),
   ])
 
@@ -38,6 +38,7 @@ export default async function MePage() {
           name={user.displayName}
           color={user.avatarColor}
           image={user.avatarImage}
+          href={`/h/${user.username}`}
         />
         <span className="hc-me-identity">
           <h1 className="hc-me-name">{user.displayName}</h1>
@@ -87,13 +88,6 @@ export default async function MePage() {
           </span>
         </Link>
       </div>
-
-      {home ? null : (
-        <CreateHomeForm
-          defaultName={`${user.displayName} 的家`}
-          homeSlug={user.username}
-        />
-      )}
 
       <div className="hc-me-foot">
         <LogoutButton />

@@ -105,6 +105,7 @@ export function FeedList({
                     color={item.authorColor ?? '#64748b'}
                     image={item.authorImage}
                     size={22}
+                    href={item.authorUsername ? `/h/${item.authorUsername}` : undefined}
                   />
                 ) : null}
                 {authorLabel(item)}

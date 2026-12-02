@@ -151,7 +151,7 @@ export function Shell({
               )}
             </span>
             {user ? (
-              <Link className="hc-user" href="/me" aria-label="进入我的">
+              <Link className="hc-user" href={`/h/${user.username}`} aria-label="进入我的家">
                 <Avatar
                   className="hc-topbar-avatar"
                   name={user.displayName}

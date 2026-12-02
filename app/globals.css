@@ -87,6 +87,14 @@ body:has(.hc-app[data-theme="light"]) { background: #f5f7fb; }
   flex: none;
   font-size: 15px;
 }
+/* Avatars that lead to a person's home. The wrapper is the flex item; the avatar keeps
+   its own size/colour rules. */
+.hc-avatar-link {
+  display: inline-flex;
+  flex: none;
+  border-radius: calc(var(--hc-radius, 16px) * .62);
+}
+.hc-avatar-link:focus-visible { outline: 2px solid var(--hc-primary, #3b82f6); outline-offset: 2px; }
 .hc-switcher-name { font-weight: 600; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hc-switcher-caret { opacity: .5; }
 

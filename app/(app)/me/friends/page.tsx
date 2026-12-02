@@ -33,6 +33,7 @@ export default async function FriendsPage() {
                 name={friend.displayName}
                 color={friend.avatarColor}
                 image={friend.avatarImage}
+                href={`/h/${friend.username}`}
               />
               <span className="hc-list-main">
                 {friend.displayName}
@@ -55,6 +56,7 @@ export default async function FriendsPage() {
                 name={member.displayName}
                 color={member.avatarColor}
                 image={member.avatarImage}
+                href={`/h/${member.username}`}
               />
               <span className="hc-list-main">
                 {member.displayName}

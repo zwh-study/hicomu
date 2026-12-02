@@ -117,7 +117,13 @@ export function ProfileEditor({
   return (
     <section className="hc-card hc-profile-editor">
       <div className="hc-profile-avatar-row">
-        <Avatar name={displayName || initial.username} color={avatarColor} image={avatarImage} size={56} />
+        <Avatar
+          name={displayName || initial.username}
+          color={avatarColor}
+          image={avatarImage}
+          size={56}
+          href={`/h/${initial.username}`}
+        />
         <div className="hc-profile-avatar-actions">
           <input
             ref={fileRef}

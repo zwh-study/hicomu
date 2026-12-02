@@ -322,6 +322,32 @@ export async function createHome(input: {
   })
 }
 
+/**
+ * Homes are a default product: every account has one from the first look, so an avatar
+ * is always a working link. Create it lazily when the owner opens 我的 or when someone
+ * follows an avatar to `/h/<HC号>`.
+ *
+ * The default is a public personal homepage (`public`), because the point of linking
+ * every avatar is that the other person can actually open it. The owner can switch to
+ * friends/self in 家的设置. Two concurrent first visits race on `createHome`'s lock; the
+ * loser reads the winner's row.
+ */
+export async function ensureHomeForUser(owner: string, displayName: string): Promise<Space> {
+  const existing = await getHomeForUser(owner)
+  if (existing) return existing
+  const name = `${displayName || owner} 的家`.slice(0, 40)
+  try {
+    return await createHome({ owner, name, visibility: 'public' })
+  } catch (error) {
+    const code = (error as Error).message
+    if (code === 'home_exists' || code === 'slug_taken') {
+      const raced = await getHomeBySlug(owner)
+      if (raced) return raced
+    }
+    throw error
+  }
+}
+
 export async function addMember(spaceId: string, username: string, role: CommunityRole = 'member'): Promise<Membership> {
   return withLock(p.spaceMembers(spaceId), async () => {
     const members = await loadMembers(spaceId)

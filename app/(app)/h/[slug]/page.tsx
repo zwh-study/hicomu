@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
-import { getHomeBySlug } from '@/lib/communities'
+import { ensureHomeForUser, getHomeBySlug } from '@/lib/communities'
 import { homeAccess } from '@/lib/visibility'
 import { loadCommunityManifest } from '@/lib/plugins/host'
 import { resolvePortalModules } from '@/lib/portal-config'
@@ -23,7 +23,14 @@ const ACCESS_HINT: Record<string, string> = {
 export default async function HomePage({ params }: { params: Promise<{ slug: string }> }) {
   const user = await requireUser()
   const { slug } = await params
-  const home = await getHomeBySlug(slug)
+  let home = await getHomeBySlug(slug)
+  if (!home) {
+    // An avatar points at the owner's HC号. A home that was never visited is created
+    // here with the default page rather than sending the visitor to a create form.
+    const ownerUser = await findUser(slug)
+    if (!ownerUser) notFound()
+    home = await ensureHomeForUser(ownerUser.username, ownerUser.displayName)
+  }
   if (!home || home.hiddenAt) notFound()
 
   const access = await homeAccess(home, user)
