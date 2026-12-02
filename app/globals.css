@@ -902,11 +902,9 @@ body:has(.hc-app[data-theme="light"]) { background: #f5f7fb; }
 }
 .hc-blog-post-head { margin-bottom: 14px; }
 .hc-blog-post-title { margin: 4px 0 8px; font-size: 24px; line-height: 1.35; word-break: break-word; }
-/* The author avatar sits in its own column so the edit link can live directly under it. */
-.hc-blog-post-byline { display: flex; align-items: flex-start; gap: 10px; }
-.hc-blog-post-byline .hc-blog-post-meta { flex: 1; min-width: 0; }
-.hc-blog-author { display: flex; flex-direction: column; align-items: center; gap: 3px; flex: none; }
-.hc-blog-author-edit { font-size: 11px; line-height: 1.1; padding: 0; opacity: .75; }
+/* Edit sits in its own row below the author line, i.e. in the space under the avatar.
+   The avatar itself stays in the normal meta row at its normal size. */
+.hc-blog-edit-below { display: inline-block; margin-top: 6px; font-size: 12px; opacity: .8; }
 .hc-blog-post-meta {
   display: flex;
   gap: 10px;

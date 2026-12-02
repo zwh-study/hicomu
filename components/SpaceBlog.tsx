@@ -382,28 +382,17 @@ export async function SpaceBlogPost({
       <article className="hc-blog-post">
         <header className="hc-blog-post-head">
           <h1 className="hc-blog-post-title">{view.title ?? '（无标题）'}</h1>
-          <div className="hc-blog-post-byline">
+          <p className="hc-blog-post-meta">
             {!view.anonymous ? (
-              <div className="hc-blog-author">
-                <Avatar
-                  name={view.authorName ?? '匿名'}
-                  color={view.authorColor ?? '#64748b'}
-                  image={view.authorImage}
-                  size={22}
-                  href={view.authorUsername ? `/h/${view.authorUsername}` : undefined}
-                />
-                {view.mine && !view.hiddenAt ? (
-                  <Link
-                    className="hc-text-button hc-blog-author-edit"
-                    href={`${spaceBase}/blog/${view.id}/edit${fromHome ? '?from=home' : ''}`}
-                  >
-                    编辑
-                  </Link>
-                ) : null}
-              </div>
+              <Avatar
+                name={view.authorName ?? '匿名'}
+                color={view.authorColor ?? '#64748b'}
+                image={view.authorImage}
+                size={22}
+                href={view.authorUsername ? `/h/${view.authorUsername}` : undefined}
+              />
             ) : null}
-            <p className="hc-blog-post-meta">
-              <span>{view.authorName ?? '匿名'}</span>
+            <span>{view.authorName ?? '匿名'}</span>
             <span>{blogCategoryPath(view.category)}</span>
             <span>约 {[...view.body].length} 字</span>
             <time dateTime={new Date(view.createdAt).toISOString()} suppressHydrationWarning>
@@ -417,8 +406,15 @@ export async function SpaceBlogPost({
             ) : ctx.showAudience && view.visibility !== 'public' ? (
               <span className="hc-badge">{ctx.membersLabel}</span>
             ) : null}
-            </p>
-          </div>
+          </p>
+          {view.mine && !view.hiddenAt ? (
+            <Link
+              className="hc-text-button hc-blog-edit-below"
+              href={`${spaceBase}/blog/${view.id}/edit${fromHome ? '?from=home' : ''}`}
+            >
+              编辑
+            </Link>
+          ) : null}
         </header>
 
         <MarkdownBody source={view.body} />
