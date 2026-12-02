@@ -70,6 +70,13 @@ export default async function MePage() {
             →
           </span>
         </Link>
+        <Link className="hc-list-row" href="/me/invites">
+          <span className="hc-list-main">我的邀请码</span>
+          <span className="hc-hint hc-me-prefs">每月 5 个</span>
+          <span className="hc-list-arrow" aria-hidden="true">
+            →
+          </span>
+        </Link>
         {home ? (
           <Link className="hc-list-row" href={`/h/${home.slug}`}>
             <span className="hc-list-main">我的家</span>
