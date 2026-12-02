@@ -9,8 +9,11 @@ import {
   createHome,
   ensureHomeForUser,
   getHomeBySlug,
+  loadSpaces,
+  saveSpaces,
 } from '../lib/communities'
-import { addFriend } from '../lib/dm'
+import { addFriend, areFriends, listFriendUsernames } from '../lib/dm'
+import { homeAccess } from '../lib/visibility'
 import { loadCommunityManifest } from '../lib/plugins/host'
 import { getPlugin } from '../lib/plugins/registry'
 import { blogExcerpt, createBlogPost, listBlogPosts } from '../lib/blog'
@@ -39,7 +42,7 @@ afterEach(async () => {
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
 
 describe('homes (M2.5)', () => {
-  it('gives every account a public home by default, without a create step', async () => {
+  it('gives every account a public home by default outside the HC community', async () => {
     const home = await ensureHomeForUser('alice', 'Alice')
     expect(home).toMatchObject({
       kind: 'home',
@@ -54,6 +57,23 @@ describe('homes (M2.5)', () => {
       'space-header',
       'blog',
     ])
+  })
+
+  it('makes HC community members mutual friends and defaults their homes to friends-only', async () => {
+    // `createCommunity` enforces the public slug rules (2 chars is too short); the
+    // migration writes `hc` directly into spaces.json, so mirror that here.
+    const hc = await createCommunity({ owner: 'alice', name: 'HC', slug: 'hc-site' })
+    const spaces = await loadSpaces()
+    spaces.find((space) => space.id === hc.id)!.slug = 'hc'
+    await saveSpaces(spaces)
+    await addMember(hc.id, 'bob')
+
+    expect(await areFriends('alice', 'bob')).toBe(true)
+    expect(await listFriendUsernames('alice')).toContain('bob')
+
+    const home = await ensureHomeForUser('bob', 'Bob')
+    expect(home.visibility).toBe('friends')
+    expect(await homeAccess(home, alice)).toBe('friend')
   })
 
   it('creates a home with its header and personal blog modules', async () => {

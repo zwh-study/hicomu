@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { id } from './ids'
 import { p } from './paths'
 import { appendJsonl, readJson, readJsonl, withLock, writeJsonAtomic } from './store'
-import { loadCommunities, loadMembers } from './communities'
+import { hcMemberUsernames, loadCommunities, loadMembers } from './communities'
 import { isThreadMediaUrl, MAX_CHAT_IMAGES, normaliseChatMedia } from './media-url'
 import { findUser } from './users'
 import type { DMMessage, DMRelation, DMThread, MessageRef } from './types'
@@ -36,17 +36,28 @@ async function saveRelations(relations: DMRelation[]): Promise<void> {
   await writeJsonAtomic(p.dmRelations(), { relations })
 }
 
+/**
+ * Friends are explicit DM relations, plus one site-scoped default: everyone in the HC
+ * community is mutual private friends. Other communities keep the relation-only model.
+ */
 export async function areFriends(a: string, b: string): Promise<boolean> {
-  return (await loadRelations()).some((relation) => relation.pair === pairKey(a, b))
+  if ((await loadRelations()).some((relation) => relation.pair === pairKey(a, b))) return true
+  const hcMembers = await hcMemberUsernames()
+  return hcMembers.has(a) && hcMembers.has(b)
 }
 
 export async function listFriendUsernames(username: string): Promise<string[]> {
-  return (await loadRelations())
-    .filter((relation) => relation.pair.split('|').includes(username))
-    .map((relation) => {
-      const [a, b] = relation.pair.split('|')
-      return a === username ? b : a
-    })
+  const friends = new Set<string>()
+  for (const relation of await loadRelations()) {
+    const [a, b] = relation.pair.split('|')
+    if (a !== username && b !== username) continue
+    friends.add(a === username ? b : a)
+  }
+  const hcMembers = await hcMemberUsernames()
+  if (hcMembers.has(username)) {
+    for (const name of hcMembers) if (name !== username) friends.add(name)
+  }
+  return [...friends]
 }
 
 export async function sharedCommunities(a: string, b: string): Promise<string[]> {

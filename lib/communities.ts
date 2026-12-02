@@ -141,6 +141,21 @@ export async function getMembership(spaceId: string, username: string): Promise<
   return (await loadMembers(spaceId)).find((member) => member.username === username) ?? null
 }
 
+/** The migrated HC site is community `hc`; it is the one the "site default friends" rule scopes to. */
+export const HC_COMMUNITY_SLUG = 'hc'
+
+/**
+ * Everyone in the HC community is a private friend by default (the old HC site had no
+ * friend step). Other communities keep the explicit DM-relation model.
+ */
+export async function hcMemberUsernames(): Promise<Set<string>> {
+  const community = (await loadSpaces()).find(
+    (space) => space.kind === 'community' && space.slug === HC_COMMUNITY_SLUG && !space.hiddenAt,
+  )
+  if (!community) return new Set()
+  return new Set((await loadMembers(community.id)).map((member) => member.username))
+}
+
 async function loadUserCommunities(): Promise<UserCommunitiesFile> {
   return readJson<UserCommunitiesFile>(p.userCommunities(), { map: {} })
 }
@@ -327,17 +342,19 @@ export async function createHome(input: {
  * is always a working link. Create it lazily when the owner opens 我的 or when someone
  * follows an avatar to `/h/<HC号>`.
  *
- * The default is a public personal homepage (`public`), because the point of linking
- * every avatar is that the other person can actually open it. The owner can switch to
- * friends/self in 家的设置. Two concurrent first visits race on `createHome`'s lock; the
- * loser reads the winner's row.
+ * HC members default to friends-only: the whole HC community is already mutual private
+ * friends, so every avatar still opens while the home stays off the public web. Everyone
+ * outside HC keeps the public default. The owner can change this in 家的设置. Two
+ * concurrent first visits race on `createHome`'s lock; the loser reads the winner's row.
  */
 export async function ensureHomeForUser(owner: string, displayName: string): Promise<Space> {
   const existing = await getHomeForUser(owner)
   if (existing) return existing
   const name = `${displayName || owner} 的家`.slice(0, 40)
+  const hcMembers = await hcMemberUsernames()
+  const visibility: HomeVisibility = hcMembers.has(owner) ? 'friends' : 'public'
   try {
-    return await createHome({ owner, name, visibility: 'public' })
+    return await createHome({ owner, name, visibility })
   } catch (error) {
     const code = (error as Error).message
     if (code === 'home_exists' || code === 'slug_taken') {
