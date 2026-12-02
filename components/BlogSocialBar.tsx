@@ -9,12 +9,15 @@ export function BlogSocialBar({
   initialLiked,
   initialLikeCount,
   initialFollowing,
+  canFollow = true,
 }: {
   spaceId: string
   postId: string
   initialLiked: boolean
   initialLikeCount: number
   initialFollowing: boolean
+  /** Following is a community-member action; public non-member readers only like. */
+  canFollow?: boolean
 }) {
   const [liked, setLiked] = useState(initialLiked)
   const [likeCount, setLikeCount] = useState(initialLikeCount)
@@ -72,15 +75,17 @@ export function BlogSocialBar({
       >
         {liked ? '♥' : '♡'} {likeCount}
       </button>
-      <button
-        type="button"
-        className={following ? 'hc-blog-social-btn hc-blog-social-on' : 'hc-blog-social-btn'}
-        disabled={busy !== ''}
-        onClick={() => void react('follow')}
-        title="关注这篇文章，作者更新时更容易看到"
-      >
-        {following ? '★ 已关注' : '☆ 关注'}
-      </button>
+      {canFollow ? (
+        <button
+          type="button"
+          className={following ? 'hc-blog-social-btn hc-blog-social-on' : 'hc-blog-social-btn'}
+          disabled={busy !== ''}
+          onClick={() => void react('follow')}
+          title="关注这篇文章，作者更新时更容易看到"
+        >
+          {following ? '★ 已关注' : '☆ 关注'}
+        </button>
+      ) : null}
       {error ? <span className="hc-error">{error}</span> : null}
     </div>
   )

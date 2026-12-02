@@ -4,7 +4,7 @@ import { getCommunityById, getMembership } from '../../../../../../lib/communiti
 import { assertPluginEnabled } from '../../../../../../lib/plugins/host'
 import { loadContent } from '../../../../../../lib/content'
 import { canViewContent } from '../../../../../../lib/visibility'
-import { createBlogComment } from '../../../../../../lib/blog'
+import { createBlogComment, publicBlogReadable } from '../../../../../../lib/blog'
 
 /** Post a comment on one blog article. It is a child Content row. */
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
@@ -35,11 +35,6 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const community = await getCommunityById(id)
   if (!community || community.hiddenAt) return apiError('not_found', '社区不存在', 404)
   const membership = await getMembership(id, user.username)
-  if (!membership) {
-    return community.visibility === 'private'
-      ? apiError('not_found', '社区不存在', 404)
-      : apiError('not_a_member', '不是成员', 403)
-  }
   let plugin
   try {
     plugin = await assertPluginEnabled(id, 'blog')
@@ -47,7 +42,14 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     return apiError('plugin_disabled', '插件未启用', 404)
   }
   const post = (await loadContent(id, 'blog')).find((item) => item.id === postId && !item.parentId)
-  if (!post || post.hiddenAt || !canViewContent(post, user)) return apiError('not_found', '文章不存在', 404)
+  if (!post || post.hiddenAt) return apiError('not_found', '文章不存在', 404)
+  // Members comment by membership rules; anyone else may comment only on a public post
+  // in a public community. Both a missing and a forbidden post answer 404, so a
+  // members-only title never leaks through the comment box.
+  const readable = membership
+    ? canViewContent(post, user)
+    : publicBlogReadable(community, membership, post)
+  if (!readable) return apiError('not_found', '文章不存在', 404)
 
   try {
     const item = await createBlogComment({

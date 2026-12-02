@@ -407,13 +407,14 @@ export async function setContentFeatured(input: {
  */
 export async function projectContent(
   item: Content,
-  viewer: User,
+  /** A guest reader has no username; use `{ username: '' }` so `mine` stays false. */
+  viewer: Pick<User, 'username'>,
   _community: Space,
   _membership: Membership | null,
   /** Optional batch-loaded user map; falls back to a per-row read for missing authors. */
   users?: Map<string, User>,
 ): Promise<ContentView> {
-  const isAuthor = viewer.username === item.authorUsername
+  const isAuthor = viewer.username !== '' && viewer.username === item.authorUsername
   const hideAuthor = item.anonymous && !isAuthor
   // Display names are resolved at the kernel boundary, not by each UI. A username is
   // an identifier (like a WeChat ID), never a label. The name vanishes together with

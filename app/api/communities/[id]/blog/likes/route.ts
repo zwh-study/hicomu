@@ -5,6 +5,7 @@ import { assertPluginEnabled } from '../../../../../../lib/plugins/host'
 import { loadContent } from '../../../../../../lib/content'
 import { canViewContent } from '../../../../../../lib/visibility'
 import { setLiked } from '../../../../../../lib/blog-social'
+import { publicBlogReadable } from '../../../../../../lib/blog'
 
 /** Like/unlike one blog post; only members who can actually read it may react. */
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
@@ -36,18 +37,18 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const community = await getCommunityById(id)
   if (!community || community.hiddenAt) return apiError('not_found', '社区不存在', 404)
   const membership = await getMembership(id, user.username)
-  if (!membership) {
-    return community.visibility === 'private'
-      ? apiError('not_found', '社区不存在', 404)
-      : apiError('not_a_member', '不是成员', 403)
-  }
   try {
     await assertPluginEnabled(id, 'blog')
   } catch {
     return apiError('plugin_disabled', '插件未启用', 404)
   }
   const post = (await loadContent(id, 'blog')).find((item) => item.id === contentId && !item.parentId)
-  if (!post || post.hiddenAt || !canViewContent(post, user)) return apiError('not_found', '文章不存在', 404)
+  if (!post || post.hiddenAt) return apiError('not_found', '文章不存在', 404)
+  // Public readers may like a public post without joining; members keep the old rules.
+  const readable = membership
+    ? canViewContent(post, user)
+    : publicBlogReadable(community, membership, post)
+  if (!readable) return apiError('not_found', '文章不存在', 404)
 
   const result = await setLiked({
     spaceId: id,

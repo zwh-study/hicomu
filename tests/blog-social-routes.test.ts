@@ -3,10 +3,15 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createUser, findUser } from '../lib/users'
-import { addMember, createCommunity } from '../lib/communities'
+import { addMember, createCommunity, getCommunityById, updateSpace } from '../lib/communities'
 import { signSession } from '../lib/auth'
 import { installPlugin } from '../lib/plugins/host'
-import { createBlogPost, listBlogComments } from '../lib/blog'
+import {
+  createBlogPost,
+  listBlogComments,
+  listPublicBlogComments,
+  publicBlogReadable,
+} from '../lib/blog'
 import { getPlugin } from '../lib/plugins/registry'
 import { POST as likeRoute } from '../app/api/communities/[id]/blog/likes/route'
 import { POST as followRoute } from '../app/api/communities/[id]/blog/follows/route'
@@ -83,5 +88,61 @@ describe('blog social routes', () => {
       ctx(community.id),
     )
     expect(outsider.status).toBe(404)
+  })
+
+  it('lets a non-member read, like and comment on a public post in a public community', async () => {
+    await updateSpace(community.id, (space) => {
+      space.visibility = 'public'
+    })
+    const publicCommunity = (await getCommunityById(community.id))!
+    const publicPost = await createBlogPost({
+      community: publicCommunity,
+      plugin: getPlugin('blog'),
+      author: alice,
+      title: '公开文章',
+      body: '谁都能读',
+      media: [],
+      visibility: 'public',
+    })
+    expect(publicBlogReadable(publicCommunity, null, publicPost)).toBe(true)
+
+    const like = await likeRoute(
+      req(`/api/communities/${community.id}/blog/likes`, { contentId: publicPost.id, action: 'like' }, 'carol'),
+      ctx(community.id),
+    )
+    expect(like.status).toBe(200)
+    expect(await like.json()).toEqual({ count: 1, liked: true })
+
+    const comment = await commentRoute(
+      req(`/api/communities/${community.id}/blog/comments`, { postId: publicPost.id, body: '路过留个言' }, 'carol'),
+      ctx(community.id),
+    )
+    expect(comment.status).toBe(201)
+
+    const publicComments = await listPublicBlogComments(publicCommunity, publicPost.id)
+    expect(publicComments.map((entry) => [entry.body, entry.authorName])).toEqual([
+      ['路过留个言', 'Carol'],
+    ])
+
+    // The same outsider still cannot touch a members-only post in that public community.
+    const membersPost = await createBlogPost({
+      community: publicCommunity,
+      plugin: getPlugin('blog'),
+      author: alice,
+      title: '成员文章',
+      body: '只给成员',
+      media: [],
+      visibility: 'members',
+    })
+    const deniedLike = await likeRoute(
+      req(`/api/communities/${community.id}/blog/likes`, { contentId: membersPost.id, action: 'like' }, 'carol'),
+      ctx(community.id),
+    )
+    expect(deniedLike.status).toBe(404)
+    const deniedComment = await commentRoute(
+      req(`/api/communities/${community.id}/blog/comments`, { postId: membersPost.id, body: '混进来' }, 'carol'),
+      ctx(community.id),
+    )
+    expect(deniedComment.status).toBe(404)
   })
 })

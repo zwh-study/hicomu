@@ -2,7 +2,16 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { assertPluginEnabled } from '@/lib/plugins/host'
 import { listBlogTargets, originalOf } from '@/lib/blog-republish'
-import { blogCommentCounts, blogCover, blogExcerpt, getBlogPost, listBlogComments, listBlogPosts } from '@/lib/blog'
+import {
+  blogCommentCounts,
+  blogCover,
+  blogExcerpt,
+  getBlogPost,
+  listBlogComments,
+  listBlogPosts,
+  listPublicBlogComments,
+  publicBlogReadable,
+} from '@/lib/blog'
 import { BLOG_BOARDS, blogBoardOfTopic, blogCategoryPath, blogCategoryLabel, blogTopicsOfBoard, isBlogBoard, isBlogCategory } from '@/lib/blog-categories'
 import { projectContent } from '@/lib/content'
 import { followedPosts, likeInfo } from '@/lib/blog-social'
@@ -29,7 +38,8 @@ import type { Membership, Space, User } from '@/lib/types'
  */
 export interface SpaceBlogContext {
   space: Space
-  viewer: User
+  /** Null on a public blog detail viewed by a guest; those pages are read-only. */
+  viewer: User | null
   membership: Membership | null
   canModerate: boolean
   canWrite: boolean
@@ -48,15 +58,15 @@ export interface SpaceBlogContext {
 /** The community side of the shared blog views; mirrors the M2.6 membership rules. */
 export function communityBlogContext(
   space: Space,
-  viewer: User,
-  membership: Membership,
+  viewer: User | null,
+  membership: Membership | null,
 ): SpaceBlogContext {
   return {
     space,
     viewer,
     membership,
-    canModerate: membership.role === 'owner' || membership.role === 'admin',
-    canWrite: true,
+    canModerate: Boolean(membership && (membership.role === 'owner' || membership.role === 'admin')),
+    canWrite: Boolean(membership),
     spaceBase: `/c/${space.slug}`,
     apiBase: `/api/communities/${space.id}`,
     membersLabel: '成员可见',
@@ -122,6 +132,7 @@ export async function SpaceBlogIndex({
   limit?: number
 }) {
   const { space, viewer, membership, canModerate, canWrite, spaceBase } = ctx
+  if (!viewer) notFound()
   const plugin = await assertPluginEnabled(space.id, 'blog').catch(() => null)
   if (!plugin) notFound()
 
@@ -354,23 +365,39 @@ export async function SpaceBlogPost({
 
   const post = await getBlogPost(space.id, postId)
   if (!post || post.pluginId !== 'blog' || post.parentId) notFound()
-  const backHref = fromHome ? spaceBase : `${spaceBase}/blog`
 
   // A hidden post is gone for readers (including its author); only moderators keep it,
   // because they are the ones who can restore it.
   if (post.hiddenAt && !canModerate) notFound()
-  if (!canViewContent(post, viewer)) notFound()
 
-  const view = await projectContent(post, viewer, space, membership)
+  // Members read by the normal membership rules. A guest or logged-in non-member gets
+  // exactly one extra door: a public community's public post (the `/explore` surface).
+  const readable =
+    space.kind === 'home'
+      ? Boolean(viewer) && canViewContent(post, viewer!)
+      : membership
+        ? Boolean(viewer) && canViewContent(post, viewer!)
+        : publicBlogReadable(space, membership, post)
+  if (!readable) notFound()
+
+  const reader = viewer ?? { username: '' }
+  const backHref =
+    space.kind === 'community' && !membership ? '/explore' : fromHome ? spaceBase : `${spaceBase}/blog`
+  const view = await projectContent(post, reader, space, membership)
   const images = view.media.filter((url) => isLocalMedia(url, space.id))
   // Likes/comments/follows are community features; a home is the owner's personal page.
   const isCommunity = space.kind === 'community'
-  const like = isCommunity ? (await likeInfo(space.id, [view.id], viewer.username)).get(view.id) : undefined
-  const following = isCommunity
-    ? (await followedPosts(space.id, viewer.username)).has(view.id)
-    : false
+  const like = isCommunity
+    ? (await likeInfo(space.id, [view.id], reader.username)).get(view.id)
+    : undefined
+  const following =
+    isCommunity && viewer && membership
+      ? (await followedPosts(space.id, viewer.username)).has(view.id)
+      : false
   const comments = isCommunity
-    ? await listBlogComments({ community: space, viewer, membership, postId: view.id })
+    ? membership && viewer
+      ? await listBlogComments({ community: space, viewer, membership, postId: view.id })
+      : await listPublicBlogComments(space, view.id)
     : []
 
   return (
@@ -427,14 +454,18 @@ export async function SpaceBlogPost({
           </div>
         ) : null}
 
-        {isCommunity && like ? (
+        {isCommunity && viewer && like ? (
           <BlogSocialBar
             spaceId={space.id}
             postId={view.id}
             initialLiked={like.liked}
             initialLikeCount={like.count}
             initialFollowing={following}
+            canFollow={Boolean(membership)}
           />
+        ) : null}
+        {isCommunity && !viewer && like && like.count > 0 ? (
+          <p className="hc-blog-like-readonly">♥ {like.count}</p>
         ) : null}
 
         <footer className="hc-blog-post-foot">
@@ -481,14 +512,22 @@ export async function SpaceBlogPost({
                 <BlogCommentActions
                   spaceId={space.id}
                   commentId={comment.id}
-                  mine={comment.mine}
+                  mine={comment.mine && Boolean(membership)}
                   canModerate={canModerate}
                   hidden={Boolean(comment.hiddenAt)}
                 />
               </div>
             ))}
           </div>
-          {!view.hiddenAt && membership ? <BlogCommentForm spaceId={space.id} postId={view.id} /> : null}
+          {!view.hiddenAt && viewer ? <BlogCommentForm spaceId={space.id} postId={view.id} /> : null}
+          {!viewer ? (
+            <p className="hc-hint">
+              <Link className="hc-link" href="/login">
+                登录
+              </Link>
+              后可以评论或点赞。
+            </p>
+          ) : null}
         </section>
       ) : null}
     </section>
@@ -504,6 +543,7 @@ export async function SpaceBlogNew({
   fromHome: boolean
 }) {
   const { space, viewer, spaceBase, apiBase } = ctx
+  if (!viewer) notFound()
   const plugin = await assertPluginEnabled(space.id, 'blog').catch(() => null)
   if (!plugin) notFound()
   const targets = await listBlogTargets({ author: viewer, originalId: '' })
@@ -541,6 +581,7 @@ export async function SpaceBlogEdit({
   fromHome: boolean
 }) {
   const { space, viewer, spaceBase, apiBase } = ctx
+  if (!viewer) notFound()
   const plugin = await assertPluginEnabled(space.id, 'blog').catch(() => null)
   if (!plugin) notFound()
 

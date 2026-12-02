@@ -21,6 +21,8 @@ export interface ExploreItem {
   authorName: string
   authorColor: string
   authorImage: string | null
+  /** Where a reader opens this item; a public blog goes straight to its detail page. */
+  href: string
 }
 
 /**
@@ -61,10 +63,12 @@ export async function listPublicExplore(limit = 30): Promise<ExploreItem[]> {
           continue
         }
         const author = await findUser(item.authorUsername)
+        const spaceBase = `/c/${space.slug}`
         items.push({
           id: item.id,
           spaceId: space.id,
           spaceSlug: space.slug,
+          href: plugin.id === 'blog' ? `${spaceBase}/blog/${item.id}` : spaceBase,
           spaceName: space.name,
           spaceAvatarColor: space.theme.primary,
           spaceAvatarImage: space.avatarImage ?? null,

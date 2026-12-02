@@ -915,7 +915,10 @@ body:has(.hc-app[data-theme="light"]) { background: #f5f7fb; }
 }
 .hc-blog-post-foot { display: flex; gap: 12px; align-items: center; margin-top: 18px; }
 .hc-blog-actions { display: inline-flex; gap: 10px; align-items: center; }
+.hc-blog-like-readonly { margin: 12px 0 0; font-size: 13px; opacity: .7; }
 .hc-public-title { margin: 0 0 6px; font-size: 16px; line-height: 1.35; }
+.hc-public-title a { color: inherit; text-decoration: none; }
+.hc-public-title a:hover { text-decoration: underline; }
 
 /* Blog editor: Yuque-style document canvas (title / toolbar / body / preview). */
 .hc-blog-editor {

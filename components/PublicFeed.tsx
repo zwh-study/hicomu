@@ -36,7 +36,11 @@ export function PublicFeed({ items, viewer }: { items: ExploreItem[]; viewer: bo
               {new Date(item.createdAt).toLocaleString()}
             </time>
           </header>
-          {item.title ? <h2 className="hc-public-title">{item.title}</h2> : null}
+          {item.title ? (
+            <h2 className="hc-public-title">
+              <Link href={item.href}>{item.title}</Link>
+            </h2>
+          ) : null}
           <p className="hc-post-body">{item.body}</p>
           {item.media.length > 0 ? (
             <div className="hc-post-media">
@@ -47,13 +51,14 @@ export function PublicFeed({ items, viewer }: { items: ExploreItem[]; viewer: bo
           ) : null}
           <footer className="hc-post-foot">
             <span className="hc-hint">{item.pluginName}</span>
+            <Link className="hc-text-button" href={item.href}>
+              {item.pluginId === 'blog' ? '阅读全文' : '查看'}
+            </Link>
             {viewer ? (
               <Link className="hc-text-button" href={`/c/${item.spaceSlug}`}>
                 进入社区
               </Link>
-            ) : (
-              <span className="hc-hint">登录后进入社区</span>
-            )}
+            ) : null}
           </footer>
         </article>
       ))}

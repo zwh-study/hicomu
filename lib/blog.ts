@@ -1,4 +1,4 @@
-import { createContent, listContentView, loadContent, updateContent } from './content'
+import { createContent, listContentView, loadContent, projectContent, updateContent } from './content'
 import { isCommunityMediaUrl } from './media-url'
 import { isBlogCategory } from './blog-categories'
 import { canViewContent } from './visibility'
@@ -50,6 +50,50 @@ export async function listBlogPosts(input: {
 
 export async function getBlogPost(spaceId: string, postId: string): Promise<Content | null> {
   return (await loadContent(spaceId, 'blog')).find((item) => item.id === postId) ?? null
+}
+
+/**
+ * A public blog is readable without joining: the community must be public AND the post
+ * itself must be public. Members keep the normal member rules; this is the extra door
+ * that `/explore` links into. Anonymous public posts never exist, but the guard stays.
+ */
+export function publicBlogReadable(
+  community: Space,
+  membership: Membership | null,
+  post: Pick<Content, 'visibility' | 'anonymous'>,
+): boolean {
+  return (
+    !membership &&
+    community.kind === 'community' &&
+    community.visibility === 'public' &&
+    post.visibility === 'public' &&
+    !post.anonymous
+  )
+}
+
+/**
+ * Comments a non-member/guest may see on a public post. Rows created while the post was
+ * members-only keep `visibility: 'members'`; they must not surface here.
+ */
+export async function listPublicBlogComments(
+  community: Space,
+  postId: string,
+): Promise<ContentView[]> {
+  const rows = (await loadContent(community.id, 'blog'))
+    .filter(
+      (item) =>
+        item.parentId === postId &&
+        !item.hiddenAt &&
+        item.visibility === 'public' &&
+        !item.anonymous,
+    )
+    .sort((left, right) => left.createdAt - right.createdAt)
+    .slice(0, 500)
+  const comments: ContentView[] = []
+  for (const item of rows) {
+    comments.push(await projectContent(item, { username: '' }, community, null))
+  }
+  return comments
 }
 
 export async function createBlogPost(input: {
