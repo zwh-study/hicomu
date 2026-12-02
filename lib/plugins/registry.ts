@@ -152,6 +152,27 @@ export const officialPlugins: Record<string, PluginManifest> = {
     supportsAnonymous: false,
     core: false,
   },
+  music: {
+    id: 'music',
+    name: '音乐',
+    version: '1.0.0',
+    author: 'official',
+    kind: 'official',
+    icon: 'music',
+    description: '上传一首音乐，在主页放一个播放器；每个空间最多一个',
+    // Config-only module like image-block: the track URL/title/artist live in the
+    // module config, the bytes live in the space's media directory.
+    surfaces: [{ type: 'home-module', slot: 'main', size: 'full' }],
+    permissions: [],
+    storage: { scope: 'community', quotaBytes: 20 * 1024 * 1024 },
+    configSchema: {
+      type: 'object',
+      properties: { src: { type: 'string' }, title: { type: 'string' }, artist: { type: 'string' } },
+    },
+    visibility: { default: 'members', max: 'public' },
+    supportsAnonymous: false,
+    core: false,
+  },
   qa: {
     id: 'qa',
     name: '问答',

@@ -14,6 +14,7 @@ export const MAX_CHAT_IMAGES = 9
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const THREAD_RE = /^[a-f0-9]{32}$/i
 const FILE_RE = /^[a-f0-9-]+\.(png|jpg|webp|gif)$/i
+const AUDIO_FILE_RE = /^[a-f0-9-]+\.(mp3|m4a|ogg|wav|flac)$/i
 
 /** `/api/media/<spaceId>/<file>` for a specific community. */
 export function isCommunityMediaUrl(value: unknown, spaceId: string): value is string {
@@ -25,6 +26,19 @@ export function isCommunityMediaUrl(value: unknown, spaceId: string): value is s
     UUID_RE.test(spaceId) &&
     match[1].toLowerCase() === spaceId.toLowerCase() &&
     FILE_RE.test(match[2])
+  )
+}
+
+/** The same space-media scope as `isCommunityMediaUrl`, restricted to audio files. */
+export function isAudioMediaUrl(value: unknown, spaceId: string): value is string {
+  if (typeof value !== 'string') return false
+  const match = /^\/api\/media\/([^/]+)\/([^/]+)$/.exec(value)
+  if (!match) return false
+  return (
+    UUID_RE.test(match[1]) &&
+    UUID_RE.test(spaceId) &&
+    match[1].toLowerCase() === spaceId.toLowerCase() &&
+    AUDIO_FILE_RE.test(match[2])
   )
 }
 

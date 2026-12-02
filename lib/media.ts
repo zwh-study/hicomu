@@ -6,10 +6,15 @@ import { id } from './ids'
 import { p } from './paths'
 import { withLock } from './store'
 
-// Raster only. SVG is deliberately not in this set: it can carry script and would be
-// served from our own origin.
-const ALLOWED = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+// Raster images only. SVG is deliberately not in this set: it can carry script and would
+// be served from our own origin.
+const ALLOWED_IMAGES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+// Music uploads share the space media directory (and its access checks) but get their
+// own type set and a larger ceiling.
+const ALLOWED_AUDIO = new Set(['audio/mpeg', 'audio/mp4', 'audio/ogg', 'audio/wav', 'audio/flac'])
+const ALLOWED = new Set([...ALLOWED_IMAGES, ...ALLOWED_AUDIO])
 const MAX_BYTES = 6 * 1024 * 1024
+const MAX_AUDIO_BYTES = 20 * 1024 * 1024
 const COMMUNITY_QUOTA_BYTES = 200 * 1024 * 1024
 
 const EXT: Record<string, string> = {
@@ -17,6 +22,11 @@ const EXT: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/webp': 'webp',
   'image/gif': 'gif',
+  'audio/mpeg': 'mp3',
+  'audio/mp4': 'm4a',
+  'audio/ogg': 'ogg',
+  'audio/wav': 'wav',
+  'audio/flac': 'flac',
 }
 
 const MIME_BY_EXT: Record<string, string> = {
@@ -24,10 +34,29 @@ const MIME_BY_EXT: Record<string, string> = {
   jpg: 'image/jpeg',
   webp: 'image/webp',
   gif: 'image/gif',
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  ogg: 'audio/ogg',
+  wav: 'audio/wav',
+  flac: 'audio/flac',
+}
+
+// Browsers label the same container with several MIME spellings; normalise before the
+// magic-byte comparison so a `.m4a` declared `audio/x-m4a` is not rejected.
+function canonicalMime(value: string): string | null {
+  const mime = value.toLowerCase()
+  if (mime === 'audio/mp3' || mime === 'audio/mpeg') return 'audio/mpeg'
+  if (mime === 'audio/x-m4a' || mime === 'audio/m4a' || mime === 'audio/mp4' || mime === 'audio/x-mp4') {
+    return 'audio/mp4'
+  }
+  if (mime === 'audio/ogg' || mime === 'application/ogg') return 'audio/ogg'
+  if (mime === 'audio/x-wav' || mime === 'audio/wave' || mime === 'audio/wav') return 'audio/wav'
+  if (mime === 'audio/flac' || mime === 'audio/x-flac') return 'audio/flac'
+  return ALLOWED_IMAGES.has(mime) ? mime : null
 }
 
 // Filenames we hand out are `<uuid>.<ext>`; anything else never touches the filesystem.
-const FILE_RE = /^[a-f0-9-]+\.(png|jpg|webp|gif)$/i
+const FILE_RE = /^[a-f0-9-]+\.(png|jpg|webp|gif|mp3|m4a|ogg|wav|flac)$/i
 const COMMUNITY_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export const MEDIA_MAX_BYTES = MAX_BYTES
@@ -68,6 +97,20 @@ function sniff(bytes: Buffer): string | null {
     const header = bytes.toString('ascii', 0, 6)
     if (header === 'GIF87a' || header === 'GIF89a') return 'image/gif'
   }
+
+  // Audio containers. The declared MIME still has to canonicalise to the sniffed one.
+  if (bytes.length >= 3 && bytes.toString('ascii', 0, 3) === 'ID3') return 'audio/mpeg'
+  if (bytes.length >= 2 && bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0) return 'audio/mpeg'
+  if (bytes.length >= 8 && bytes.toString('ascii', 4, 8) === 'ftyp') return 'audio/mp4'
+  if (bytes.length >= 4 && bytes.toString('ascii', 0, 4) === 'OggS') return 'audio/ogg'
+  if (
+    bytes.length >= 12 &&
+    bytes.toString('ascii', 0, 4) === 'RIFF' &&
+    bytes.toString('ascii', 8, 12) === 'WAVE'
+  ) {
+    return 'audio/wav'
+  }
+  if (bytes.length >= 4 && bytes.toString('ascii', 0, 4) === 'fLaC') return 'audio/flac'
   return null
 }
 
@@ -103,14 +146,16 @@ async function writeImage(
   bytes: Buffer,
   mime: string,
 ): Promise<string> {
-  if (!ALLOWED.has(mime)) throw new Error('unsupported_media')
-  if (bytes.length > MAX_BYTES) throw new Error('media_too_large')
-  if (sniff(bytes) !== mime) throw new Error('unsupported_media')
+  const canonical = canonicalMime(mime)
+  if (!canonical || !ALLOWED.has(canonical)) throw new Error('unsupported_media')
+  const maxBytes = ALLOWED_AUDIO.has(canonical) ? MAX_AUDIO_BYTES : MAX_BYTES
+  if (bytes.length > maxBytes) throw new Error('media_too_large')
+  if (sniff(bytes) !== canonical) throw new Error('unsupported_media')
 
   return withLock(dir, async () => {
     const used = await dirSize(dir)
     if (used + bytes.length > quota) throw new Error(quotaError)
-    const name = `${id()}.${EXT[mime]}`
+    const name = `${id()}.${EXT[canonical]}`
     await fs.mkdir(dir, { recursive: true })
     await fs.writeFile(path.join(dir, name), bytes)
     return name
@@ -176,8 +221,8 @@ export async function saveDMMedia(input: {
   return { url: `/api/dm-media/${input.threadId}/${file}`, bytes: input.bytes.length }
 }
 
-/** Read one file from a media directory, refusing anything that could escape it. */
-async function readImageAt(dir: string, file: string): Promise<{ bytes: Buffer; mime: string }> {
+/** Resolve one media filename inside `dir`, refusing anything that could escape it. */
+function mediaPathFor(dir: string, file: string): { full: string; mime: string } {
   if (!FILE_RE.test(file)) throw new Error('not_found')
   const ext = file.slice(file.lastIndexOf('.') + 1).toLowerCase()
   const mime = MIME_BY_EXT[ext]
@@ -187,7 +232,12 @@ async function readImageAt(dir: string, file: string): Promise<{ bytes: Buffer; 
   // The filename regex already rules out separators; the dirname check is a second lock
   // so the path can never escape the media directory.
   if (path.dirname(full) !== path.dirname(path.join(dir, 'x'))) throw new Error('not_found')
+  return { full, mime }
+}
 
+/** Read one file from a media directory, refusing anything that could escape it. */
+async function readImageAt(dir: string, file: string): Promise<{ bytes: Buffer; mime: string }> {
+  const { full, mime } = mediaPathFor(dir, file)
   try {
     const bytes = await fs.readFile(full)
     return { bytes, mime }
@@ -201,6 +251,45 @@ async function readImageAt(dir: string, file: string): Promise<{ bytes: Buffer; 
 export async function readMedia(spaceId: string, file: string): Promise<{ bytes: Buffer; mime: string }> {
   if (!COMMUNITY_ID_RE.test(spaceId)) throw new Error('not_found')
   return readImageAt(p.spaceMedia(spaceId), file)
+}
+
+/** Size + MIME for a media file, used by the HTTP range path (audio seeking). */
+export async function mediaInfo(spaceId: string, file: string): Promise<{ size: number; mime: string }> {
+  if (!COMMUNITY_ID_RE.test(spaceId)) throw new Error('not_found')
+  const { full, mime } = mediaPathFor(p.spaceMedia(spaceId), file)
+  try {
+    const stat = await fs.stat(full)
+    if (!stat.isFile()) throw new Error('not_found')
+    return { size: stat.size, mime }
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'ENOENT' || code === 'EISDIR') throw new Error('not_found')
+    throw error
+  }
+}
+
+/** Read a byte range without loading a 20MB track into memory for every seek. */
+export async function readMediaSlice(
+  spaceId: string,
+  file: string,
+  start: number,
+  length: number,
+): Promise<Buffer> {
+  if (!COMMUNITY_ID_RE.test(spaceId)) throw new Error('not_found')
+  const { full } = mediaPathFor(p.spaceMedia(spaceId), file)
+  let handle: Awaited<ReturnType<typeof fs.open>> | null = null
+  try {
+    handle = await fs.open(full, 'r')
+    const buffer = Buffer.alloc(length)
+    const { bytesRead } = await handle.read(buffer, 0, length, start)
+    return buffer.subarray(0, bytesRead)
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'ENOENT' || code === 'EISDIR') throw new Error('not_found')
+    throw error
+  } finally {
+    await handle?.close()
+  }
 }
 
 /**

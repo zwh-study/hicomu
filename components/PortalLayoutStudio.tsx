@@ -14,7 +14,8 @@ import {
   MAX_IMAGE_CAPTION,
   imageBlockConfig,
 } from '@/lib/image-block'
-import { isCommunityMediaUrl } from '@/lib/media-url'
+import { MAX_MUSIC_ARTIST, MAX_MUSIC_TITLE, musicBlockConfig } from '@/lib/music-block'
+import { isAudioMediaUrl, isCommunityMediaUrl } from '@/lib/media-url'
 import {
   MAX_MODULE_TITLE,
   MAX_PORTAL_LIMIT,
@@ -50,6 +51,7 @@ const MODE_LABEL: Record<PortalModuleMode, string> = {
   chat: '群聊入口',
   text: '固定文字',
   image: '图片',
+  music: '音乐',
 }
 
 const ALIGN_LABEL: Record<string, string> = {
@@ -221,12 +223,16 @@ export function PortalLayoutStudio({
   type AddOption = { key: string; pluginId: string; mode: PortalModuleMode; label: string }
   // One tile per plugin (label is just the plugin name). The block's own 设置 switches a
   // stream plugin between entry/stream; two tiles for the same plugin only added noise.
-  const addOptions: AddOption[] = catalog.map((plugin) => ({
-    key: `${plugin.id}:${moduleModesFor(plugin.id)[0]}`,
-    pluginId: plugin.id,
-    mode: moduleModesFor(plugin.id)[0],
-    label: plugin.name,
-  }))
+  // Music is one-per-space: hide the tile once the player exists.
+  const hasMusic = modules.some((module) => module.pluginId === 'music')
+  const addOptions: AddOption[] = catalog
+    .filter((plugin) => plugin.id !== 'music' || !hasMusic)
+    .map((plugin) => ({
+      key: `${plugin.id}:${moduleModesFor(plugin.id)[0]}`,
+      pluginId: plugin.id,
+      mode: moduleModesFor(plugin.id)[0],
+      label: plugin.name,
+    }))
 
   async function flush() {
     if (savingRef.current) return
@@ -335,6 +341,35 @@ export function PortalLayoutStudio({
     }
   }
 
+  async function uploadMusic(moduleId: string, file: File | undefined) {
+    if (!file || uploadingId) return
+    setUploadingId(moduleId)
+    setError('')
+    try {
+      const form = new FormData()
+      form.append('file', file)
+      const res = await fetch(`${apiBase}/media`, { method: 'POST', body: form })
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { message?: unknown } | null
+        setError(typeof data?.message === 'string' && data.message ? data.message : '音乐上传失败')
+        return
+      }
+      const data = (await res.json().catch(() => ({}))) as { url?: unknown }
+      if (!isAudioMediaUrl(data.url, space.id)) {
+        setError('音乐上传失败')
+        return
+      }
+      updateModule(moduleId, (current) => ({
+        ...current,
+        config: { ...current.config, src: data.url },
+      }))
+    } catch {
+      setError('音乐上传失败')
+    } finally {
+      setUploadingId(null)
+    }
+  }
+
   function duplicate(index: number) {
     const current = modulesRef.current
     const next = [...current]
@@ -366,6 +401,13 @@ export function PortalLayoutStudio({
   /** Drop a plugin tile onto the canvas: insert at the drop position, not always last. */
   async function addAt(option: AddOption, index: number) {
     if (busyAdd) return
+    if (
+      option.pluginId === 'music' &&
+      modulesRef.current.some((module) => module.pluginId === 'music')
+    ) {
+      setError('每个空间只能有一个音乐模块')
+      return
+    }
     setBusyAdd(option.key)
     setError('')
     try {
@@ -533,6 +575,7 @@ export function PortalLayoutStudio({
             const headerConfig = spaceHeaderConfig(module.config)
             const textConfig = textBlockConfig(module.config)
             const imageConfig = imageBlockConfig(module.config)
+            const musicConfig = musicBlockConfig(module.config)
             const streamLayout = module.config.layout === 'grid' ? 'grid' : 'list'
             const classNames = [
               'hc-studio-block',
@@ -590,9 +633,11 @@ export function PortalLayoutStudio({
                   >
                     {editingId === module.id ? '收起' : '设置'}
                   </button>
-                  <button className="hc-text-button" type="button" onClick={() => duplicate(index)}>
-                    复制
-                  </button>
+                  {module.pluginId !== 'music' ? (
+                    <button className="hc-text-button" type="button" onClick={() => duplicate(index)}>
+                      复制
+                    </button>
+                  ) : null}
                   <button className="hc-text-button" type="button" onClick={() => remove(index)}>
                     删除
                   </button>
@@ -612,7 +657,7 @@ export function PortalLayoutStudio({
 
                 {editingId === module.id ? (
                   <div className="hc-studio-block-settings">
-                    {module.mode !== 'header' && module.mode !== 'image' ? (
+                    {module.mode !== 'header' && module.mode !== 'image' && module.mode !== 'music' ? (
                       <label className="hc-field">
                         标题
                         <input
@@ -788,6 +833,79 @@ export function PortalLayoutStudio({
                             }
                           />
                         </label>
+                      </>
+                    ) : null}
+
+                    {module.mode === 'music' ? (
+                      <>
+                        {isAudioMediaUrl(musicConfig.src, space.id) ? (
+                          <audio
+                            className="hc-music-preview"
+                            controls
+                            preload="metadata"
+                            src={musicConfig.src}
+                          />
+                        ) : (
+                          <p className="hc-hint">还没有上传音乐。</p>
+                        )}
+                        <label className="hc-field hc-studio-text-field">
+                          上传音乐
+                          <input
+                            className="hc-input"
+                            type="file"
+                            accept="audio/mpeg,audio/mp4,audio/ogg,audio/wav,audio/flac,.mp3,.m4a,.ogg,.wav,.flac"
+                            disabled={uploadingId === module.id}
+                            onChange={(event) => {
+                              const file = event.target.files?.[0]
+                              event.target.value = ''
+                              void uploadMusic(module.id, file)
+                            }}
+                          />
+                        </label>
+                        <label className="hc-field">
+                          曲名
+                          <input
+                            className="hc-input"
+                            value={musicConfig.title}
+                            maxLength={MAX_MUSIC_TITLE}
+                            placeholder="播放器标题（可选）"
+                            onChange={(event) =>
+                              update(index, (current) => ({
+                                ...current,
+                                config: { ...current.config, title: event.target.value },
+                              }))
+                            }
+                          />
+                        </label>
+                        <label className="hc-field">
+                          作者
+                          <input
+                            className="hc-input"
+                            value={musicConfig.artist}
+                            maxLength={MAX_MUSIC_ARTIST}
+                            placeholder="歌手 / 作者（可选）"
+                            onChange={(event) =>
+                              update(index, (current) => ({
+                                ...current,
+                                config: { ...current.config, artist: event.target.value },
+                              }))
+                            }
+                          />
+                        </label>
+                        {isAudioMediaUrl(musicConfig.src, space.id) ? (
+                          <button
+                            className="hc-text-button"
+                            type="button"
+                            onClick={() =>
+                              update(index, (current) => ({
+                                ...current,
+                                config: { ...current.config, src: null },
+                              }))
+                            }
+                          >
+                            移除音乐
+                          </button>
+                        ) : null}
                       </>
                     ) : null}
 

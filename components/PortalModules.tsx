@@ -5,6 +5,7 @@ import type { PortalStream, PortalStreamItem } from '@/lib/portal'
 import { SpaceHeader } from './SpaceHeader'
 import { TextBlock } from './TextBlock'
 import { ImageBlock } from './ImageBlock'
+import { MusicBlock } from './MusicBlock'
 import { Avatar } from './Avatar'
 import { PortalCard } from './PortalCard'
 import { programIconText, programTileColor } from '@/lib/program-display'
@@ -254,6 +255,9 @@ export function PortalModuleView({
   }
   if (module.mode === 'image') {
     return <ImageBlock spaceId={space.id} initialConfig={module.config} showEmpty={showEmpty} />
+  }
+  if (module.mode === 'music') {
+    return <MusicBlock spaceId={space.id} initialConfig={module.config} showEmpty={showEmpty} />
   }
   if (module.mode === 'entry') {
     return <EntryLink module={module} basePath={basePath} />

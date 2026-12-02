@@ -82,7 +82,7 @@ export interface PluginInstall {
 
 export type PortalPreset = 'entry' | 'stream' | 'grid' | 'hc'
 /** A module instance's render shape. `header`, `chat` and `text` are single-purpose. */
-export type PortalModuleMode = 'entry' | 'stream' | 'header' | 'chat' | 'text' | 'image'
+export type PortalModuleMode = 'entry' | 'stream' | 'header' | 'chat' | 'text' | 'image' | 'music'
 
 /**
  * One placement on a space home. The same plugin may appear many times; `id` identifies

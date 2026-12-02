@@ -1,4 +1,4 @@
-import { readMedia } from '../../../../../lib/media'
+import { mediaInfo, readMedia, readMediaSlice } from '../../../../../lib/media'
 import { userFromRequest } from '../../../../../lib/session'
 import { getSpaceById, getMembership } from '../../../../../lib/communities'
 import { communityAccess, homeAccess } from '../../../../../lib/visibility'
@@ -29,6 +29,57 @@ export async function GET(request: Request, context: { params: Promise<{ spaceId
     }
     if (!canRead) return new Response('Not Found', { status: 404 })
 
+    const cacheControl = `${isPublic ? 'public' : 'private'}, max-age=31536000, immutable`
+    const common = {
+      'x-content-type-options': 'nosniff',
+      'accept-ranges': 'bytes',
+      // Public-space media may be cached by shared caches; restricted media stays private.
+      'cache-control': cacheControl,
+    }
+
+    // Audio seeking needs `206 Partial Content`; the browser will not keep a whole 20MB
+    // track in memory just to jump to the middle. Images still work through this path.
+    const range = request.headers.get('range')
+    const match = range ? /^bytes=(\d*)-(\d*)$/.exec(range.trim()) : null
+    if (match) {
+      const info = await mediaInfo(spaceId, file)
+      let start: number
+      let end: number
+      if (match[1] === '') {
+        const suffix = Number(match[2])
+        start = Math.max(0, info.size - suffix)
+        end = info.size - 1
+      } else {
+        start = Number(match[1])
+        end = match[2] ? Number(match[2]) : info.size - 1
+      }
+      if (
+        !Number.isFinite(start) ||
+        !Number.isFinite(end) ||
+        start < 0 ||
+        end < start ||
+        start >= info.size
+      ) {
+        return new Response(null, {
+          status: 416,
+          headers: { ...common, 'content-range': `bytes */${info.size}` },
+        })
+      }
+      end = Math.min(end, info.size - 1)
+      const slice = await readMediaSlice(spaceId, file, start, end - start + 1)
+      const bytes = new Uint8Array(slice.byteLength)
+      bytes.set(slice)
+      return new Response(bytes, {
+        status: 206,
+        headers: {
+          ...common,
+          'content-type': info.mime,
+          'content-length': String(bytes.byteLength),
+          'content-range': `bytes ${start}-${end}/${info.size}`,
+        },
+      })
+    }
+
     const media = await readMedia(spaceId, file)
     // Copy into a plain Uint8Array over an ArrayBuffer: a Node `Buffer` may technically
     // sit on a SharedArrayBuffer, which `Response`'s BodyInit type does not accept.
@@ -36,12 +87,10 @@ export async function GET(request: Request, context: { params: Promise<{ spaceId
     bytes.set(media.bytes)
     return new Response(bytes, {
       headers: {
+        ...common,
         // `readMedia` derives the MIME from the stored extension; `nosniff` stops the
         // browser from second-guessing it based on bytes.
         'content-type': media.mime,
-        'x-content-type-options': 'nosniff',
-        // Public-space media may be cached by shared caches; restricted media stays private.
-        'cache-control': `${isPublic ? 'public' : 'private'}, max-age=31536000, immutable`,
       },
     })
   } catch {

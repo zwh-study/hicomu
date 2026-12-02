@@ -2525,6 +2525,25 @@ button.hc-back:hover { opacity: 1; }
   object-fit: cover;
   border-radius: 10px;
 }
+.hc-music-block { display: flex; flex-direction: column; gap: 10px; }
+.hc-music-head { display: flex; align-items: center; gap: 10px; }
+.hc-music-note {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  font-size: 18px;
+  color: var(--hc-primary, #3b82f6);
+  background: rgba(59, 130, 246, .12);
+}
+.hc-music-meta { display: flex; flex-direction: column; min-width: 0; }
+.hc-music-title { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hc-music-artist { font-size: 12px; opacity: .6; }
+.hc-music-audio,
+.hc-music-preview { width: 100%; }
 
 /* Friends page: username is an identifier, so it sits beside the display name quietly. */
 .hc-friend-id { margin-left: 6px; font-size: 12px; opacity: .45; font-weight: 400; }

@@ -42,7 +42,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   } catch (error) {
     const code = (error as Error).message
     if (code === 'unsupported_media' || code === 'media_too_large') {
-      return apiError(code, '图片不合规', 400)
+      return apiError(code, '文件类型不支持或过大', 400)
     }
     if (code === 'community_quota') return apiError(code, '家的空间不足', 507)
     if (code === 'unknown_community' || code === 'invalid_community_id') {

@@ -27,6 +27,7 @@ describe('official plugins', () => {
       'image-block',
       'invite-code',
       'join-request',
+      'music',
       'open-join',
       'programs',
       'qa',

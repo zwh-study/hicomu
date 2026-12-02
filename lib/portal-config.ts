@@ -120,6 +120,10 @@ export function parsePortalConfig(raw: unknown): PortalConfig {
   }
   const seenIds = new Set<string>()
   const modules = raw.modules.map((module) => parseModule(module, seenIds))
+  // A space has one music player, not a playlist of duplicate players.
+  if (modules.filter((module) => module.pluginId === 'music').length > 1) {
+    throw new Error('invalid_portal')
+  }
   return {
     ...(isPortalPreset(raw.preset) ? { preset: raw.preset } : {}),
     modules,
