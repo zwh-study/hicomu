@@ -58,19 +58,40 @@ export async function requireUser(): Promise<User> {
   return user
 }
 
-// `Secure` unless explicitly disabled for a plain-HTTP LAN deployment
-// (`HICOMU_INSECURE_COOKIES=1`); production defaults to Secure.
-function secureFlag(): string {
+/**
+ * `Secure` must follow the protocol the browser actually used, not NODE_ENV.
+ *
+ * A `Secure` cookie sent over plain HTTP is silently dropped, and the user then sees
+ * "login succeeded" followed by "not signed in" on the next page — impossible to fix
+ * from the UI. Production is not a promise of TLS: the preview runs on the LAN, and the
+ * server may be reached as `http://<ip>:3000`.
+ *
+ * `x-forwarded-proto` is honoured when a proxy sets it. A client forging `https` over a
+ * plain connection only makes its own cookie unusable, so this is not a trust decision.
+ * `HICOMU_INSECURE_COOKIES=1` still forces the flag off (existing deployments/tests).
+ */
+function requestIsHttps(request: Request): boolean {
+  const forwarded = request.headers.get('x-forwarded-proto')
+  if (forwarded) return forwarded.split(',')[0]?.trim().toLowerCase() === 'https'
+  try {
+    return new URL(request.url).protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+function secureFlag(request?: Request): string {
   if (process.env.HICOMU_INSECURE_COOKIES === '1') return ''
-  if (process.env.NODE_ENV === 'production') return '; Secure'
-  return ''
+  if (request) return requestIsHttps(request) ? '; Secure' : ''
+  // Callers without a request (tests, scripts) keep the old production default.
+  return process.env.NODE_ENV === 'production' ? '; Secure' : ''
 }
 
-export function sessionCookie(username: string): string {
+export function sessionCookie(username: string, request?: Request): string {
   const maxAge = 30 * 24 * 60 * 60
-  return `${COOKIE_NAME}=${encodeURIComponent(signSession(username))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secureFlag()}`
+  return `${COOKIE_NAME}=${encodeURIComponent(signSession(username))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secureFlag(request)}`
 }
 
-export function clearSessionCookie(): string {
-  return `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureFlag()}`
+export function clearSessionCookie(request?: Request): string {
+  return `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureFlag(request)}`
 }

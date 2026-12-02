@@ -1,8 +1,8 @@
 'use client'
 
-import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useRef, useState } from 'react'
+import { BackLink } from './BackLink'
 import { PROGRAM_CATEGORIES, PROGRAM_DEFAULT_CATEGORY } from '@/lib/program-categories'
 
 /**
@@ -81,9 +81,7 @@ export function ProgramEditor({
   return (
     <div className="hc-program-editor">
       <div className="hc-page-head">
-        <Link className="hc-back" href={`/c/${slug}/programs`}>
-          ← 小程序
-        </Link>
+        <BackLink fallback={`/c/${slug}/programs`} label="小程序" />
         <span className="hc-program-run-community">{communityName}</span>
       </div>
 

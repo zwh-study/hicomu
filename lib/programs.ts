@@ -215,6 +215,20 @@ function newId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 }
 
+/**
+ * `updatedAt` must be strictly increasing inside a Space.
+ *
+ * Two changes can land in the same millisecond (submit + approve, or two programs made
+ * back to back). `listProgramMetas` sorts by this field alone, so a tie lets insertion
+ * order win and shows an older program above a newer one. Bumping past the current
+ * maximum keeps "newest change first" true without storing a counter.
+ */
+function nextChangeTime(programs: MiniProgram[], now = Date.now()): number {
+  let latest = 0
+  for (const program of programs) latest = Math.max(latest, program.updatedAt)
+  return Math.max(now, latest + 1)
+}
+
 export type SubmitResult =
   | { ok: true; unchanged: boolean; categoryOnly?: true }
   | { ok: false; error: string }
@@ -255,7 +269,7 @@ export async function submitProgram(
         return { result: { ok: true, unchanged: true } as const, changed: false }
       }
       existing.live.category = wanted
-      existing.updatedAt = Date.now()
+      existing.updatedAt = nextChangeTime(programs)
       return { result: { ok: true, unchanged: false, categoryOnly: true } as const, changed: true }
     }
 
@@ -274,7 +288,7 @@ export async function submitProgram(
       return { result: { ok: false, error: `最多 ${PROGRAM_MAX_COUNT} 个小程序，先撤掉一个再传` } as const, changed: false }
     }
 
-    const now = Date.now()
+    const now = nextChangeTime(programs)
     const category = isProgramCategory(input.category)
       ? input.category
       : (existing?.live?.category ?? PROGRAM_DEFAULT_CATEGORY)
@@ -305,7 +319,7 @@ export async function reviewProgram(
     if (!program.pending) {
       return { result: { ok: false, error: '这一份没有待审核的新版本' } as const, changed: false }
     }
-    const now = Date.now()
+    const now = nextChangeTime(programs)
     if (action === 'approve') {
       program.live = program.pending
       delete program.pending
@@ -344,7 +358,7 @@ export async function setProgramHidden(
       delete program.hiddenAt
       delete program.hiddenBy
     }
-    program.updatedAt = Date.now()
+    program.updatedAt = nextChangeTime(programs)
     return { result: program, changed: true }
   })
 }

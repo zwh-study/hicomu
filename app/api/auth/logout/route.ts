@@ -7,5 +7,5 @@ export async function POST(request: Request) {
   } catch {
     return apiError('forbidden_origin', '来源不合法', 403)
   }
-  return new Response(null, { status: 204, headers: { 'set-cookie': clearSessionCookie() } })
+  return new Response(null, { status: 204, headers: { 'set-cookie': clearSessionCookie(request) } })
 }

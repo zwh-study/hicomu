@@ -1,4 +1,3 @@
-import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
 import { getCommunityBySlug, getMembership } from '@/lib/communities'
@@ -6,6 +5,7 @@ import { assertPluginEnabled } from '@/lib/plugins/host'
 import { listContentView } from '@/lib/content'
 import { FeedComposer } from '@/components/FeedComposer'
 import { FeedList } from '@/components/FeedList'
+import { BackLink } from '@/components/BackLink'
 
 /**
  * Second-level plugin page. There is deliberately no second tab bar — the only way back
@@ -32,9 +32,7 @@ export default async function FeedPage({ params }: { params: Promise<{ slug: str
   return (
     <section>
       <div className="hc-page-head">
-        <Link className="hc-back" href={`/c/${community.slug}`}>
-          ← {community.name}
-        </Link>
+        <BackLink fallback={`/c/${community.slug}`} label={community.name} />
       </div>
       <h1 className="hc-page-title">动态</h1>
       <FeedComposer

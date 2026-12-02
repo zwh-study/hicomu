@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
+import { BackLink } from './BackLink'
 import ProgramSandbox from './ProgramSandbox'
 import { PROGRAM_DATA_NAMESPACE_MAX } from '@/lib/program-limits'
 
@@ -60,9 +61,7 @@ export function ProgramPlayer({
   return (
     <div className="hc-program-run">
       <div className="hc-program-run-head">
-        <Link className="hc-back" href={`/c/${slug}/programs`}>
-          ← 小程序
-        </Link>
+        <BackLink fallback={`/c/${slug}/programs`} label="小程序" />
         <span className="hc-program-run-title">{title}</span>
         {slot === 'pending' ? <span className="hc-program-run-badge">待审预览</span> : null}
         {mine ? (

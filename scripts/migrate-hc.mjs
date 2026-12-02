@@ -11,11 +11,19 @@
  *   - idempotent: re-running does not duplicate content, users or programs
  *   - never overwrites an existing HiComu account; conflicts get a suffix or are skipped
  *   - passwords are copied (same scrypt algorithm), so users keep their old password
- *   - DMs, favourites, clipboard, letters, focus/curfew are NOT migrated; the report says so
+ *   - DMs: only real user-to-user (`direct`) conversations whose participants were both
+ *     migrated; AI/notice/letter/local contacts and favourite/clipboard/focus data are
+ *     NOT migrated (the report says so)
+ *
+ * DM history is migrated in full by default. A time window is opt-in: any of
+ * `--dm-days 30` / `--dm-since <date>` / `--dm-anchor latest|now` narrows it, and
+ * `--dm-messages-only` then drops messages outside that window. Without a window the
+ * whole conversation is kept. `--dm-skip` turns DM migration off.
  *
  * Usage:
  *   node scripts/migrate-hc.mjs --from /path/to/hc/data --data /path/to/hicomu/data \
- *     [--slug hc] [--name "HEZ Center"] [--owner zwh2] [--conflict rename|skip] [--dry-run]
+ *     [--slug hc] [--name "HEZ Center"] [--owner zwh2] [--conflict rename|skip] [--dry-run] \
+ *     [--dm-skip] [--dm-days 30] [--dm-anchor latest|now] [--dm-since 2026-09-21] [--dm-messages-only]
  */
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
@@ -45,12 +53,33 @@ const CONFLICT = arg('conflict', 'rename')
 const DRY_RUN = flag('dry-run')
 const REPORT_PATH = path.resolve(arg('report', path.join(process.cwd(), `hc-migration-report-${Date.now()}.json`)))
 
+// Direct messages: only real user-to-user threads. All history is migrated by default;
+// a time window is opt-in through any of --dm-days / --dm-since / --dm-anchor. When a
+// window is requested and no anchor is given, it ends at the newest message IN THE
+// EXPORT (not the wall clock: the local snapshot stops in the past).
+const DM_SKIP = flag('dm-skip')
+const DM_MESSAGES_ONLY = flag('dm-messages-only')
+const DM_WINDOWED = ['--dm-days', '--dm-since', '--dm-anchor'].some((name) =>
+  process.argv.includes(name),
+)
+const DM_DAYS = Number(arg('dm-days', '30'))
+const DM_SINCE = arg('dm-since')
+const DM_ANCHOR = arg('dm-anchor', 'latest')
+
 if (!FROM) {
   console.error('缺少 --from <HC data 目录>')
   process.exit(2)
 }
 if (CONFLICT !== 'rename' && CONFLICT !== 'skip') {
   console.error('--conflict 只能是 rename 或 skip')
+  process.exit(2)
+}
+if (!DM_SKIP && DM_WINDOWED && !DM_SINCE && (!Number.isFinite(DM_DAYS) || DM_DAYS <= 0)) {
+  console.error('--dm-days 必须是正数')
+  process.exit(2)
+}
+if (!DM_SKIP && DM_ANCHOR !== 'latest' && DM_ANCHOR !== 'now') {
+  console.error('--dm-anchor 只能是 latest（导出数据的最新消息）或 now')
   process.exit(2)
 }
 
@@ -79,6 +108,18 @@ async function appendJsonl(file, rows) {
   if (DRY_RUN || rows.length === 0) return
   await fs.mkdir(path.dirname(file), { recursive: true })
   await fs.appendFile(file, rows.map((row) => JSON.stringify(row)).join('\n') + '\n', 'utf8')
+}
+
+async function writeJsonlAtomic(file, rows) {
+  if (DRY_RUN) return
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`
+  await fs.writeFile(
+    tmp,
+    rows.map((row) => JSON.stringify(row)).join('\n') + (rows.length > 0 ? '\n' : ''),
+    'utf8',
+  )
+  await fs.rename(tmp, file)
 }
 
 async function readJsonl(file) {
@@ -226,6 +267,7 @@ const report = {
     renamed: [],
     mappings: [],
     aliasBlocked: [],
+    aliasShadows: [],
     altOfDropped: [],
   },
   content: {
@@ -251,6 +293,7 @@ const report = {
     imagesMissing: [],
   },
   programs: { imported: 0, skipped: 0, dataCells: 0, sharedCells: 0 },
+  dm: null,
   announcement: 'none',
   dropped: [],
   warnings: [],
@@ -261,10 +304,25 @@ const report = {
 // ---------------------------------------------------------------------------
 
 const identityKeys = new Set()
+/**
+ * Names that already resolve to one account at login: HC号 + legacy aliases.
+ *
+ * Display names are deliberately NOT in this set. HC resolved a login by username first
+ * and only then by display name, so an old HC username must be allowed to take a name
+ * that another account merely uses as its display name. HiComu makes the collision
+ * visible because it compares names case-insensitively (HC usernames were exact), but
+ * keeping the old username as an alias is what preserves its owner's login.
+ */
+const loginKeys = new Set()
+/** display name → the account that currently shows it (for alias-shadow reporting). */
+const displayOwners = new Map()
 for (const user of destUsers) {
   identityKeys.add(String(user.username).toLowerCase())
   identityKeys.add(String(user.displayName ?? '').toLowerCase())
   for (const alias of user.loginAliases ?? []) identityKeys.add(String(alias).toLowerCase())
+  loginKeys.add(String(user.username).toLowerCase())
+  for (const alias of user.loginAliases ?? []) loginKeys.add(String(alias).toLowerCase())
+  if (user.displayName) displayOwners.set(String(user.displayName).toLowerCase(), user.username)
 }
 
 // Anonymous HC Q&A has no recoverable author (HC stored only an HMAC marker). A single
@@ -283,10 +341,21 @@ if (!archiveUsername) {
 }
 identityKeys.add(archiveUsername.toLowerCase())
 identityKeys.add(ARCHIVE_DISPLAY.toLowerCase())
+loginKeys.add(archiveUsername.toLowerCase())
 
 const sortedHcUsers = [...hcUsers].sort(
   (a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || String(a.username).localeCompare(String(b.username)),
 )
+const sourceOrder = new Map(sortedHcUsers.map((user, index) => [String(user.username), index]))
+const sourceRank = (name) => sourceOrder.get(String(name)) ?? Number.MAX_SAFE_INTEGER
+
+/**
+ * Plan names newest-first. HC allowed names that differ only in case, and the same
+ * person often registered both; the user's 2026-12-01 rule is to keep the later
+ * account's plain name and make the earlier one yield (`_hc` / `（HC）`). Reports and
+ * owner selection are restored to the original oldest-first order below.
+ */
+const planningUsers = [...sortedHcUsers].reverse()
 
 /** old HC username → new HiComu username (or null when skipped) */
 const usernameMap = new Map()
@@ -296,7 +365,7 @@ function identityFree(name) {
   return !identityKeys.has(String(name).toLowerCase())
 }
 
-for (const hc of sortedHcUsers) {
+for (const hc of planningUsers) {
   const oldName = String(hc.username ?? '')
   if (!oldName) continue
 
@@ -346,20 +415,35 @@ for (const hc of sortedHcUsers) {
   }
 
   const loginAliases = []
-  if (
-    oldName.toLowerCase() !== username.toLowerCase() &&
-    oldName.toLowerCase() !== displayName.toLowerCase()
-  ) {
-    if (identityFree(oldName)) {
-      loginAliases.push(oldName)
-      identityKeys.add(oldName.toLowerCase())
-    } else {
+  if (oldName.toLowerCase() !== username.toLowerCase()) {
+    if (loginKeys.has(oldName.toLowerCase())) {
+      // Some other account's HC号 or alias already owns this login name. HiComu's login
+      // lookup tries HC号 first and then aliases, so an alias here would be ambiguous
+      // (or unreachable). Keep the new HC号 in the report so the owner can be told.
       report.users.aliasBlocked.push({ from: oldName, username, displayName })
+    } else {
+      // Keep the old name even when it equals the display name: the owner may edit
+      // their display name later, and without this alias that old login name would
+      // silently stop working.
+      loginAliases.push(oldName)
+      loginKeys.add(oldName.toLowerCase())
+      identityKeys.add(oldName.toLowerCase())
+      const shadowedUser = displayOwners.get(oldName.toLowerCase())
+      if (shadowedUser && shadowedUser !== username) {
+        report.users.aliasShadows.push({
+          from: oldName,
+          username,
+          displayName,
+          shadows: shadowedUser,
+        })
+      }
     }
   }
 
   identityKeys.add(username.toLowerCase())
   identityKeys.add(displayName.toLowerCase())
+  loginKeys.add(username.toLowerCase())
+  displayOwners.set(displayName.toLowerCase(), username)
   usernameMap.set(oldName, username)
 
   if (username !== oldName || displayName !== rawDisplay) {
@@ -393,6 +477,10 @@ for (const hc of sortedHcUsers) {
     report.users.altOfDropped.push({ username: oldName, altOf: hc.altOf })
   }
 }
+
+plannedUsers.sort((a, b) => sourceRank(a.sourceUsername) - sourceRank(b.sourceUsername))
+report.users.mappings.sort((a, b) => sourceRank(a.from) - sourceRank(b.from))
+report.users.renamed.sort((a, b) => sourceRank(a.from) - sourceRank(b.from))
 
 function mapUser(name) {
   if (usernameMap.has(name)) return usernameMap.get(name)
@@ -461,6 +549,56 @@ if (!archiveUser) {
   })
   report.users.archive = archiveUsername
 }
+
+/**
+ * Login self-check, mirroring `lookupLogin` in lib/users.ts: HC号 first, then legacy
+ * aliases, then display name. Every source account that has credentials must still be
+ * reachable by its OLD HC username; otherwise that person cannot get in after the move.
+ *
+ * Landing on a different account is tolerated but reported: it is the case-collision
+ * rule (the later account keeps the plain name), and the owner must be told the new
+ * login. This check exists so a future snapshot cannot silently lock someone out.
+ */
+function loginIdentity(value) {
+  return String(value ?? '').trim().toLowerCase()
+}
+
+function lookupPlanned(users, identifier) {
+  const key = loginIdentity(identifier)
+  if (!key) return { kind: 'none' }
+  const byId = users.find((user) => loginIdentity(user.username) === key)
+  if (byId) return { kind: 'user', user: byId }
+  const byAlias = users.filter((user) =>
+    (user.loginAliases ?? []).some((alias) => loginIdentity(alias) === key),
+  )
+  if (byAlias.length === 1) return { kind: 'user', user: byAlias[0] }
+  if (byAlias.length > 1) return { kind: 'ambiguous' }
+  const byDisplay = users.filter((user) => loginIdentity(user.displayName) === key)
+  if (byDisplay.length === 0) return { kind: 'none' }
+  if (byDisplay.length > 1) return { kind: 'ambiguous' }
+  return { kind: 'user', user: byDisplay[0] }
+}
+
+const loginAudit = { checked: 0, ownName: 0, shadowed: [], unreachable: [] }
+for (const [oldName, mappedUsername] of usernameMap) {
+  if (!mappedUsername) continue
+  const account = destUsers.find((user) => user.username === mappedUsername)
+  if (!account) {
+    loginAudit.unreachable.push({ from: oldName, username: mappedUsername, reason: 'account_missing' })
+    continue
+  }
+  loginAudit.checked += 1
+  const hit = lookupPlanned(destUsers, oldName)
+  if (hit.kind !== 'user') {
+    loginAudit.unreachable.push({ from: oldName, username: mappedUsername, reason: hit.kind })
+  } else if (hit.user.username === mappedUsername) {
+    loginAudit.ownName += 1
+  } else {
+    loginAudit.shadowed.push({ from: oldName, username: mappedUsername, resolvesTo: hit.user.username })
+  }
+}
+report.users.loginAudit = loginAudit
+
 await writeJson(usersPath, { users: destUsers })
 
 // ---------------------------------------------------------------------------
@@ -1141,11 +1279,413 @@ for (const [programId, cell] of Object.entries(hcProgramShared.programs ?? {})) 
 await writeJson(programSharedPath, programSharedFile)
 
 // ---------------------------------------------------------------------------
+// 7b. Direct messages (recent window, real user-to-user threads only)
+// ---------------------------------------------------------------------------
+
+const dmReport = {
+  enabled: !DM_SKIP,
+  scope: 'direct-real-users',
+  window: {
+    mode: DM_WINDOWED ? 'window' : 'all',
+    anchor: DM_WINDOWED ? (DM_SINCE ? 'explicit' : DM_ANCHOR) : 'all',
+    days: DM_WINDOWED ? DM_DAYS : 0,
+    cutoff: null,
+    latestDirectTs: 0,
+  },
+  sourceThreads: 0,
+  ignoredNonDirect: 0,
+  sourceMessages: 0,
+  messagesInWindow: 0,
+  activeThreads: 0,
+  outsideWindow: 0,
+  emptyThreads: 0,
+  skippedUnmapped: 0,
+  skippedUnmappedMessages: 0,
+  skippedMalformed: 0,
+  skippedRecalled: 0,
+  skippedEmpty: 0,
+  mediaCopied: 0,
+  mediaMissing: [],
+  mediaExpired: 0,
+  quotes: 0,
+  forwards: 0,
+  refsDropped: 0,
+  migratedThreads: 0,
+  mergedConversations: 0,
+  messagesMigrated: 0,
+  messagesAlreadyPresent: 0,
+}
+report.dm = dmReport
+
+if (!DM_SKIP) {
+  const hcDm = await readJson(path.join(FROM, 'dm.json'), { conversations: [], messages: [] })
+  const hcDmConversations = Array.isArray(hcDm.conversations) ? hcDm.conversations : []
+  const hcDmMessages = Array.isArray(hcDm.messages) ? hcDm.messages : []
+
+  // Old HC username → the account it became. Exact match first: HC kept `ytl` and `Ytl`
+  // apart as two accounts, and the case-insensitive fallback is only for stray casing.
+  const dmUserByOld = new Map()
+  for (const [oldName, mapped] of usernameMap) {
+    if (mapped) dmUserByOld.set(String(oldName), mapped)
+  }
+  const dmUserByOldLower = new Map()
+  for (const [oldName, mapped] of dmUserByOld) {
+    const key = oldName.toLowerCase()
+    if (!dmUserByOldLower.has(key)) dmUserByOldLower.set(key, mapped)
+  }
+  function resolveDmUser(name) {
+    const raw = String(name ?? '').trim()
+    if (!raw) return null
+    return dmUserByOld.get(raw) ?? dmUserByOldLower.get(raw.toLowerCase()) ?? null
+  }
+
+  /** Old/new HC号 or display name → the display name a quote/forward should show. */
+  const dmDisplayOf = new Map()
+  for (const hc of hcUsers) {
+    const oldName = String(hc.username ?? '')
+    const mapped = dmUserByOld.get(oldName)
+    if (!mapped) continue
+    const dest = destUsers.find((user) => user.username === mapped)
+    const display = dest?.displayName ?? String(hc.displayName ?? oldName)
+    for (const key of [oldName, hc.displayName, mapped, display]) {
+      if (typeof key === 'string' && key.trim() !== '') {
+        dmDisplayOf.set(key.trim().toLowerCase(), display)
+      }
+    }
+  }
+  function dmDisplayName(value) {
+    const raw = String(value ?? '').trim()
+    if (!raw) return '匿名'
+    return dmDisplayOf.get(raw.toLowerCase()) ?? raw
+  }
+
+  const directConversations = []
+  const directIds = new Set()
+  for (const conversation of hcDmConversations) {
+    if (conversation && conversation.kind === 'direct' && typeof conversation.id === 'string') {
+      directConversations.push(conversation)
+      directIds.add(conversation.id)
+    } else {
+      dmReport.ignoredNonDirect += 1
+    }
+  }
+  dmReport.sourceThreads = directConversations.length
+
+  const messagesByConversation = new Map()
+  let latestDirectTs = 0
+  for (const message of hcDmMessages) {
+    const conversationId = String(message?.conversationId ?? '')
+    if (!directIds.has(conversationId)) continue
+    dmReport.sourceMessages += 1
+    const ts = typeof message.ts === 'number' ? message.ts : 0
+    if (ts > latestDirectTs) latestDirectTs = ts
+    const list = messagesByConversation.get(conversationId) ?? []
+    list.push(message)
+    messagesByConversation.set(conversationId, list)
+  }
+  dmReport.window.latestDirectTs = latestDirectTs
+
+  let dmCutoff = Number.NEGATIVE_INFINITY
+  if (DM_WINDOWED) {
+    if (DM_SINCE) {
+      const numeric = Number(DM_SINCE)
+      dmCutoff = Number.isFinite(numeric) ? numeric : Date.parse(DM_SINCE)
+      if (!Number.isFinite(dmCutoff)) {
+        console.error(`--dm-since 不是有效日期：${DM_SINCE}`)
+        process.exit(2)
+      }
+    } else {
+      const anchor = DM_ANCHOR === 'now' ? Date.now() : latestDirectTs
+      dmCutoff = anchor - DM_DAYS * 24 * 60 * 60 * 1000
+    }
+  }
+  dmReport.window.cutoff = DM_WINDOWED ? dmCutoff : null
+
+  for (const message of hcDmMessages) {
+    const conversationId = String(message?.conversationId ?? '')
+    if (!directIds.has(conversationId)) continue
+    if (!DM_WINDOWED || (typeof message.ts === 'number' && message.ts >= dmCutoff)) {
+      dmReport.messagesInWindow += 1
+    }
+  }
+
+  const activeConversations = []
+  for (const conversation of directConversations) {
+    const messages = messagesByConversation.get(conversation.id) ?? []
+    if (messages.length === 0) {
+      dmReport.emptyThreads += 1
+      continue
+    }
+    const inWindow =
+      !DM_WINDOWED ||
+      messages.some((message) => typeof message.ts === 'number' && message.ts >= dmCutoff)
+    if (!inWindow) {
+      dmReport.outsideWindow += 1
+      continue
+    }
+    dmReport.activeThreads += 1
+    activeConversations.push(conversation)
+  }
+
+  // One HiComu thread per pair: HC could hold several conversations between the same
+  // two people, and HiComu derives the thread id from the pair alone.
+  const pairGroups = new Map()
+  for (const conversation of activeConversations) {
+    const participants = Array.isArray(conversation.participants) ? conversation.participants : []
+    if (participants.length !== 2) {
+      dmReport.skippedMalformed += 1
+      continue
+    }
+    const mapped = participants.map((name) => resolveDmUser(name))
+    if (
+      mapped.some((name) => !name) ||
+      mapped[0] === mapped[1] ||
+      mapped.some((name) => !destUsers.some((user) => user.username === name))
+    ) {
+      dmReport.skippedUnmapped += 1
+      continue
+    }
+    const pair = [...mapped].sort().join('|')
+    let group = pairGroups.get(pair)
+    if (!group) {
+      const [a, b] = pair.split('|')
+      group = { pair, a, b, conversations: [], readAt: new Map(), pinnedUsers: new Set() }
+      pairGroups.set(pair, group)
+    }
+    group.conversations.push(conversation)
+    dmReport.mergedConversations += 1
+    for (const [oldName, ts] of Object.entries(conversation.readAt ?? {})) {
+      const mappedName = resolveDmUser(oldName)
+      if (!mappedName || typeof ts !== 'number') continue
+      group.readAt.set(mappedName, Math.max(group.readAt.get(mappedName) ?? 0, ts))
+    }
+    for (const oldName of Array.isArray(conversation.pinnedFor) ? conversation.pinnedFor : []) {
+      const mappedName = resolveDmUser(oldName)
+      if (mappedName) group.pinnedUsers.add(mappedName)
+    }
+  }
+
+  const dmIndexPath = path.join(DATA, 'dm-index.json')
+  const dmIndexFile = await readJson(dmIndexPath, { threads: [] })
+  const dmThreads = Array.isArray(dmIndexFile.threads) ? dmIndexFile.threads : []
+  const dmRelationsPath = path.join(DATA, 'dm-relations.json')
+  const dmRelationsFile = await readJson(dmRelationsPath, { relations: [] })
+  const dmRelations = Array.isArray(dmRelationsFile.relations) ? dmRelationsFile.relations : []
+  const chatPrefsPath = path.join(DATA, 'chat-prefs.json')
+  const chatPrefsFile = await readJson(chatPrefsPath, { prefs: {} })
+  const chatPrefs =
+    chatPrefsFile.prefs && typeof chatPrefsFile.prefs === 'object' ? chatPrefsFile.prefs : {}
+  const dmMediaRoot = path.join(DATA, 'dm-media')
+  const writtenDmMedia = new Set()
+
+  async function copyDmImage(threadId, messageId, index, data) {
+    if (typeof data !== 'string') {
+      dmReport.mediaMissing.push({ id: messageId, index, reason: 'missing' })
+      return null
+    }
+    const match = /^data:(image\/[a-z+]+);base64,(.*)$/is.exec(data)
+    if (!match) {
+      dmReport.mediaMissing.push({ id: messageId, index, reason: 'bad_data_url' })
+      return null
+    }
+    const declared = extForMime(match[1].toLowerCase())
+    const bytes = Buffer.from(match[2], 'base64')
+    const sniffed = sniffImage(bytes)
+    if (!declared || !sniffed || declared !== sniffed) {
+      dmReport.mediaMissing.push({ id: messageId, index, reason: 'unsupported_image' })
+      return null
+    }
+    // Content-addressed name: the same picture sent twice is stored once per thread.
+    const digest = createHash('sha256').update(bytes).digest('hex')
+    const name = mediaName(`dm-${threadId}`, digest, sniffed)
+    const file = path.join(dmMediaRoot, threadId, name)
+    if (!writtenDmMedia.has(file)) {
+      writtenDmMedia.add(file)
+      let exists = false
+      if (!DRY_RUN) {
+        try {
+          await fs.access(file)
+          exists = true
+        } catch {
+          exists = false
+        }
+      }
+      if (!exists) {
+        if (!DRY_RUN) {
+          await fs.mkdir(path.dirname(file), { recursive: true })
+          await fs.writeFile(file, bytes)
+        }
+        dmReport.mediaCopied += 1
+      }
+    }
+    return `/api/dm-media/${threadId}/${name}`
+  }
+
+  function dmPreview(message) {
+    const body = String(message.body ?? '')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (body) return clipChars(body, 120)
+    return Array.isArray(message.media) && message.media.length > 0 ? '[图片]' : '[消息]'
+  }
+
+  const pinnedAdds = new Map()
+  const migratedAt = Date.now()
+
+  for (const group of pairGroups.values()) {
+    const threadId = createHash('sha256').update(group.pair).digest('hex').slice(0, 32)
+    const threadFile = path.join(DATA, 'dm', `${threadId}.jsonl`)
+    const existingMessages = await readJsonl(threadFile)
+    const existingIds = new Set(existingMessages.map((message) => message.id).filter(Boolean))
+    const existingThread = dmThreads.find((thread) => thread.id === threadId)
+
+    // Full history of every conversation that is active in the window, unless
+    // `--dm-messages-only` was asked for.
+    const sourceMessages = []
+    for (const conversation of group.conversations) {
+      for (const message of messagesByConversation.get(conversation.id) ?? []) {
+        if (DM_MESSAGES_ONLY && (typeof message.ts !== 'number' || message.ts < dmCutoff)) continue
+        sourceMessages.push(message)
+      }
+    }
+    sourceMessages.sort((left, right) => (left.ts ?? 0) - (right.ts ?? 0))
+
+    const converted = []
+    const seenIds = new Set(existingIds)
+    for (const message of sourceMessages) {
+      const messageId = String(message.id ?? '')
+      if (!messageId) continue
+      if (seenIds.has(messageId)) {
+        dmReport.messagesAlreadyPresent += 1
+        continue
+      }
+      seenIds.add(messageId)
+      if (message.recalled) {
+        dmReport.skippedRecalled += 1
+        continue
+      }
+      const from = resolveDmUser(message.from)
+      if (!from) {
+        dmReport.skippedUnmappedMessages += 1
+        continue
+      }
+      const media = []
+      if (!message.imagesExpired && Array.isArray(message.images)) {
+        for (const [index, data] of message.images.entries()) {
+          if (media.length >= 9) break
+          const url = await copyDmImage(threadId, messageId, index, data)
+          if (url) media.push(url)
+        }
+      }
+      if (message.imagesExpired) dmReport.mediaExpired += 1
+
+      let body = clipChars(typeof message.content === 'string' ? message.content : '', 4000)
+      if (body.trim() === '' && media.length === 0) {
+        if (message.imagesExpired) {
+          body = '[图片已过期]'
+        } else if (!message.forward) {
+          dmReport.skippedEmpty += 1
+          continue
+        }
+      }
+      if (message.forward && typeof message.forward.from === 'string') {
+        body = clipChars(`【转发自 ${dmDisplayName(message.forward.from)}】\n${body}`, 4000)
+        dmReport.forwards += 1
+      }
+
+      const event = { id: messageId, from, body, ts: typeof message.ts === 'number' ? message.ts : 0 }
+      if (media.length > 0) event.media = media
+      if (message.quote && typeof message.quote === 'object') {
+        const excerpt = clipChars(
+          String(message.quote.content ?? '')
+            .replace(/\s+/g, ' ')
+            .trim(),
+          120,
+        )
+        if (excerpt) {
+          const author =
+            message.quote.from === '我'
+              ? dmDisplayName(from)
+              : dmDisplayName(message.quote.from)
+          event.quote = { id: String(message.quote.id ?? ''), author, excerpt }
+          dmReport.quotes += 1
+        }
+      }
+      if (message.ref) dmReport.refsDropped += 1
+      converted.push(event)
+      dmReport.messagesMigrated += 1
+    }
+
+    const merged = [...existingMessages, ...converted].sort(
+      (left, right) => (left.ts ?? 0) - (right.ts ?? 0),
+    )
+    if (merged.length === 0) continue
+    if (converted.length > 0) await writeJsonlAtomic(threadFile, merged)
+
+    const first = merged[0]
+    const last = merged[merged.length - 1]
+    const previousLastAt = existingThread?.lastMessageAt ?? 0
+    const record = {
+      id: threadId,
+      a: group.a,
+      b: group.b,
+      createdAt: Math.min(existingThread?.createdAt ?? Number.POSITIVE_INFINITY, first.ts ?? migratedAt),
+      lastMessageAt: Math.max(previousLastAt, last.ts ?? 0),
+    }
+    if (!existingThread || (last.ts ?? 0) >= previousLastAt) {
+      record.lastBody = dmPreview(last)
+      record.lastFrom = last.from
+    } else {
+      if (existingThread.lastBody) record.lastBody = existingThread.lastBody
+      if (existingThread.lastFrom) record.lastFrom = existingThread.lastFrom
+    }
+    const readAt = { ...(existingThread?.readAt ?? {}) }
+    for (const [name, ts] of group.readAt) readAt[name] = Math.max(readAt[name] ?? 0, ts)
+    if (Object.keys(readAt).length > 0) record.readAt = readAt
+
+    if (existingThread) Object.assign(existingThread, record)
+    else dmThreads.push(record)
+    dmReport.migratedThreads += 1
+
+    if (!dmRelations.some((relation) => relation.pair === group.pair)) {
+      dmRelations.push({
+        pair: group.pair,
+        originSpaceId: community.id,
+        createdAt: first.ts ?? migratedAt,
+      })
+    }
+    for (const name of group.pinnedUsers) {
+      const ids = pinnedAdds.get(name) ?? new Set()
+      // chat-prefs keys match the inbox item id, which prefixes the kind.
+      ids.add(`dm:${threadId}`)
+      pinnedAdds.set(name, ids)
+    }
+  }
+
+  if (pinnedAdds.size > 0) {
+    for (const [username, ids] of pinnedAdds) {
+      const current = chatPrefs[username] ?? { pinned: [], muted: [] }
+      const pinned = [
+        ...new Set([...(Array.isArray(current.pinned) ? current.pinned : []), ...ids]),
+      ].slice(0, 200)
+      chatPrefs[username] = {
+        ...current,
+        pinned,
+        muted: Array.isArray(current.muted) ? current.muted : [],
+      }
+    }
+    chatPrefsFile.prefs = chatPrefs
+    await writeJson(chatPrefsPath, chatPrefsFile)
+  }
+  await writeJson(dmIndexPath, { threads: dmThreads })
+  await writeJson(dmRelationsPath, { relations: dmRelations })
+}
+
+// ---------------------------------------------------------------------------
 // 8. Dropped HC features (explicit, never pretended to work)
 // ---------------------------------------------------------------------------
 
 const droppedFiles = [
-  ['dm.json', '私聊'],
   ['favorites.json', '收藏'],
   ['clipboard.json', '剪贴板'],
   ['focus.json', '专注记录'],
@@ -1192,6 +1732,24 @@ for (const [file, label] of droppedFiles) {
     // absent — nothing to report
   }
 }
+if (report.dm && !report.dm.enabled) {
+  try {
+    await fs.access(path.join(FROM, 'dm.json'))
+    report.dropped.push('私聊（本次 --dm-skip）')
+  } catch {
+    // no dm.json — nothing to skip
+  }
+}
+if (report.dm?.enabled && report.dm.ignoredNonDirect > 0) {
+  report.dropped.push(
+    `张宝 / 系统公告 / 本地联系人等非真人会话（${report.dm.ignoredNonDirect} 个；只迁真人私聊）`,
+  )
+}
+if (report.dm?.skippedUnmapped > 0) {
+  report.warnings.push(
+    `私聊：${report.dm.skippedUnmapped} 个会话的参与者不在 users.json（已注销/游客/旧账号），未迁移`,
+  )
+}
 
 migrationState.users = {
   ...(migrationState.users ?? {}),
@@ -1233,6 +1791,32 @@ console.log(
   `  群聊：${report.content.chat} 条（跳过已撤回 ${report.content.chatSkippedRecalled} 条、空消息 ${report.content.chatSkippedEmpty} 条；旧昵称 ${report.content.chatLegacy} 条）`,
 )
 console.log(`  小程序：${report.programs.imported} 个（跳过 ${report.programs.skipped}），数据 ${report.programs.dataCells} 格，共享 ${report.programs.sharedCells} 格`)
+if (report.dm?.enabled) {
+  const scopeLabel =
+    report.dm.window.mode === 'all'
+      ? '全部历史'
+      : `${new Date(report.dm.window.cutoff).toISOString().slice(0, 10)} 起（${
+          report.dm.window.anchor === 'now'
+            ? '按当前时间'
+            : report.dm.window.anchor === 'explicit'
+              ? '--dm-since'
+              : '按导出数据最新消息'
+        }，最近 ${report.dm.window.days} 天）`
+  console.log(
+    `  私聊：${scopeLabel}，真人会话 ${report.dm.migratedThreads} 个 / 消息 ${report.dm.messagesMigrated} 条` +
+      (report.dm.window.mode === 'window' ? `（窗口内 ${report.dm.messagesInWindow} 条）` : '') +
+      `；跳过：未对上账号 ${report.dm.skippedUnmapped} 个会话` +
+      (report.dm.window.mode === 'window' ? `、窗口外 ${report.dm.outsideWindow} 个` : '') +
+      (report.dm.mergedConversations > report.dm.migratedThreads
+        ? `、合并旧会话 ${report.dm.mergedConversations - report.dm.migratedThreads} 个`
+        : ''),
+  )
+  if (report.dm.mediaCopied > 0 || report.dm.mediaMissing.length > 0) {
+    console.log(
+      `        图片：复制 ${report.dm.mediaCopied} 张，缺失 ${report.dm.mediaMissing.length} 张（已过期 ${report.dm.mediaExpired} 条）`,
+    )
+  }
+}
 console.log(`  图片：复制 ${report.content.imagesCopied} 张，缺失 ${report.content.imagesMissing.length} 张`)
 if (report.announcement === 'imported-draft') console.log('  站点公告：HC 旧公告已导入为草稿（设置 → 站点公告 里发布）')
 if (report.community.inviteCode) console.log(`  邀请码：${report.community.inviteCode}`)
@@ -1240,6 +1824,29 @@ if (report.users.aliasBlocked.length > 0) {
   console.log('  注意：以下旧登录名和别人重名，没法保留为登录别名，请把新 HC号告知本人：')
   for (const item of report.users.aliasBlocked.slice(0, 20)) {
     console.log(`    ${item.from} → HC号 ${item.username}（用户名 ${item.displayName}）`)
+  }
+}
+const audit = report.users.loginAudit
+if (audit) {
+  console.log(
+    `  登录自检：${audit.checked} 个旧账号，${audit.ownName} 个用旧用户名直达本人` +
+      (audit.shadowed.length ? `，${audit.shadowed.length} 个指向同名后创建账号` : '') +
+      (audit.unreachable.length ? `，✗ ${audit.unreachable.length} 个无法登录` : ''),
+  )
+  if (audit.unreachable.length > 0) {
+    console.log('  ✗ 以下旧用户名迁移后无法登录（迁移脚本需要修，先别上线）：')
+    for (const item of audit.unreachable.slice(0, 20)) {
+      console.log(`    ${item.from}（${item.reason}）→ HC号 ${item.username}`)
+    }
+  }
+}
+if (report.users.aliasShadows.length > 0) {
+  console.log('  注意：以下旧登录名同时被另一个账号用作用户名；按 HC 的旧规则优先归原 HC号所有，')
+  console.log('        被遮住的账号如果以前靠这个用户名登录，现在要改用它的 HC号：')
+  for (const item of report.users.aliasShadows.slice(0, 20)) {
+    console.log(
+      `    ${item.from} → HC号 ${item.username}（用户名 ${item.displayName}）；被遮住：${item.shadows}`,
+    )
   }
 }
 if (report.users.renamed.length) {

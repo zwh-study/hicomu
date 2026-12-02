@@ -1,4 +1,3 @@
-import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
 import { getCommunityBySlug, getMembership } from '@/lib/communities'
@@ -11,6 +10,7 @@ import { isQuestionFollowed } from '@/lib/qa-social'
 import { QaActions } from '@/components/QaActions'
 import { QaAnswerForm } from '@/components/QaAnswerForm'
 import { QaFollowButton } from '@/components/QaFollowButton'
+import { BackLink } from '@/components/BackLink'
 import { Avatar } from '@/components/Avatar'
 
 function authorLabel(item: { anonymous: boolean; mine: boolean; authorName: string | null }): string {
@@ -60,9 +60,10 @@ export default async function QaQuestionPage({
   return (
     <section className="hc-qa-thread">
       <div className="hc-page-head">
-        <Link className="hc-back" href={fromHome ? `/c/${community.slug}` : `/c/${community.slug}/qa`}>
-          {fromHome ? `← ${community.name}` : '← 问答'}
-        </Link>
+        <BackLink
+          fallback={fromHome ? `/c/${community.slug}` : `/c/${community.slug}/qa`}
+          label={fromHome ? community.name : '问答'}
+        />
       </div>
 
       <article className={view.hiddenAt ? 'hc-qa-detail-q hc-post-hidden' : 'hc-qa-detail-q'}>

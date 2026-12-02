@@ -2186,6 +2186,9 @@ img[data-hc-lightbox] { cursor: zoom-in; }
 
 /* The back control is a button now (it may use history), so give it the old link look. */
 button.hc-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   border: 0;
   background: none;
   padding: 0;

@@ -4,6 +4,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { POST as register } from '../app/api/auth/register/route'
 import { POST as login } from '../app/api/auth/login/route'
+import { POST as loginForm } from '../app/api/auth/login/form/route'
 import { GET as me, PATCH as patchMe } from '../app/api/auth/me/route'
 import { GET as listCommunities, POST as createCommunityRoute } from '../app/api/communities/route'
 import { POST as leave } from '../app/api/communities/[id]/leave/route'
@@ -98,6 +99,30 @@ describe('auth and community routes', () => {
       }),
     )
     expect(displayLogin.status).toBe(200)
+
+    // The server-side form fallback (used when the phone never hydrates React).
+    const formLogin = await loginForm(
+      req('/api/auth/login/form', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ username: 'alice', password: 'password123' }).toString(),
+      }),
+    )
+    expect(formLogin.status).toBe(303)
+    expect(formLogin.headers.get('location')).toBe('/communities')
+    expect(formLogin.headers.get('set-cookie')).toContain('hicomu_session=')
+
+    const formFailure = await loginForm(
+      req('/api/auth/login/form', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ username: 'alice', password: 'wrongpass' }).toString(),
+      }),
+    )
+    expect(formFailure.status).toBe(303)
+    // Relative on purpose: an absolute URL built from request.url points at the server's
+    // localhost, which is the phone itself when the site is reached over the LAN.
+    expect(formFailure.headers.get('location')).toBe('/login?error=invalid_credentials&u=alice')
 
     const authCookie = cookie.split(';')[0]
     const createRes = await createCommunityRoute(

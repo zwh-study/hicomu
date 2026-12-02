@@ -69,7 +69,7 @@ export async function POST(request: Request) {
     })
     return new Response(JSON.stringify({ user: publicUser(user) }), {
       status: 201,
-      headers: { 'content-type': 'application/json', 'set-cookie': sessionCookie(user.username) },
+      headers: { 'content-type': 'application/json', 'set-cookie': sessionCookie(user.username, request) },
     })
   } catch (error) {
     const code = (error as Error).message

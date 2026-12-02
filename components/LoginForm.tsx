@@ -15,23 +15,45 @@ async function errorText(res: Response, fallback: string): Promise<string> {
   return fallback
 }
 
-export function LoginForm() {
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
+/**
+ * The fields are intentionally uncontrolled and submit reads `FormData`.
+ *
+ * Mobile password managers / autofill can fill the DOM without firing React's
+ * `onChange`, which left the previous controlled-state version empty and its button
+ * permanently disabled even though the inputs visibly contained the credentials.
+ *
+ * The form also carries a real `action`/`method`: if hydration never happens (old phone
+ * WebView, blocked bundle, tap before React attaches), the browser submits natively to
+ * the server fallback and gets a session cookie instead of a wiped page.
+ */
+export function LoginForm({
+  initialError = '',
+  initialUsername = '',
+}: {
+  initialError?: string
+  initialUsername?: string
+}) {
+  const [error, setError] = useState(initialError)
   const [busy, setBusy] = useState(false)
   const router = useRouter()
 
-  async function submit(event: FormEvent) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy || !username.trim() || !password) return
+    if (busy) return
+    const data = new FormData(event.currentTarget)
+    const username = String(data.get('username') ?? '').trim()
+    const password = String(data.get('password') ?? '')
+    if (!username || !password) {
+      setError('请输入 HC号和密码')
+      return
+    }
     setError('')
     setBusy(true)
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ username: username.trim(), password }),
+        body: JSON.stringify({ username, password }),
       })
       if (!res.ok) {
         // Keep both fields so a retry does not lose what was typed.
@@ -51,11 +73,14 @@ export function LoginForm() {
   return (
     <section className="hc-card">
       <h1>登录 HiComu</h1>
-      <form className="hc-form" onSubmit={submit}>
+      {/* With JS the handler above runs and this action is ignored. Without hydration the
+          browser posts here natively, so login still works and the password stays out of
+          the URL. */}
+      <form className="hc-form" action="/api/auth/login/form" method="post" onSubmit={submit}>
         <input
           className="hc-input"
-          value={username}
-          onChange={(event) => setUsername(event.target.value)}
+          name="username"
+          defaultValue={initialUsername}
           placeholder="HC号或用户名"
           aria-label="HC号或用户名"
           autoComplete="username"
@@ -64,9 +89,8 @@ export function LoginForm() {
         />
         <input
           className="hc-input"
+          name="password"
           type="password"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
           placeholder="密码"
           aria-label="密码"
           autoComplete="current-password"
@@ -76,7 +100,7 @@ export function LoginForm() {
             {error}
           </p>
         ) : null}
-        <button className="hc-button" type="submit" disabled={busy || !username.trim() || !password}>
+        <button className="hc-button" type="submit" disabled={busy}>
           {busy ? '登录中…' : '登录'}
         </button>
       </form>

@@ -31,9 +31,20 @@ export function BackLink({ fallback, label = '返回' }: { fallback: string; lab
         // depth counts in-app link clicks. Even one click means a real app page is
         // behind us, so Back uses history; the fallback is only for a tab opened
         // directly on a deep page with no in-app history at all.
+        //
+        // Do NOT decrement here: the popstate listener in NavCounter owns that, so
+        // router.back(), the phone's back button, and history traversal stay in sync.
         if (depth > 0) {
-          writeNavDepth(depth - 1)
+          const before = window.location.pathname + window.location.search
           router.back()
+          // A duplicated tab can inherit `hc-nav-depth` without inheriting history:
+          // router.back() then silently does nothing, which looks like a dead button.
+          // If the URL did not move, replace the deep page with the fallback.
+          window.setTimeout(() => {
+            if (window.location.pathname + window.location.search !== before) return
+            writeNavDepth(0)
+            router.replace(fallback)
+          }, 600)
         } else {
           writeNavDepth(0)
           router.push(fallback)

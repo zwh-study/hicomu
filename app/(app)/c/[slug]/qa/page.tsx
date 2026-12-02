@@ -8,6 +8,7 @@ import { QA_CATEGORIES, qaCategoryLabel, isQACategory } from '@/lib/qa-categorie
 import { followedQuestions, qaSeenAt } from '@/lib/qa-social'
 import { QaCompose } from '@/components/QaCompose'
 import { Avatar } from '@/components/Avatar'
+import { BackLink } from '@/components/BackLink'
 import { MarkQaSeen } from '@/components/MarkQaSeen'
 
 /** Anonymous posts have no name for anyone but their author; never fall back to an id. */
@@ -110,9 +111,7 @@ export default async function QaPage({
   return (
     <section>
       <div className="hc-page-head">
-        <Link className="hc-back" href={`/c/${community.slug}`}>
-          ← {community.name}
-        </Link>
+        <BackLink fallback={`/c/${community.slug}`} label={community.name} />
       </div>
       <h1 className="hc-page-title">问答</h1>
 

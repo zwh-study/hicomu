@@ -1,5 +1,5 @@
-import Link from 'next/link'
 import { requireUser } from '@/lib/session'
+import { BackLink } from '@/components/BackLink'
 import { ProfileEditor } from '@/components/ProfileEditor'
 
 /** The profile editor has its own URL so it is not dumped inline on 我的. */
@@ -8,9 +8,7 @@ export default async function ProfilePage() {
   return (
     <section>
       <div className="hc-page-head">
-        <Link className="hc-back" href="/me">
-          ← 我的
-        </Link>
+        <BackLink fallback="/me" label="我的" />
       </div>
       <h1 className="hc-page-title">编辑资料</h1>
       <ProfileEditor

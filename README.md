@@ -12,6 +12,20 @@ npm run dev                  # http://localhost:3000
 
 生产方式：`npm run build && npm start`（同样需要 `.env.local`）。
 
+**手机通过局域网测试时用生产构建，不要用 `npm run dev`。** 同一页面本地实测首屏 JS：
+开发构建约 **3.6MB**，生产构建约 **0.58MB**，手机上差距很明显。构建后用：
+
+```bash
+npm run build
+npm run start:lan   # 0.0.0.0 + HTTP 内网 cookie，手机访问 http://<电脑局域网 IP>:3000
+```
+
+登录 Cookie 的 `Secure` 现在**按请求实际协议**决定：纯 HTTP 不加（否则浏览器会直接丢掉，
+表现为「登录成功但下一页又没登录」），HTTPS 或反代声明 `x-forwarded-proto: https` 时自动加。
+所以普通 `npm start` 通过局域网 `http://<IP>:3000` 访问也能保持登录。
+
+`start:lan` 仍会设 `HICOMU_INSECURE_COOKIES=1` 作为保险。HTTPS 部署不要设这个变量。
+
 环境变量：
 
 | 变量 | 作用 |
@@ -245,11 +259,15 @@ M2 的测试在 `tests/blog.test.ts`、`tests/qa.test.ts`、`tests/templates.tes
 tar czf hc-export.tgz \
   data/users.json data/blog.json data/blog-images.json \
   data/qa.json data/qa-media \
-  data/programs.json data/program-data.json data/program-shared.json
+  data/programs.json data/program-data.json data/program-shared.json \
+  data/dm.json
 
 # HiComu 服务器：先停服，再解包执行（--dry-run 先看报告，不写任何文件）
 node scripts/migrate-hc.mjs --from /path/to/hc/data --data /path/to/hicomu/data --dry-run
 node scripts/migrate-hc.mjs --from /path/to/hc/data --data /path/to/hicomu/data
+# 私聊默认迁全部历史（所有真人 direct 会话）；需要收窄时加 --dm-days 30 /
+# --dm-since 2026-09-21 / --dm-anchor now，再用 --dm-messages-only 只留窗口内消息；
+# --dm-skip 完全跳过私聊。
 # 跑完再启动 HiComu
 ```
 
@@ -257,9 +275,13 @@ node scripts/migrate-hc.mjs --from /path/to/hc/data --data /path/to/hicomu/data
 
 - 用户：密码 `salt/hash` 原样搬（scrypt 算法相同，密码不用重设）；`username` 不合规会
   规范化成合法 HC号（中文名会加 `hc_` 前缀或短哈希），`displayName` 保留原名，冲突时加
-  「（HC）」；`avatarColor` 规范化；HC 的 `role: owner/admin` → `siteRole: admin`；
-  `altOf` 丢弃并写进报告。旧 HC 登录名如果既不等于新 HC号也不等于新用户名，会写成
-  `loginAliases`，**旧名字仍然能登录**；实在和别人重名的会单独列出来让人工通知。
+  「（HC）」（HC 区分大小写、HiComu 不区分，只差大小写的两个旧账号会有一个被加后缀）；
+  `avatarColor` 规范化；HC 的 `role: owner/admin` → `siteRole: admin`；`altOf` 丢弃并写进报告。
+  旧 HC 登录名只要不等于新 HC号，就会写成 `loginAliases`，**旧名字仍然能登录**（即使它恰好
+  等于自己的用户名也保留，以后改用户名不影响登录）。同一个人有多个只差大小写的旧账号时，
+  保留后创建的那个的干净名字；早创建的账号让位（`_hc` / `（HC）`）。只有旧登录名撞上后创建
+  账号的 HC号/别名时才无法保留，会单独列出来让人工通知（报告里的 `aliasBlocked` /
+  `aliasShadows`）。
   重名策略用 `--conflict rename|skip`（默认 rename，跳过模式不建号也不迁该作者内容）。
 - 内容：博客 → `blog` 内容事件；问答问题/回答 → `qa` 内容事件；站级群聊 → 社区群聊
   `chat.jsonl`（问答本来就是匿名，
@@ -273,14 +295,21 @@ node scripts/migrate-hc.mjs --from /path/to/hc/data --data /path/to/hicomu/data
 - 小程序：`live/pending/hiddenAt/category` 原样保留，个人存储与共享存储按人/按程序搬。
 - 群聊：HC 的站级群聊搬进社区 #1 的群聊插件；已撤回的消息不回魂，空消息跳过；
   HC 已不存在的昵称（游客、已删除账号、张宝）挂在 `hc_archive` 下但保留原昵称显示。
-- 不迁：私聊、收藏、剪贴板、专注、匿名信、设备白名单、
-  全局站点模式；报告里逐项列出。
+- 私聊：只迁 `direct`（真人）会话，且**双方账号都已在 `users.json`**；没有占位账号。
+  **默认迁全部历史**；需要只迁最近一段时，用 `--dm-days 30` / `--dm-since <日期>` /
+  `--dm-anchor now` 收窄窗口（默认锚点是导出数据的最新消息），再配合
+  `--dm-messages-only` 只留窗口内消息。HC 同一对用户的多个会话合并成一个
+  HiComu 线程；消息 id 原样保留，图片搬进 `dm-media/<threadId>/`，引用、转发（写成
+  「【转发自 X】」）、已读位置、置顶都迁；已撤回消息跳过，过期图片留
+  `[图片已过期]` 墓碑。重复跑按消息 id 跳过。
+- 不迁：张宝 / 系统公告 / 匿名信 / 本地联系人等非真人会话、收藏、剪贴板、专注、
+  设备白名单、全局站点模式；报告里逐项列出。
 - 幂等：内容/小程序按原 id 跳过；用户按迁移记录 + 密码 salt/hash 识别；重复跑不会产生
   重复内容，也不覆盖已有 HiComu 账号。
 - 生成的社区：`private` + 邀请码、不进目录；默认站主是 HC 的第一个管理员，可用
   `--owner` 指定。报告默认写到当前目录 `hc-migration-report-*.json`，可 `--report` 指定。
 
-**未迁完的 HC 数据（私聊、收藏、博客评论/点赞/关注等）与私聊迁移方案**见
+**未迁完的 HC 数据（张宝/公告/匿名信/本地联系人会话、收藏、剪贴板、专注等）与实现细节**见
 [`docs/hc-migration-backlog.md`](docs/hc-migration-backlog.md)。
 
 ## 会话（私聊 / 群聊）的实现说明

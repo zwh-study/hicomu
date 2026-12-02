@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect } from 'react'
-import { bumpNavDepth } from '@/lib/nav-depth'
+import { bumpNavDepth, readNavDepth, writeNavDepth } from '@/lib/nav-depth'
 
 /**
  * Counts in-app navigation from a SERVER component's links.
@@ -37,8 +37,23 @@ export function NavCounter() {
       bumpNavDepth()
     }
 
+    /**
+     * A history traversal (phone back button, browser back, or BackLink's router.back())
+     * moves one level out. Keep the counter in sync here rather than in BackLink, so a
+     * browser-initiated back cannot leave the counter one level too deep — which made the
+     * next BackLink overshoot or do nothing.
+     */
+    function onPopState() {
+      const depth = readNavDepth()
+      if (depth > 0) writeNavDepth(depth - 1)
+    }
+
     document.addEventListener('click', onClick, true)
-    return () => document.removeEventListener('click', onClick, true)
+    window.addEventListener('popstate', onPopState)
+    return () => {
+      document.removeEventListener('click', onClick, true)
+      window.removeEventListener('popstate', onPopState)
+    }
   }, [])
 
   return null

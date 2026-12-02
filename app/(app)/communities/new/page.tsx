@@ -1,5 +1,5 @@
-import Link from 'next/link'
 import { requireUser } from '@/lib/session'
+import { BackLink } from '@/components/BackLink'
 import { CreateCommunityForm } from '@/components/CreateCommunityForm'
 import { JoinByCode } from '@/components/JoinByCode'
 
@@ -26,9 +26,7 @@ export default async function NewCommunityPage({
   return (
     <section>
       <div className="hc-page-head">
-        <Link className="hc-back" href="/me">
-          ← 我的
-        </Link>
+        <BackLink fallback="/me" label="我的" />
         <h1 className="hc-page-title">创建或加入社区</h1>
       </div>
       <JoinByCode initialCode={code} />

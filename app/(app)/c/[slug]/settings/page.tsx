@@ -1,4 +1,3 @@
-import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
 import { getCommunityBySlug, getMembership, loadMembers } from '@/lib/communities'
@@ -7,6 +6,7 @@ import { joinPluginId, loadCommunityManifest } from '@/lib/plugins/host'
 import { listReports } from '@/lib/reports'
 import { loadUsers } from '@/lib/users'
 import { CommunitySettings } from '@/components/CommunitySettings'
+import { BackLink } from '@/components/BackLink'
 
 /**
  * Space 管理后台. Owner/admin only — everyone else gets the same 404 as a bad slug, so
@@ -49,9 +49,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
   return (
     <section>
       <div className="hc-page-head">
-        <Link className="hc-back" href={`/c/${community.slug}`}>
-          ← {community.name}
-        </Link>
+        <BackLink fallback={`/c/${community.slug}`} label={community.name} />
       </div>
       <h1 className="hc-page-title">设置</h1>
       <CommunitySettings

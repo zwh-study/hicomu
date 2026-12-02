@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createUser, findUser } from '../lib/users'
 import { createCommunity, getMembership } from '../lib/communities'
 import { loadCommunityManifest } from '../lib/plugins/host'
@@ -150,6 +150,21 @@ describe('programs kernel', () => {
     expect(streams).toHaveLength(1)
     expect(streams[0].items.map((item) => item.title)).toEqual(['New', 'Old'])
     expect(streams[0].items[0].href).toBe(`/c/programs-test/programs/${newId}`)
+  })
+
+  it('keeps newest-first ordering when two changes share a millisecond', async () => {
+    // Two submissions in the same millisecond used to tie on updatedAt, so the shelf
+    // fell back to insertion order and showed the older program above the newer one.
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-01T12:00:00.000Z'))
+    try {
+      await submitProgram(spaceId, aliceId, { title: 'Old', html: HTML, category: 'casual' })
+      await submitProgram(spaceId, aliceId, { title: 'New', html: HTML + ' ', category: 'tool' })
+      const metas = await listProgramMetas(spaceId)
+      expect(metas.map((meta) => meta.pending?.title)).toEqual(['New', 'Old'])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('imports the same program only once', async () => {

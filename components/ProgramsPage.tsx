@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { Avatar } from './Avatar'
+import { BackLink } from './BackLink'
 import { programIconText, programTileColor } from '@/lib/program-display'
 
 interface VersionMeta {
@@ -145,9 +146,7 @@ export function ProgramsPage({
     return (
       <div className="hc-programs-page">
         <div className="hc-page-head">
-          <Link className="hc-back" href={`/c/${slug}`}>
-            ← {communityName}
-          </Link>
+          <BackLink fallback={`/c/${slug}`} label={communityName} />
         </div>
         {error ? <p className="hc-form-error">{error}</p> : <p className="hc-empty-line">正在打开小程序货架…</p>}
       </div>
@@ -162,9 +161,7 @@ export function ProgramsPage({
   return (
     <div className="hc-programs-page">
       <div className="hc-page-head">
-        <Link className="hc-back" href={`/c/${slug}`}>
-          ← {communityName}
-        </Link>
+        <BackLink fallback={`/c/${slug}`} label={communityName} />
         <div className="hc-programs-head-actions">
           <Link className="hc-button" href={`/c/${slug}/programs/new`}>
             上传小程序

@@ -1,8 +1,8 @@
-import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
 import { getCommunityBySlug, getMembership } from '@/lib/communities'
 import { assertPluginEnabled } from '@/lib/plugins/host'
+import { BackLink } from '@/components/BackLink'
 import { QaAskForm } from '@/components/QaAskForm'
 
 export default async function NewQaQuestionPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -19,9 +19,7 @@ export default async function NewQaQuestionPage({ params }: { params: Promise<{ 
   return (
     <section>
       <div className="hc-page-head">
-        <Link className="hc-back" href={`/c/${community.slug}/qa`}>
-          ← 问答
-        </Link>
+        <BackLink fallback={`/c/${community.slug}/qa`} label="问答" />
       </div>
       <h1 className="hc-page-title">提问</h1>
       <QaAskForm

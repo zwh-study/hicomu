@@ -1,6 +1,6 @@
-import Link from 'next/link'
 import { requireUser } from '@/lib/session'
 import { listContacts } from '@/lib/contacts'
+import { BackLink } from '@/components/BackLink'
 import { AddFriendButton } from '@/components/AddFriendButton'
 import { MessageFriendButton } from '@/components/MessageFriendButton'
 import { Avatar } from '@/components/Avatar'
@@ -17,9 +17,7 @@ export default async function FriendsPage() {
   return (
     <section>
       <div className="hc-page-head">
-        <Link className="hc-back" href="/me">
-          ← 我的
-        </Link>
+        <BackLink fallback="/me" label="我的" />
       </div>
       <h1 className="hc-page-title">私友</h1>
       <p className="hc-hint">退出社区后，私友和聊天记录仍会保留。</p>
