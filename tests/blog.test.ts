@@ -7,6 +7,7 @@ import { addMember, createCommunity, getMembership } from '../lib/communities'
 import { installPlugin, loadCommunityManifest } from '../lib/plugins/host'
 import { getPlugin } from '../lib/plugins/registry'
 import {
+  blogCommentCounts,
   createBlogComment,
   createBlogPost,
   listBlogComments,
@@ -15,6 +16,7 @@ import {
   getBlogPost,
   updateBlogPost,
 } from '../lib/blog'
+import { hideContent } from '../lib/content'
 import { followedPosts, likeInfo, setFollowing, setLiked } from '../lib/blog-social'
 import { renderMarkdown } from '../lib/markdown'
 import { canViewContent } from '../lib/visibility'
@@ -114,6 +116,36 @@ describe('blog plugin', () => {
     expect(await listBlogComments({ community, viewer: alice, membership: null, postId: post.id })).toHaveLength(1)
     // The comment must not leak into the top-level blog list.
     expect(await listBlogPosts({ community, viewer: alice })).toHaveLength(1)
+  })
+
+  it('never lists a hidden comment, even for a moderator, and keeps counts in sync', async () => {
+    const community = await spaceWithBlog()
+    const membership = await getMembership(community.id, 'alice')
+    const post = await createBlogPost({
+      community,
+      plugin: getPlugin('blog'),
+      author: alice,
+      title: '有评论的帖子',
+      body: '正文',
+      media: [],
+      visibility: 'members',
+    })
+    const comment = await createBlogComment({
+      community,
+      plugin: getPlugin('blog'),
+      author: alice,
+      post,
+      viewer: alice,
+      membership,
+      body: '待删评论',
+    })
+    const mine = { community, viewer: alice, membership, postId: post.id }
+    expect(await listBlogComments(mine)).toHaveLength(1)
+
+    await hideContent({ community, item: comment, actor: alice, membership })
+    // Removed comments disappear for everyone; the owner must not see them greyed.
+    expect(await listBlogComments(mine)).toHaveLength(0)
+    expect((await blogCommentCounts(community.id)).get(post.id) ?? 0).toBe(0)
   })
 
   it('stores, filters, searches, and edits blog categories', async () => {

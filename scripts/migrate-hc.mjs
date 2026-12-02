@@ -277,6 +277,7 @@ const report = {
     blogVisibility: { public: 0, secret: 0, private: 0, custom: 0 },
     blogPasswordLost: 0,
     comments: 0,
+    commentsHidden: 0,
     likes: 0,
     follows: 0,
     blogSocialSkipped: 0,
@@ -850,6 +851,17 @@ const existingBlogEvents = await readJsonl(blogLog)
 const existingBlogIds = new Set(
   existingBlogEvents.filter((event) => event.type === 'create').map((event) => event.item?.id),
 )
+/**
+ * Ids whose current state is hidden, replayed from the log. Re-runs use this to add a
+ * missing `hide` event for a comment that HC had already removed (old migrations wrote
+ * `hiddenAt: null` and would otherwise resurrect it on every run).
+ */
+const existingHiddenIds = new Set()
+for (const event of existingBlogEvents) {
+  if (event.type === 'create' && event.item?.hiddenAt) existingHiddenIds.add(event.item.id)
+  else if (event.type === 'hide') existingHiddenIds.add(event.id)
+  else if (event.type === 'unhide') existingHiddenIds.delete(event.id)
+}
 /** post id → the projections comments must inherit. */
 const blogPostMeta = new Map(
   existingBlogEvents
@@ -943,11 +955,23 @@ for (const [postId, comments] of Object.entries(hcBlogSocial.comments ?? {})) {
   }
   for (const comment of comments) {
     if (!comment || typeof comment.id !== 'string' || typeof comment.content !== 'string') continue
-    if (existingBlogIds.has(comment.id)) continue
     const author = mapUser(comment.author)
     if (!author) {
       report.content.blogSocialSkipped += 1
       report.warnings.push(`博客评论 ${comment.id} 的作者 ${comment.author} 没有可映射的账号`)
+      continue
+    }
+    // HC's `removedAt` is a soft delete. It must become a hidden Content row, not a
+    // visible one — otherwise a deleted comment looks alive again after the move.
+    const removedAt = typeof comment.removedAt === 'number' ? comment.removedAt : null
+    if (existingBlogIds.has(comment.id)) {
+      // Repair comments migrated before removedAt was mapped. Append one hide event;
+      // the kernel replays it and moderators can still restore it.
+      if (removedAt && !existingHiddenIds.has(comment.id)) {
+        commentEvents.push({ type: 'hide', id: comment.id, at: removedAt, by: author })
+        existingHiddenIds.add(comment.id)
+        report.content.commentsHidden += 1
+      }
       continue
     }
     commentEvents.push({
@@ -963,11 +987,13 @@ for (const [postId, comments] of Object.entries(hcBlogSocial.comments ?? {})) {
         media: [],
         createdAt: typeof comment.ts === 'number' ? comment.ts : now,
         editedAt: null,
-        hiddenAt: null,
+        hiddenAt: removedAt,
+        ...(removedAt ? { hiddenBy: author } : {}),
         parentId: postId,
         format: 'plain',
       },
     })
+    if (removedAt) report.content.commentsHidden += 1
     existingBlogIds.add(comment.id)
     report.content.comments += 1
   }
@@ -1784,7 +1810,7 @@ if (report.content.blogPasswordLost) {
   console.log(`        其中 ${report.content.blogPasswordLost} 篇私密文章的分享密码无法迁移（只有作者本人能看）`)
 }
 console.log(
-  `  博客互动：评论 ${report.content.comments} 条 / 点赞 ${report.content.likes} 个 / 关注 ${report.content.follows} 条（无法认领 ${report.content.blogSocialSkipped}）`,
+  `  博客互动：评论 ${report.content.comments} 条（其中已隐藏 ${report.content.commentsHidden} 条）/ 点赞 ${report.content.likes} 个 / 关注 ${report.content.follows} 条（无法认领 ${report.content.blogSocialSkipped}）`,
 )
 console.log(`  问答：${report.content.qaQuestions} 个问题 / ${report.content.qaAnswers} 个回答`)
 console.log(

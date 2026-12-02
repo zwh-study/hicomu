@@ -110,7 +110,11 @@ beforeEach(async () => {
   })
   await writeJson(path.join(hcDir, 'blog-social.json'), {
     comments: {
-      'post-1': [{ id: 'comment-1', author: 'zwh2', content: '写得好', ts: 1160 }],
+      'post-1': [
+        { id: 'comment-1', author: 'zwh2', content: '写得好', ts: 1160 },
+        // Soft-deleted by its own author: must arrive hidden, not resurrected.
+        { id: 'comment-removed', author: '测试用户1', content: '删掉的评论', ts: 1170, removedAt: 1180 },
+      ],
     },
     likes: { 'post-1': ['zwh2', '测试用户1'] },
     follows: { zwh2: ['post-1'] },
@@ -272,7 +276,8 @@ describe('migrate-hc', () => {
     expect(report.users.archive).toBe('hc_archive')
     expect(report.users.altOfDropped).toEqual([{ username: 'zwh2', altOf: 'zwh1' }])
     expect(report.content.blog).toBe(2)
-    expect(report.content.comments).toBe(1)
+    expect(report.content.comments).toBe(2)
+    expect(report.content.commentsHidden).toBe(1)
     expect(report.content.likes).toBe(2)
     expect(report.content.follows).toBe(1)
     expect(report.announcement).toBe('imported-draft')
@@ -331,7 +336,7 @@ describe('migrate-hc', () => {
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line))
-    expect(blogEvents).toHaveLength(3)
+    expect(blogEvents).toHaveLength(4)
     const privatePost = blogEvents.find((event) => event.item.id === 'post-private')!.item
     expect(privatePost.visibility).toBe('author')
     const publicPost = blogEvents.find((event) => event.item.id === 'post-1')!.item
@@ -343,6 +348,15 @@ describe('migrate-hc', () => {
       authorUsername: 'zwh2',
       visibility: 'members',
       body: '写得好',
+      hiddenAt: null,
+    })
+    const removedComment = blogEvents.find((event) => event.item.id === 'comment-removed')!.item
+    expect(removedComment).toMatchObject({
+      parentId: 'post-1',
+      authorUsername: 'hc_1',
+      body: '删掉的评论',
+      hiddenAt: 1180,
+      hiddenBy: 'hc_1',
     })
     const social = JSON.parse(
       await readFile(path.join(destDir, 'spaces', spaceId, 'blog-social.json'), 'utf8'),
@@ -401,6 +415,37 @@ describe('migrate-hc', () => {
     expect(programData.users['hc_1']['prog-1']).toEqual({ best: '42' })
   })
 
+  it('repairs comments migrated before removedAt was mapped', async () => {
+    await migrate()
+    const spaces = JSON.parse(await readFile(path.join(destDir, 'spaces.json'), 'utf8')).spaces
+    const log = path.join(destDir, 'spaces', spaces[0].id, 'content', 'blog.jsonl')
+    const events = (await readFile(log, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line))
+    const record = events.find(
+      (event: { type: string; item?: { id: string; hiddenAt: number | null; hiddenBy?: string } }) =>
+        event.type === 'create' && event.item?.id === 'comment-removed',
+    )
+    record.item.hiddenAt = null
+    delete record.item.hiddenBy
+    await writeFile(log, events.map((event: unknown) => JSON.stringify(event)).join('\n') + '\n')
+
+    const repaired = await migrate()
+    expect(repaired.report.content.commentsHidden).toBe(1)
+    const after = (await readFile(log, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line))
+    expect(after).toContainEqual(
+      expect.objectContaining({ type: 'hide', id: 'comment-removed', at: 1180, by: 'hc_1' }),
+    )
+
+    // One-shot repair: the next run sees the hide event and appends nothing.
+    const again = await migrate()
+    expect(again.report.content.commentsHidden).toBe(0)
+  })
+
   it('is idempotent across re-runs', async () => {
     await migrate()
     const { report } = await migrate()
@@ -417,7 +462,7 @@ describe('migrate-hc', () => {
       (await readFile(path.join(destDir, 'spaces', spaceId, 'content', 'blog.jsonl'), 'utf8'))
         .trim()
         .split('\n'),
-    ).toHaveLength(3)
+    ).toHaveLength(4)
     expect(
       JSON.parse(await readFile(path.join(destDir, 'spaces', spaceId, 'programs.json'), 'utf8')).programs,
     ).toHaveLength(1)

@@ -93,6 +93,9 @@ export async function listBlogComments(input: {
     parentId: input.postId,
     order: 'asc',
     limit: 500,
+    // HC never rendered a removed comment, not even to the owner. Showing it greyed to a
+    // moderator still reads as "the deleted comment came back"; keep the thread clean.
+    excludeHidden: true,
   })
 }
 
@@ -126,7 +129,7 @@ export async function createBlogComment(input: {
 export async function blogCommentCounts(spaceId: string): Promise<Map<string, number>> {
   const counts = new Map<string, number>()
   for (const item of await loadContent(spaceId, 'blog')) {
-    if (!item.parentId) continue
+    if (!item.parentId || item.hiddenAt) continue
     counts.set(item.parentId, (counts.get(item.parentId) ?? 0) + 1)
   }
   return counts
