@@ -60,7 +60,7 @@ export function ProgramPlayer({
 
   return (
     <div className="hc-program-run">
-      <div className="hc-program-run-head">
+      <div className="hc-program-run-head hc-page-head">
         <BackLink fallback={`/c/${slug}/programs`} label="小程序" />
         <span className="hc-program-run-title">{title}</span>
         {slot === 'pending' ? <span className="hc-program-run-badge">待审预览</span> : null}
