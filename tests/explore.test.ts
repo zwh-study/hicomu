@@ -6,6 +6,8 @@ import { createUser, findUser } from '../lib/users'
 import { createCommunity, getMembership, updateSpace } from '../lib/communities'
 import { createContent, hideContent } from '../lib/content'
 import { listPublicExplore } from '../lib/explore'
+import { createBlogPost } from '../lib/blog'
+import { installPlugin } from '../lib/plugins/host'
 import { officialPlugins } from '../lib/plugins/registry'
 
 let dir: string
@@ -77,5 +79,27 @@ describe('explore', () => {
     })
     const second = await post(pub, 'posted after switch', { visibility: 'public' })
     expect((await listPublicExplore()).map((entry) => entry.id)).not.toContain(second.id)
+  })
+
+  it('turns a public blog into a cover and a Markdown-free teaser', async () => {
+    const pub = await createCommunity({ owner: 'alice', name: 'Blog space', slug: 'blog-space', visibility: 'public' })
+    await installPlugin(pub.id, 'blog')
+    const image = `/api/media/${pub.id}/11111111-2222-4333-8444-555555555555.png`
+    const author = (await findUser('alice'))!
+    const blog = await createBlogPost({
+      community: pub,
+      plugin: officialPlugins.blog,
+      author,
+      title: '图说',
+      body: `第一段正文。\n\n![](${image})`,
+      media: [],
+      visibility: 'public',
+    })
+
+    const item = (await listPublicExplore()).find((entry) => entry.id === blog.id)!
+    expect(item.href).toBe(`/c/blog-space/blog/${blog.id}`)
+    expect(item.excerpt).toContain('第一段正文')
+    expect(item.excerpt).not.toContain('![')
+    expect(item.cover).toBe(image)
   })
 })

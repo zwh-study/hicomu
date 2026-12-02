@@ -1,5 +1,6 @@
 import { loadSpaces } from './communities'
 import { loadContent } from './content'
+import { blogCover, blogExcerpt } from './blog'
 import { isCommunityMediaUrl } from './media-url'
 import { getEnabledPlugins } from './plugins/host'
 import { findUser } from './users'
@@ -16,6 +17,10 @@ export interface ExploreItem {
   pluginName: string
   title?: string
   body: string
+  /** Plain teaser: Markdown markers/images stripped for a blog, raw body otherwise. */
+  excerpt: string
+  /** First local image, shown as the card cover; null when the post has none. */
+  cover: string | null
   media: string[]
   createdAt: number
   authorName: string
@@ -64,11 +69,14 @@ export async function listPublicExplore(limit = 30): Promise<ExploreItem[]> {
         }
         const author = await findUser(item.authorUsername)
         const spaceBase = `/c/${space.slug}`
+        const isBlog = plugin.id === 'blog'
+        // Only this community's own media route; never a foreign URL.
+        const media = item.media.filter((url) => isCommunityMediaUrl(url, space.id))
         items.push({
           id: item.id,
           spaceId: space.id,
           spaceSlug: space.slug,
-          href: plugin.id === 'blog' ? `${spaceBase}/blog/${item.id}` : spaceBase,
+          href: isBlog ? `${spaceBase}/blog/${item.id}` : spaceBase,
           spaceName: space.name,
           spaceAvatarColor: space.theme.primary,
           spaceAvatarImage: space.avatarImage ?? null,
@@ -76,8 +84,11 @@ export async function listPublicExplore(limit = 30): Promise<ExploreItem[]> {
           pluginName: plugin.name,
           ...(item.title ? { title: item.title } : {}),
           body: item.body,
-          // Only this community's own media route; never a foreign URL.
-          media: item.media.filter((url) => isCommunityMediaUrl(url, space.id)),
+          // A blog card must not print `![](/api/media/...)` as text: use the same
+          // teaser/cover rules as the blog index, including Markdown-embedded images.
+          excerpt: isBlog ? blogExcerpt(item.body, 180) : item.body,
+          cover: isBlog ? blogCover(item, space.id) : (media[0] ?? null),
+          media,
           createdAt: item.createdAt,
           authorName: author?.displayName ?? item.authorUsername,
           authorColor: author?.avatarColor ?? '#64748b',

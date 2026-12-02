@@ -41,13 +41,17 @@ export function PublicFeed({ items, viewer }: { items: ExploreItem[]; viewer: bo
               <Link href={item.href}>{item.title}</Link>
             </h2>
           ) : null}
-          <p className="hc-post-body">{item.body}</p>
-          {item.media.length > 0 ? (
-            <div className="hc-post-media">
-              {item.media.map((url) => (
-                <img key={url} src={url} alt="" className="hc-post-image" loading="lazy" data-hc-lightbox />
-              ))}
-            </div>
+          <p className="hc-post-body">{item.excerpt}</p>
+          {item.cover ? (
+            <Link className="hc-public-cover" href={item.href}>
+              <img
+                src={item.cover}
+                alt=""
+                className="hc-post-image"
+                loading="lazy"
+                data-hc-lightbox
+              />
+            </Link>
           ) : null}
           <footer className="hc-post-foot">
             <span className="hc-hint">{item.pluginName}</span>
