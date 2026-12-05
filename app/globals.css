@@ -2886,6 +2886,7 @@ button.hc-back:hover { opacity: 1; }
    Desktop uses the empty rail beside the article; the mobile version is a floating ball
    that opens the same list in a small sheet. */
 .hc-blog-article-layout { max-width: 820px; }
+/* Narrow screens always use the floating ball; the side list is desktop-only. */
 .hc-outline-side { display: none; }
 .hc-outline-title { margin-bottom: 8px; font-size: 12px; font-weight: 600; opacity: .6; }
 .hc-outline-list { display: flex; flex-direction: column; gap: 2px; }
@@ -2938,16 +2939,19 @@ button.hc-back:hover { opacity: 1; }
 .hc-app[data-theme="dark"] .hc-outline-item:hover { background: rgba(255, 255, 255, .08); }
 @container hc-app (min-width: 980px) {
   .hc-outline-fab, .hc-outline-mask, .hc-outline-sheet { display: none; }
-  .hc-blog-article-layout { display: flex; gap: 28px; max-width: 1080px; }
-  .hc-outline-side {
+  /* No gutter at this width: keep the floating ball instead of overlapping the rail. */
+  .hc-outline-fab[data-fallback="true"] { display: block; }
+  /* The article keeps its column; the outline is pinned into the empty gutter to its
+     LEFT (position supplied inline by the component, measured from the real layout).
+     It stays hidden until measured, so a narrow window never flashes it over the rail. */
+  .hc-blog-article-layout { display: block; max-width: 820px; margin: 0 auto; }
+  /* Visible only after the component has measured a real gutter (data-placed). */
+  .hc-outline-side[data-placed="true"] {
     display: block;
-    position: sticky;
-    top: 24px;
-    align-self: flex-start;
-    flex: none;
+    position: fixed;
+    top: 120px;
     width: 180px;
-    max-height: calc(100dvh - 80px);
+    max-height: calc(100dvh - 140px);
     overflow-y: auto;
-    padding-top: 6px;
   }
 }

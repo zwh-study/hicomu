@@ -389,8 +389,8 @@ export async function SpaceBlogPost({
         <BackLink fallback={backHref} label={fromHome ? space.name : '博客'} />
       </div>
 
-      <BlogOutline items={outline} />
       <div className="hc-blog-article-layout">
+      <BlogOutline items={outline} />
       <article className="hc-blog-post">
         <header className="hc-blog-post-head">
           <h1 className="hc-blog-post-title">{view.title ?? '（无标题）'}</h1>

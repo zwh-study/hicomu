@@ -17,6 +17,44 @@ export interface BlogOutlineItem {
 export function BlogOutline({ items }: { items: BlogOutlineItem[] }) {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState('')
+  /**
+   * Desktop gutter placement. Measured from the real elements rather than assumed
+   * widths: the article is centred, so how much empty space exists to its left depends
+   * on the rail, the main column and the viewport. `hidden` when that space is not wide
+   * enough for the outline (a small desktop window must not overlap the rail).
+   */
+  const [gutter, setGutter] = useState<{ left: number } | 'hidden' | null>(null)
+
+  useEffect(() => {
+    const update = () => {
+      const main = document.querySelector<HTMLElement>('.hc-main')
+      const article = document.querySelector<HTMLElement>('.hc-blog-article-layout')
+      const side = document.querySelector<HTMLElement>('.hc-side')
+      if (!article) return
+      const articleLeft = article.getBoundingClientRect().left
+      const railRight = side && getComputedStyle(side).display !== 'none'
+        ? side.getBoundingClientRect().right
+        : 0
+      // Need 180px of empty gutter with a small breathing gap on both sides; put the
+      // outline as far right as fits, leaving 16px to the article.
+      const left = Math.min(articleLeft - 196, articleLeft - 16 - 180)
+      if (articleLeft - railRight < 180 + 16) {
+        setGutter('hidden')
+        return
+      }
+      setGutter({ left })
+    }
+    update()
+    const app = document.querySelector<HTMLElement>('.hc-app')
+    // Container queries resize with the frame (embedded iframes), not just the window.
+    const observer = app ? new ResizeObserver(update) : null
+    if (app && observer) observer.observe(app)
+    window.addEventListener('resize', update)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', update)
+    }
+  }, [])
 
   useEffect(() => {
     if (items.length === 0) return
@@ -57,7 +95,12 @@ export function BlogOutline({ items }: { items: BlogOutlineItem[] }) {
 
   return (
     <>
-      <aside className="hc-outline-side" aria-label="大纲">
+      <aside
+        className="hc-outline-side"
+        aria-label="大纲"
+        data-placed={gutter !== null && gutter !== 'hidden' ? 'true' : 'false'}
+        style={gutter !== null && gutter !== 'hidden' ? { left: `${gutter.left}px` } : undefined}
+      >
         <div className="hc-outline-title">大纲</div>
         {list}
       </aside>
@@ -67,6 +110,8 @@ export function BlogOutline({ items }: { items: BlogOutlineItem[] }) {
         className="hc-outline-fab"
         aria-label="文章目录"
         aria-expanded={open}
+        // Desktop windows too narrow for the side gutter fall back to the same ball.
+        data-fallback={gutter === 'hidden' ? 'true' : undefined}
         onClick={() => setOpen((value) => !value)}
       >
         大纲
