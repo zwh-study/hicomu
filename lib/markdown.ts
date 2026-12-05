@@ -109,11 +109,44 @@ const UL_RE = /^[-*+]\s+/
 const OL_RE = /^\d+\.\s+/
 const FENCE_RE = /^```/
 
+/**
+ * Stable anchor id for a heading, shared with the reading outline so its jump target
+ * matches the rendered HTML exactly. Plain text is enough: renderInline may add tags to
+ * the visible label, but the id comes from the raw heading text.
+ */
+export function headingAnchorId(text: string, index: number): string {
+  const normalized = text
+    .trim()
+    .toLowerCase()
+    .replace(/[`*_[\]()]/g, '')
+    .replace(/[^\p{L}\p{N}\s-]/gu, '')
+    .replace(/\s+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64)
+  return `h-${normalized || 'section'}-${index}`
+}
+
+/** Table of contents from the same headings the renderer emits. */
+export function markdownOutline(source: string): { id: string; level: number; text: string }[] {
+  const out: { id: string; level: number; text: string }[] = []
+  let index = 0
+  for (const line of source.replace(/\r\n?/g, '\n').split('\n')) {
+    const match = HEADING_RE.exec(line)
+    if (!match) continue
+    const text = match[2].replace(/[`*_]/g, '').trim()
+    if (text) out.push({ id: headingAnchorId(match[2], index), level: match[1].length, text })
+    index++
+  }
+  return out
+}
+
 /** Render one blog body to a safe HTML string. */
 export function renderMarkdown(source: string): string {
   const lines = source.replace(/\r\n?/g, '\n').split('\n')
   const out: string[] = []
   let i = 0
+  /** Counts rendered headings in document order so ids match `markdownOutline`. */
+  let headingIndex = 0
 
   while (i < lines.length) {
     const line = lines[i]
@@ -138,7 +171,8 @@ export function renderMarkdown(source: string): string {
     const heading = HEADING_RE.exec(line)
     if (heading) {
       const level = heading[1].length
-      out.push(`<h${level}>${renderInline(heading[2].trim())}</h${level}>`)
+      const id = headingAnchorId(heading[2], headingIndex++)
+      out.push(`<h${level} id="${id}">${renderInline(heading[2].trim())}</h${level}>`)
       i++
       continue
     }

@@ -16,12 +16,11 @@ export default async function BlogPage({
     q?: string | string[]
     board?: string | string[]
     topic?: string | string[]
-    followed?: string | string[]
   }>
 }) {
   const user = await requireUser()
   const { slug } = await params
-  const { mine, before, limit, q, board, topic, followed } = await searchParams
+  const { mine, before, limit, q, board, topic } = await searchParams
   const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value) ?? ''
   const parsedBefore = Number(Array.isArray(before) ? before[0] : before)
   const beforeTs = Number.isFinite(parsedBefore) && parsedBefore > 0 ? parsedBefore : undefined
@@ -43,7 +42,6 @@ export default async function BlogPage({
       query={one(q)}
       board={one(board) || undefined}
       topic={one(topic) || undefined}
-      followedOnly={one(followed) === '1'}
     />
   )
 }

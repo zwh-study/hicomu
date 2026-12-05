@@ -14,7 +14,6 @@ import {
 } from '../lib/blog'
 import { getPlugin } from '../lib/plugins/registry'
 import { POST as likeRoute } from '../app/api/communities/[id]/blog/likes/route'
-import { POST as followRoute } from '../app/api/communities/[id]/blog/follows/route'
 import { POST as commentRoute } from '../app/api/communities/[id]/blog/comments/route'
 import type { Space, User } from '../lib/types'
 
@@ -61,20 +60,13 @@ function req(url: string, body: unknown, who: string): Request {
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) })
 
 describe('blog social routes', () => {
-  it('likes, follows and comments only for members who can read the post', async () => {
+  it('likes and comments only for members who can read the post', async () => {
     const like = await likeRoute(
       req(`/api/communities/${community.id}/blog/likes`, { contentId: postId, action: 'like' }, 'bob'),
       ctx(community.id),
     )
     expect(like.status).toBe(200)
     expect(await like.json()).toEqual({ count: 1, liked: true })
-
-    const follow = await followRoute(
-      req(`/api/communities/${community.id}/blog/follows`, { contentId: postId, action: 'follow' }, 'bob'),
-      ctx(community.id),
-    )
-    expect(follow.status).toBe(200)
-    expect(await follow.json()).toEqual({ following: true })
 
     const comment = await commentRoute(
       req(`/api/communities/${community.id}/blog/comments`, { postId, body: 'nice' }, 'bob'),

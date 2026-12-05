@@ -17,8 +17,8 @@ import {
   updateBlogPost,
 } from '../lib/blog'
 import { hideContent } from '../lib/content'
-import { followedPosts, likeInfo, setFollowing, setLiked } from '../lib/blog-social'
-import { renderMarkdown } from '../lib/markdown'
+import { likeInfo, setLiked } from '../lib/blog-social'
+import { markdownOutline, renderMarkdown } from '../lib/markdown'
 import { canViewContent } from '../lib/visibility'
 import type { Space, User } from '../lib/types'
 
@@ -56,10 +56,26 @@ describe('markdown', () => {
 
   it('renders headings, bold, code, and lists', () => {
     const html = renderMarkdown('# 标题\n\n**粗体** 和 `code`\n\n- 一\n- 二')
-    expect(html).toContain('<h1>标题</h1>')
+    expect(html).toContain('<h1 id="h-标题-0">标题</h1>')
     expect(html).toContain('<strong>粗体</strong>')
     expect(html).toContain('<code>code</code>')
     expect(html).toContain('<ul><li>一</li><li>二</li></ul>')
+  })
+
+  it('assigns heading ids that match the reading outline', () => {
+    const source = '# 一\n\n## 二 **粗**\n\n### 三'
+    const outline = markdownOutline(source)
+    expect(outline).toHaveLength(3)
+    expect(outline.map((item) => [item.level, item.text, item.id])).toEqual([
+      [1, '一', 'h-一-0'],
+      [2, '二 粗', 'h-二-粗-1'],
+      [3, '三', 'h-三-2'],
+    ])
+    const html = renderMarkdown(source)
+    for (const item of outline) expect(html).toContain(`id="${item.id}"`)
+    // Ids stay unique even when two headings have the same text.
+    const duplicate = markdownOutline('## 相同\n\n## 相同')
+    expect(duplicate[0].id).not.toBe(duplicate[1].id)
   })
 
   it('drops javascript: links but keeps https links', () => {
@@ -75,7 +91,7 @@ describe('markdown', () => {
 })
 
 describe('blog plugin', () => {
-  it('likes, follows, and comments through the kernel', async () => {
+  it('likes and comments through the kernel', async () => {
     const community = await spaceWithBlog()
     await addMember(community.id, 'bob')
     const post = await createBlogPost({
@@ -96,11 +112,6 @@ describe('blog plugin', () => {
     expect((await likeInfo(community.id, [post.id], 'bob')).get(post.id)).toEqual({ count: 2, liked: true })
     await setLiked({ spaceId: community.id, postId: post.id, username: 'bob', liked: false })
     expect((await likeInfo(community.id, [post.id], 'alice')).get(post.id)?.count).toBe(1)
-
-    await setFollowing({ spaceId: community.id, postId: post.id, username: 'bob', following: true })
-    expect(await followedPosts(community.id, 'bob')).toEqual(new Set([post.id]))
-    await setFollowing({ spaceId: community.id, postId: post.id, username: 'bob', following: false })
-    expect(await followedPosts(community.id, 'bob')).toEqual(new Set())
 
     const comment = await createBlogComment({
       community,

@@ -14,12 +14,14 @@ import {
 } from '@/lib/blog'
 import { BLOG_BOARDS, blogBoardOfTopic, blogCategoryPath, blogCategoryLabel, blogTopicsOfBoard, isBlogBoard, isBlogCategory } from '@/lib/blog-categories'
 import { projectContent } from '@/lib/content'
-import { followedPosts, likeInfo } from '@/lib/blog-social'
+import { likeInfo } from '@/lib/blog-social'
 import { blogBoardCover } from '@/lib/feed-covers'
 import { canViewContent } from '@/lib/visibility'
+import { markdownOutline } from '@/lib/markdown'
 import { isLocalMedia } from './FeedComposer'
 import { BackLink } from './BackLink'
 import { MarkdownBody } from './MarkdownBody'
+import { BlogOutline } from './BlogOutline'
 import { BlogEditor } from './BlogEditor'
 import { BlogPoolPicker } from './BlogPoolPicker'
 import { BlogPostActions } from './BlogPostActions'
@@ -113,7 +115,6 @@ export async function SpaceBlogIndex({
   query = '',
   board,
   topic,
-  followedOnly = false,
   limit,
 }: {
   ctx: SpaceBlogContext
@@ -126,8 +127,6 @@ export async function SpaceBlogIndex({
   board?: string
   /** Blog topic key; wins over `board` when both are present. */
   topic?: string
-  /** Only posts this viewer follows. */
-  followedOnly?: boolean
   /** Rows to render now; infinite scroll asks the server for a larger slice. */
   limit?: number
 }) {
@@ -157,7 +156,6 @@ export async function SpaceBlogIndex({
     topic?: string
     query?: string
     before?: number
-    followed?: boolean
     limit?: number
   }) => {
     const params = new URLSearchParams()
@@ -170,8 +168,6 @@ export async function SpaceBlogIndex({
     const nextQuery = next.query === undefined ? query : next.query
     if (nextQuery) params.set('q', nextQuery)
     const nextBefore = next.before === undefined ? before : next.before
-    const nextFollowed = next.followed === undefined ? followedOnly : next.followed
-    if (nextFollowed) params.set('followed', '1')
     if (nextBefore) params.set('before', String(nextBefore))
     // Only the infinite-scroll request passes a limit; filters start from the first page.
     if (next.limit !== undefined && next.limit > 30) {
@@ -181,16 +177,12 @@ export async function SpaceBlogIndex({
     return `${spaceBase}/blog${encoded ? `?${encoded}` : ''}`
   }
 
-  const followed = followedOnly && space.kind === 'community'
-    ? await followedPosts(space.id, viewer.username)
-    : new Set<string>()
   const posts = await listBlogPosts({
     community: space,
     viewer,
     membership,
     author: scope === 'mine' ? viewer.username : undefined,
     ...(categories ? { categories } : {}),
-    ...(followedOnly ? { ids: [...followed] } : {}),
     ...(query.trim() ? { query: query.trim() } : {}),
     limit: pageSize,
     ...(before ? { before } : {}),
@@ -207,24 +199,18 @@ export async function SpaceBlogIndex({
       <h1 className="hc-page-title">博客</h1>
 
       <div className="hc-blog-scope">
-        <Link className={scope === 'all' ? 'hc-blog-scope-on' : ''} href={hrefFor({ scope: 'all', followed: false })}>
+        <Link className={scope === 'all' ? 'hc-blog-scope-on' : ''} href={hrefFor({ scope: 'all' })}>
           全部文章
         </Link>
         {canWrite ? (
-          <Link className={scope === 'mine' ? 'hc-blog-scope-on' : ''} href={hrefFor({ scope: 'mine', followed: false })}>
+          <Link className={scope === 'mine' ? 'hc-blog-scope-on' : ''} href={hrefFor({ scope: 'mine' })}>
             我的文章
-          </Link>
-        ) : null}
-        {space.kind === 'community' ? (
-          <Link className={followedOnly ? 'hc-blog-scope-on' : ''} href={hrefFor({ scope: 'all', followed: !followedOnly })}>
-            只看关注
           </Link>
         ) : null}
       </div>
 
       <form className="hc-search-row" action={`${spaceBase}/blog`} method="get">
         {scope === 'mine' ? <input type="hidden" name="mine" value="1" /> : null}
-        {followedOnly ? <input type="hidden" name="followed" value="1" /> : null}
         {activeTopic ? <input type="hidden" name="topic" value={activeTopic} /> : null}
         {!activeTopic && activeBoard ? <input type="hidden" name="board" value={activeBoard} /> : null}
         <input
@@ -286,7 +272,7 @@ export async function SpaceBlogIndex({
       ) : null}
 
       {posts.length === 0 ? (
-        <p className="hc-empty-line">{followedOnly ? '还没有关注的文章。' : '还没有文章。'}</p>
+        <p className="hc-empty-line">还没有文章。</p>
       ) : (
         <div className="hc-feed-grid">
           {posts.map((post) => {
@@ -384,16 +370,13 @@ export async function SpaceBlogPost({
   const backHref =
     space.kind === 'community' && !membership ? '/explore' : fromHome ? spaceBase : `${spaceBase}/blog`
   const view = await projectContent(post, reader, space, membership)
+  const outline = markdownOutline(view.body)
   const images = view.media.filter((url) => isLocalMedia(url, space.id))
-  // Likes/comments/follows are community features; a home is the owner's personal page.
+  // Likes/comments are community features; a home is the owner's personal page.
   const isCommunity = space.kind === 'community'
   const like = isCommunity
     ? (await likeInfo(space.id, [view.id], reader.username)).get(view.id)
     : undefined
-  const following =
-    isCommunity && viewer && membership
-      ? (await followedPosts(space.id, viewer.username)).has(view.id)
-      : false
   const comments = isCommunity
     ? membership && viewer
       ? await listBlogComments({ community: space, viewer, membership, postId: view.id })
@@ -406,6 +389,8 @@ export async function SpaceBlogPost({
         <BackLink fallback={backHref} label={fromHome ? space.name : '博客'} />
       </div>
 
+      <BlogOutline items={outline} />
+      <div className="hc-blog-article-layout">
       <article className="hc-blog-post">
         <header className="hc-blog-post-head">
           <h1 className="hc-blog-post-title">{view.title ?? '（无标题）'}</h1>
@@ -460,8 +445,6 @@ export async function SpaceBlogPost({
             postId={view.id}
             initialLiked={like.liked}
             initialLikeCount={like.count}
-            initialFollowing={following}
-            canFollow={Boolean(membership)}
           />
         ) : null}
         {isCommunity && !viewer && like && like.count > 0 ? (
@@ -482,6 +465,7 @@ export async function SpaceBlogPost({
           />
         </footer>
       </article>
+      </div>
 
       {isCommunity ? (
         <section className="hc-blog-comments">

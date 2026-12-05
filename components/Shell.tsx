@@ -14,6 +14,7 @@ import { NavCounter } from './NavCounter'
 import { ImageLightbox } from './ImageLightbox'
 import { SiteAnnouncement } from './SiteAnnouncement'
 import { ScrollRestoration } from './ScrollRestoration'
+import { RefreshOnReturn } from './RefreshOnReturn'
 
 // Fallbacks used outside a themed community (消息 / 我的 / ingress).
 const PERSONAL_BG = { light: '#f5f7fb', dark: '#0f172a' }
@@ -134,6 +135,7 @@ export function Shell({
       {user ? <NavCounter /> : null}
       <ImageLightbox />
       <ScrollRestoration />
+      <RefreshOnReturn />
       <SiteAnnouncement />
       <div className="hc-frame">
         <SideNav

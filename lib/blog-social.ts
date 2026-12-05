@@ -2,11 +2,14 @@ import { p } from './paths'
 import { readJson, withLock, writeJsonAtomic } from './store'
 
 /**
- * Blog likes and follows, scoped to one Space.
+ * Blog likes, scoped to one Space.
  *
- * Likes are public counts; follows are personal sets ("I follow this article"). Comments
- * are NOT here: they are child Content rows (`parentId` = post id), so the kernel's
- * visibility, authorship and hide/restore rules apply unchanged.
+ * The `follows` field is still read/written by the HC migration and is preserved when a
+ * like rewrites the file, but the follow feature itself was removed on 2026-12-05. Old
+ * data stays on disk (no true deletes); no runtime read/write API is exposed for it.
+ *
+ * Comments are NOT here: they are child Content rows (`parentId` = post id), so the
+ * kernel's visibility, authorship and hide/restore rules apply unchanged.
  */
 
 interface SocialFile {
@@ -48,19 +51,18 @@ function normalize(raw: unknown): SocialFile {
   return out
 }
 
-const cache = new Map<string, SocialFile>()
-
+/**
+ * Deliberately no module-level cache: the page render and the API route are separate
+ * server bundles (and may be separate workers), so a cache written by the like route is
+ * invisible to the page that reads next — the page looked like the like never stuck.
+ * The file is tiny; re-read it. (`content.ts` can cache because it stat-checks size and
+ * mtime on every read.)
+ */
 async function load(spaceId: string): Promise<SocialFile> {
-  const file = fileOf(spaceId)
-  const hit = cache.get(file)
-  if (hit) return hit
-  const store = normalize(await readJson<unknown>(file, { version: 1, likes: {}, follows: {} }))
-  cache.set(file, store)
-  return store
+  return normalize(await readJson<unknown>(fileOf(spaceId), { version: 1, likes: {}, follows: {} }))
 }
 
 async function save(spaceId: string, store: SocialFile): Promise<void> {
-  cache.set(fileOf(spaceId), store)
   await writeJsonAtomic(fileOf(spaceId), store)
 }
 
@@ -99,35 +101,6 @@ export async function setLiked(input: {
     else store.likes[input.postId] = [...users]
     await save(input.spaceId, store)
     return { count: users.size, liked: input.liked }
-  })
-}
-
-/** The set of post ids this viewer follows. */
-export async function followedPosts(spaceId: string, viewer: string): Promise<Set<string>> {
-  const store = await load(spaceId)
-  return new Set(store.follows[viewer] ?? [])
-}
-
-export async function isFollowing(spaceId: string, postId: string, viewer: string): Promise<boolean> {
-  const store = await load(spaceId)
-  return (store.follows[viewer] ?? []).includes(postId)
-}
-
-export async function setFollowing(input: {
-  spaceId: string
-  postId: string
-  username: string
-  following: boolean
-}): Promise<{ following: boolean }> {
-  return withLock(fileOf(input.spaceId), async () => {
-    const store = await load(input.spaceId)
-    const ids = new Set(store.follows[input.username] ?? [])
-    if (input.following) ids.add(input.postId)
-    else ids.delete(input.postId)
-    if (ids.size === 0) delete store.follows[input.username]
-    else store.follows[input.username] = [...ids]
-    await save(input.spaceId, store)
-    return { following: input.following }
   })
 }
 
