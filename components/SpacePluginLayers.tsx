@@ -4,6 +4,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useState,
@@ -159,6 +160,7 @@ export function SpacePluginLayers({
   previewUserTheme?: 'light' | 'dark' | null
   children: React.ReactNode
 }) {
+  const layerOwnerId = useId()
   const parentOverride = useContext(SpaceLayerOverrideContext)
   const [childOverrideCount, setChildOverrideCount] = useState(0)
   const [urlSafe, setUrlSafe] = useState(safeMode)
@@ -295,6 +297,8 @@ export function SpacePluginLayers({
     const prevRadius = appEl.style.getPropertyValue('--hc-radius')
     const prevFont = appEl.style.fontFamily
 
+    appEl.setAttribute('data-space-layer-owner', layerOwnerId)
+
     if (previewUserTheme) appEl.setAttribute('data-space-previewing', 'true')
     else appEl.removeAttribute('data-space-previewing')
 
@@ -331,6 +335,11 @@ export function SpacePluginLayers({
     }
 
     return () => {
+      // Only clear shell attributes if we are still the active owner; prevents a yielding
+      // outer layout (e.g. ExploreSpaceLayout) from wiping attributes just set by a nested
+      // Studio override (PortalLayoutStudio).
+      if (appEl.getAttribute('data-space-layer-owner') !== layerOwnerId) return
+      appEl.removeAttribute('data-space-layer-owner')
       appEl.removeAttribute('data-space-previewing')
       appEl.removeAttribute('data-space-immersed')
       appEl.removeAttribute('data-space-tone')
@@ -341,7 +350,7 @@ export function SpacePluginLayers({
       else appEl.style.removeProperty('--hc-radius')
       appEl.style.fontFamily = prevFont
     }
-  }, [bypassed, effectiveTone, isImmersed, previewUserTheme, skin, themeReady, yielded])
+  }, [bypassed, effectiveTone, isImmersed, layerOwnerId, previewUserTheme, skin, themeReady, yielded])
 
   const globalSkinStyle = useMemo(() => {
     if (!isImmersed) return undefined

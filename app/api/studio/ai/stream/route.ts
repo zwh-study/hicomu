@@ -147,6 +147,12 @@ export async function POST(request: Request) {
           send('error', { message: '模型输出未能解析为页面变更，换句话或换个模型再试试' })
         } else if (msg.startsWith('ai_upstream_error:')) {
           send('error', { message: `模型接口返回错误：${msg.slice('ai_upstream_error:'.length)}` })
+        } else if (msg === 'wrong_space') {
+          send('error', { message: '目标插件属于其他空间，请重试让 AI 在当前空间生成定制版本' })
+        } else if (msg === 'code_too_large') {
+          send('error', { message: '生成的代码超出 1MB 限制，请让 AI 精简代码后重试' })
+        } else if (msg === 'forbidden') {
+          send('error', { message: '没有当前空间的编辑权限' })
         } else {
           send('error', { message: msg || 'AI 生成失败' })
         }

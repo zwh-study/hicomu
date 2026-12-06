@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
 import { getCommunityBySlug, getMembership } from '@/lib/communities'
-import { loadCommunityPluginRuntime } from '@/lib/plugins/host'
+import { loadCommunityManifest, loadCommunityPluginRuntime } from '@/lib/plugins/host'
 import { BackLink } from '@/components/BackLink'
 import CommunityPluginFrame from '@/components/CommunityPluginFrame'
 
@@ -21,8 +21,14 @@ export default async function CommunityPluginPage({
   const membership = await getMembership(community.id, user.username)
   if (!membership) notFound()
 
-  const runtime = await loadCommunityPluginRuntime(community.id, pluginId)
+  const [runtime, manifest] = await Promise.all([
+    loadCommunityPluginRuntime(community.id, pluginId),
+    loadCommunityManifest(community.id),
+  ])
   if (!runtime) notFound()
+  const moduleConfig =
+    manifest.portal?.modules?.find((m) => m.pluginId === pluginId)?.config ?? {}
+  const mergedConfig = { ...runtime.install.config, ...moduleConfig }
 
   return (
     <section>
@@ -40,7 +46,7 @@ export default async function CommunityPluginPage({
         mode="page"
         libSources={runtime.libSources}
         embedDomains={runtime.plugin.embedDomains}
-        instanceConfig={runtime.install.config}
+        instanceConfig={mergedConfig}
       />
     </section>
   )

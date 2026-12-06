@@ -151,7 +151,7 @@ export default function CommunityPluginFrame({
       // backdrop instead of transparency! Keeping both the backdrop/widget iframe element
       // and its document at `color-scheme: normal` guarantees 100% transparency in all modes.
       colorScheme:
-        mode === 'backdrop' || mode === 'widget' ? 'normal' : initialMode,
+        mode === 'backdrop' || mode === 'widget' || mode === 'page' ? 'normal' : initialMode,
       themeMode: initialMode,
       instanceConfig: initialConfigRef.current,
       autoResize: mode === 'widget',
@@ -192,7 +192,8 @@ export default function CommunityPluginFrame({
     if (!frame?.contentWindow) return
     const { vars, colorScheme: domScheme } = readHostTheme()
     const colorScheme = hostTheme ?? domScheme
-    const effectiveScheme = mode === 'backdrop' || mode === 'widget' ? 'normal' : colorScheme
+    const effectiveScheme =
+      mode === 'backdrop' || mode === 'widget' || mode === 'page' ? 'normal' : colorScheme
     frame.contentWindow.postMessage(
       {
         __hez_plugin: PLUGIN_MESSAGE_THEME,
@@ -372,7 +373,9 @@ export default function CommunityPluginFrame({
       ? { height: `${widgetHeight}px`, minHeight: '64px', width: '100%', border: 0, display: 'block', colorScheme: 'normal' }
       : mode === 'backdrop'
         ? { width: '100%', height: '100%', border: 0, display: 'block', colorScheme: 'normal', background: 'transparent' }
-        : undefined
+        : mode === 'page'
+          ? { colorScheme: 'normal', background: 'transparent' }
+          : undefined
 
   return (
     <div className={mode === 'widget' ? 'hc-plugin-widget-wrap' : mode === 'backdrop' ? 'hc-plugin-backdrop-wrap' : undefined}>

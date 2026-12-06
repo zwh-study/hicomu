@@ -9,7 +9,11 @@ import {
 } from './community-plugin-shared'
 import { buildHiComuSdkGuide, type AiChatMessage } from './ai-plugin-gen'
 import { findAiPreset, isValidAiBaseUrl, type AiProtocol } from './ai-presets'
-import { saveAuthorPlugin } from './community-plugins'
+import {
+  effectivePublishTier,
+  getCommunityPluginRecord,
+  saveAuthorPlugin,
+} from './community-plugins'
 import { installPlugin, loadCommunityManifest, loadSpacePluginRuntimes, upgradePlugin } from './plugins/host'
 import { loadEditablePortal, savePortalConfig } from './portal'
 import { makeModule } from './portal-modules'
@@ -574,6 +578,22 @@ export async function applySpaceAgentPlan(
     }
   }
 
+  /**
+   * Only update an existing pluginId in-place when it belongs to THIS space and the actor
+   * can write to it. If AI is customizing a public plugin installed from another space (or
+   * emits a non-existent id), return undefined so `saveAuthorPlugin` seamlessly creates a
+   * space-local customized copy and replaces the slot in place — never throwing `wrong_space`.
+   */
+  async function resolveEditablePluginId(requestedId?: string): Promise<string | undefined> {
+    if (!requestedId) return undefined
+    const existing = await getCommunityPluginRecord(requestedId)
+    if (!existing || existing.delistedAt) return undefined
+    if (existing.originSpaceId !== ctx.space.id) return undefined
+    const isAuthor = existing.authorUsername === ctx.actor
+    if (!isAuthor && effectivePublishTier(existing) !== 'space') return undefined
+    return existing.id
+  }
+
   for (const action of plan.actions) {
     if (action.type === 'update_skin') {
       portal.skin = action.skin === null ? null : { ...(portal.skin ?? {}), ...action.skin }
@@ -592,10 +612,11 @@ export async function applySpaceAgentPlan(
           : m,
       )
     } else if (action.type === 'upsert_widget') {
+      const targetPluginId = await resolveEditablePluginId(action.pluginId)
       const saved = await saveAuthorPlugin({
         actor: ctx.actor,
         spaceId: ctx.space.id,
-        ...(action.pluginId ? { pluginId: action.pluginId } : {}),
+        ...(targetPluginId ? { pluginId: targetPluginId } : {}),
         publishTier: 'space',
         name: action.name,
         description: action.description || action.name,
@@ -627,10 +648,13 @@ export async function applySpaceAgentPlan(
         ...(action.config ?? {}),
         ...(action.hideTitle ? { hideTitle: true } : {}),
       }
-      const existingIdx = portal.modules.findIndex((m) => m.pluginId === saved.pluginId)
+      const existingIdx = portal.modules.findIndex(
+        (m) => m.pluginId === saved.pluginId || (action.pluginId && m.pluginId === action.pluginId),
+      )
       if (existingIdx >= 0) {
         portal.modules[existingIdx] = {
           ...portal.modules[existingIdx],
+          pluginId: saved.pluginId,
           mode: 'widget',
           ...(action.title ? { title: action.title } : {}),
           config: { ...portal.modules[existingIdx].config, ...mergedConfig },
@@ -652,10 +676,11 @@ export async function applySpaceAgentPlan(
         }
       }
     } else if (action.type === 'set_backdrop') {
+      const targetPluginId = await resolveEditablePluginId(action.pluginId)
       const saved = await saveAuthorPlugin({
         actor: ctx.actor,
         spaceId: ctx.space.id,
-        ...(action.pluginId ? { pluginId: action.pluginId } : {}),
+        ...(targetPluginId ? { pluginId: targetPluginId } : {}),
         publishTier: 'space',
         name: action.name,
         description: action.description || action.name,
@@ -684,16 +709,18 @@ export async function applySpaceAgentPlan(
         pluginId: saved.pluginId,
         enabled: action.enabled !== false,
         interactive: action.interactive === true,
+        ...(portal.backdrop?.themeMode ? { themeMode: portal.backdrop.themeMode } : {}),
         config: {
           ...defaultConfigFromSchema(saved.manifest.configSchema),
           ...(action.config ?? {}),
         },
       }
     } else if (action.type === 'upsert_overlay') {
+      const targetPluginId = await resolveEditablePluginId(action.pluginId)
       const saved = await saveAuthorPlugin({
         actor: ctx.actor,
         spaceId: ctx.space.id,
-        ...(action.pluginId ? { pluginId: action.pluginId } : {}),
+        ...(targetPluginId ? { pluginId: targetPluginId } : {}),
         publishTier: 'space',
         name: action.name,
         description: action.description || action.name,
@@ -720,7 +747,9 @@ export async function applySpaceAgentPlan(
       })
 
       const overlays = [...(portal.overlays ?? [])]
-      const existingIdx = overlays.findIndex((o) => o.pluginId === saved.pluginId)
+      const existingIdx = overlays.findIndex(
+        (o) => o.pluginId === saved.pluginId || (action.pluginId && o.pluginId === action.pluginId),
+      )
       const entry: SpaceOverlayConfig = {
         id: existingIdx >= 0 ? overlays[existingIdx].id : randomUUID(),
         pluginId: saved.pluginId,

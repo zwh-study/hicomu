@@ -300,5 +300,30 @@ describe('Phase A2–A5: AI presets, PAT auth, Authoring API & MCP Server', () =
     expect(applied.portal.modules.some((m) => m.mode === 'widget')).toBe(true)
     expect(applied.portal.overlays?.[0].hotkey).toBe('konami')
     expect(Object.keys(applied.runtimes)).toHaveLength(2)
+
+    // Cross-space AI edit: referencing a plugin from another space (e.g. installed from public
+    // library) must NOT throw `wrong_space`; it transparently creates a space-local customized copy.
+    const community = await createCommunity({ owner: 'alice', name: 'AI Target', slug: 'ai-target' })
+    const homeWidgetId = applied.portal.modules.find((m) => m.mode === 'widget')!.pluginId
+    const crossSpacePlan = parseSpaceAgentPlan(
+      JSON.stringify({
+        summary: '已为当前社区定制番茄钟配色',
+        actions: [
+          {
+            type: 'upsert_widget',
+            pluginId: homeWidgetId,
+            name: '社区定制番茄钟',
+            code: '<!doctype html><html><body><div>45:00</div></body></html>',
+          },
+        ],
+      }),
+    )
+    const crossApplied = await applySpaceAgentPlan(
+      { space: community, actor: 'alice', portal: { modules: [] } },
+      crossSpacePlan,
+    )
+    const newWidget = crossApplied.portal.modules.find((m) => m.mode === 'widget')
+    expect(newWidget).toBeTruthy()
+    expect(newWidget!.pluginId).not.toBe(homeWidgetId)
   })
 })

@@ -46,12 +46,74 @@ interface ManagePayload {
   isSiteAdmin: boolean
 }
 
+export interface CreateSpaceOption {
+  id: string
+  name: string
+  kind: 'home' | 'community' | 'explore'
+}
+
 const SURFACE_OPTIONS: Array<{ key: PluginSurfaceKind; label: string }> = [
   { key: 'home-widget', label: '小部件' },
   { key: 'space-backdrop', label: '动态背景' },
   { key: 'space-overlay', label: '浮层彩蛋' },
   { key: 'page', label: '独立页面' },
 ]
+
+const SPACE_KIND_LABELS: Record<string, string> = {
+  home: '家',
+  community: '社区',
+  explore: '探索页',
+}
+
+const STARTER_HTML = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <style>
+    body {
+      padding: 16px;
+      color: var(--hc-text, #141820);
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+    .box {
+      padding: 16px 18px;
+      border-radius: var(--hc-radius, 14px);
+      background: var(--hc-surface, rgba(255,255,255,0.85));
+      border: 1px solid var(--hc-border, rgba(128,128,128,0.2));
+    }
+    h3 { margin: 0 0 6px; font-size: 16px; }
+    p { margin: 0; font-size: 13px; color: var(--hc-ink-2, #64748b); }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h3 id="title">你好，HiComu</h3>
+    <p id="subtitle">在源码中自由编辑 HTML / CSS / JS，点击顶部「实时预览」即可查看效果。</p>
+  </div>
+  <script>
+    function apply(cfg) {
+      if (cfg && cfg.title) document.getElementById('title').textContent = cfg.title;
+      if (cfg && cfg.subtitle) document.getElementById('subtitle').textContent = cfg.subtitle;
+    }
+    if (window.hic && window.hic.config) {
+      window.hic.config.get().then(apply);
+      window.hic.config.onChange(apply);
+    }
+  </script>
+</body>
+</html>`
+
+const STARTER_SCHEMA = JSON.stringify(
+  {
+    type: 'object',
+    properties: {
+      title: { type: 'string', label: '标题', default: '你好，HiComu' },
+      subtitle: { type: 'string', label: '副标题', default: '一个简洁的自定义小部件' },
+    },
+  },
+  null,
+  2,
+)
 
 function extractSurfaceKinds(surfaces: Array<{ type: string }>): PluginSurfaceKind[] {
   const out = new Set<PluginSurfaceKind>()
@@ -86,37 +148,57 @@ function versionTag(v: VersionSummary, publicVersion: string): string {
   return '已保存'
 }
 
+/**
+ * Unified create / edit modal for plugins in the Public Plugin Library.
+ * Replaces the legacy `/me/plugins` form with one cohesive workflow:
+ *   - `pluginId === null`: create a brand-new plugin into a chosen space (optionally submit/publish to public library)
+ *   - `pluginId: string`: switch & load historical versions, rollback, edit metadata/version/HTML, and preview live
+ */
 export function PluginEditModal({
   pluginId,
+  spaces = [],
+  defaultSpaceId = '',
+  isSiteAdmin = false,
   onClose,
   onSaved,
 }: {
-  pluginId: string
+  pluginId: string | null
+  spaces?: CreateSpaceOption[]
+  defaultSpaceId?: string
+  isSiteAdmin?: boolean
   onClose: () => void
   onSaved: (summary: {
+    isNew: boolean
     pluginId: string
     name: string
     description: string
     version: string
+    surfaces: PluginSurfaceKind[]
+    originSpaceId: string
     status: 'approved' | 'pending'
     siteApproved: boolean
   }) => void
 }) {
-  const [loading, setLoading] = useState(true)
+  const isCreate = pluginId === null
+
+  const [loading, setLoading] = useState(!isCreate)
   const [loadingVersion, setLoadingVersion] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [data, setData] = useState<ManagePayload | null>(null)
 
+  const [originSpaceId, setOriginSpaceId] = useState(defaultSpaceId || spaces[0]?.id || '')
   const [selectedHistoryVer, setSelectedHistoryVer] = useState('')
   const [name, setName] = useState('')
-  const [version, setVersion] = useState('')
+  const [version, setVersion] = useState(isCreate ? '0.1.0' : '')
   const [description, setDescription] = useState('')
   const [note, setNote] = useState('')
   const [surfaceKinds, setSurfaceKinds] = useState<PluginSurfaceKind[]>(['home-widget'])
   const [libs, setLibs] = useState<PluginLibId[]>([])
   const [embedText, setEmbedText] = useState('')
-  const [code, setCode] = useState('')
-  const [schemaText, setSchemaText] = useState('{\n  "type": "object",\n  "properties": {}\n}')
+  const [code, setCode] = useState(isCreate ? STARTER_HTML : '')
+  const [schemaText, setSchemaText] = useState(
+    isCreate ? STARTER_SCHEMA : '{\n  "type": "object",\n  "properties": {}\n}',
+  )
   const [schemaErr, setSchemaErr] = useState('')
   const [publishPublic, setPublishPublic] = useState(false)
 
@@ -130,12 +212,17 @@ export function PluginEditModal({
   const [okMsg, setOkMsg] = useState('')
 
   useEffect(() => {
+    if (!pluginId) {
+      setLoading(false)
+      return
+    }
+    const targetId = pluginId
     let cancelled = false
     async function loadInitial() {
       setLoading(true)
       setLoadError('')
       try {
-        const res = await fetch(`/api/plugins/${encodeURIComponent(pluginId)}/manage`)
+        const res = await fetch(`/api/plugins/${encodeURIComponent(targetId)}/manage`)
         const payload = (await res.json().catch(() => null)) as
           | (ManagePayload & { message?: string })
           | null
@@ -145,6 +232,7 @@ export function PluginEditModal({
           return
         }
         setData(payload)
+        setOriginSpaceId(payload.originSpaceId)
         setSelectedHistoryVer(payload.activeVersion)
         setName(payload.name)
         setVersion(payload.suggestedNextVersion)
@@ -173,6 +261,7 @@ export function PluginEditModal({
   }, [pluginId])
 
   async function loadHistoricalVersion(ver: string) {
+    if (!pluginId) return
     setSelectedHistoryVer(ver)
     setLoadingVersion(true)
     setErr('')
@@ -198,7 +287,7 @@ export function PluginEditModal({
   }
 
   async function handleRollback() {
-    if (!selectedHistoryVer || busy) return
+    if (!pluginId || !selectedHistoryVer || busy) return
     setBusy(true)
     setErr('')
     setOkMsg('')
@@ -218,10 +307,13 @@ export function PluginEditModal({
         return
       }
       onSaved({
+        isNew: false,
         pluginId,
         name,
         description,
         version: result.version,
+        surfaces: surfaceKinds,
+        originSpaceId: data?.originSpaceId ?? originSpaceId,
         status: 'approved',
         siteApproved: false,
       })
@@ -244,11 +336,22 @@ export function PluginEditModal({
   }
 
   async function handleSave() {
-    if (busy || !data) return
+    if (busy) return
+    if (!name.trim()) {
+      setErr('请填写插件名称')
+      return
+    }
+    if (!code.trim()) {
+      setErr('HTML 源码不能为空')
+      return
+    }
     setErr('')
     setOkMsg('')
 
-    let parsedSchema = data.configSchema
+    let parsedSchema: Record<string, unknown> = data?.configSchema ?? {
+      type: 'object',
+      properties: {},
+    }
     try {
       parsedSchema = parseConfigSchema(JSON.parse(schemaText)) as unknown as Record<string, unknown>
       setSchemaErr('')
@@ -260,13 +363,98 @@ export function PluginEditModal({
 
     const embedDomains = normalizeEmbedDomains(embedText.split(/[\s,，]+/).filter(Boolean))
     setBusy(true)
+
     try {
+      if (isCreate) {
+        if (!originSpaceId) {
+          setErr('请选择插件归属空间')
+          return
+        }
+        const createRes = await fetch('/api/studio/plugins', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            spaceId: originSpaceId,
+            publishTier: 'space',
+            name: name.trim(),
+            description: description.trim() || name.trim(),
+            version: version.trim() || undefined,
+            surfaceKinds,
+            libs,
+            embedDomains,
+            configSchema: parsedSchema,
+            code,
+            note: note.trim() || '新建插件',
+          }),
+        })
+        const created = (await createRes.json().catch(() => ({}))) as {
+          ok?: boolean
+          pluginId?: string
+          version?: string
+          message?: string
+        }
+        if (!createRes.ok || !created.ok || !created.pluginId || !created.version) {
+          setErr(created.message || '创建失败')
+          return
+        }
+
+        // Install in origin space so it's immediately ready to place.
+        await fetch(`/api/studio/spaces/${encodeURIComponent(originSpaceId)}/deploy`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ pluginId: created.pluginId, surface: 'page' }),
+        }).catch(() => {})
+
+        let finalVersion = created.version
+        let finalStatus: 'approved' | 'pending' = 'approved'
+        let finalSiteApproved = false
+
+        if (publishPublic) {
+          const pubRes = await fetch(
+            `/api/plugins/${encodeURIComponent(created.pluginId)}/publish`,
+            {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({
+                note: note.trim() || undefined,
+                autoApprove: isSiteAdmin,
+              }),
+            },
+          )
+          const pubData = (await pubRes.json().catch(() => ({}))) as {
+            ok?: boolean
+            version?: string
+            status?: 'approved' | 'pending'
+          }
+          if (pubRes.ok && pubData.ok && pubData.version) {
+            finalVersion = pubData.version
+            finalStatus = pubData.status ?? 'pending'
+            finalSiteApproved = pubData.status === 'approved'
+          }
+        }
+
+        onSaved({
+          isNew: true,
+          pluginId: created.pluginId,
+          name: name.trim(),
+          description: description.trim() || name.trim(),
+          version: finalVersion,
+          surfaces: surfaceKinds,
+          originSpaceId,
+          status: finalStatus,
+          siteApproved: finalSiteApproved,
+        })
+        onClose()
+        return
+      }
+
+      if (!data || !pluginId) return
       const res = await fetch(`/api/plugins/${encodeURIComponent(pluginId)}/manage`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          name,
-          description,
+          name: name.trim(),
+          description: description.trim() || name.trim(),
           version: version.trim() || undefined,
           surfaceKinds,
           libs,
@@ -289,10 +477,13 @@ export function PluginEditModal({
         return
       }
       onSaved({
+        isNew: false,
         pluginId,
         name: name.trim(),
-        description: description.trim(),
+        description: description.trim() || name.trim(),
         version: result.version,
+        surfaces: surfaceKinds,
+        originSpaceId: data.originSpaceId,
         status: result.status ?? 'approved',
         siteApproved: result.siteApproved === true,
       })
@@ -312,13 +503,15 @@ export function PluginEditModal({
   }
 
   const parsedEmbeds = normalizeEmbedDomains(embedText.split(/[\s,，]+/).filter(Boolean))
+  const effectiveAdmin = isCreate ? isSiteAdmin : Boolean(data?.isSiteAdmin)
+  const ready = isCreate || Boolean(data)
 
   return (
     <div
       className="hc-plib-modal-mask"
       role="dialog"
       aria-modal="true"
-      aria-label="编辑插件"
+      aria-label={isCreate ? '新建插件' : '编辑插件'}
       onClick={(e) => {
         if (e.target === e.currentTarget && !busy) onClose()
       }}
@@ -326,7 +519,7 @@ export function PluginEditModal({
       <div className="hc-card hc-plib-modal hc-pedit-modal">
         <div className="hc-plib-modal-head">
           <div>
-            <strong>{data ? `编辑「${data.name}」` : '加载插件编辑器…'}</strong>
+            <strong>{isCreate ? '新建插件' : data ? `编辑「${data.name}」` : '加载插件编辑器…'}</strong>
             {data ? (
               <span className="hc-hint" style={{ marginLeft: 8 }}>
                 {data.pluginId}
@@ -334,7 +527,7 @@ export function PluginEditModal({
             ) : null}
           </div>
           <div className="hc-plib-modal-controls">
-            {data ? (
+            {ready ? (
               <div className="hc-mode-switch" role="tablist" aria-label="编辑或预览">
                 <button
                   type="button"
@@ -352,6 +545,7 @@ export function PluginEditModal({
                   className={`hc-mode-switch-btn${viewTab === 'preview' ? ' hc-mode-switch-btn-active' : ''}`}
                   onClick={() => {
                     setPreviewConfig(defaultConfigFromSchema(liveSchema))
+                    setPreviewMode(defaultPreviewMode(surfaceKinds))
                     setViewTab('preview')
                   }}
                 >
@@ -373,57 +567,76 @@ export function PluginEditModal({
           <p className="hc-form-error" role="alert">
             {loadError}
           </p>
-        ) : data ? (
+        ) : ready ? (
           <>
             {viewTab === 'edit' ? (
               <div className="hc-pedit-body">
-                {/* Version switcher & rollback */}
-                <div className="hc-pedit-verbar">
-                  <label className="hc-field" style={{ flex: 1, margin: 0 }}>
-                    历史版本（选择可切换加载源码）
-                    <select
-                      className="hc-input"
-                      disabled={loadingVersion || busy}
-                      value={selectedHistoryVer}
-                      onChange={(e) => void loadHistoricalVersion(e.target.value)}
-                    >
-                      {data.versions.map((v) => (
-                        <option key={v.version} value={v.version}>
-                          v{v.version} · {versionTag(v, data.publicVersion)} · {shortDate(v.submittedAt)}
-                          {v.note ? ` · ${v.note}` : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  {selectedHistoryVer && selectedHistoryVer !== data.versions[0]?.version ? (
-                    <button
-                      type="button"
-                      className="hc-text-button"
-                      disabled={busy || loadingVersion}
-                      onClick={() => void handleRollback()}
-                      style={{ alignSelf: 'flex-end', marginBottom: 4 }}
-                    >
-                      一键恢复为 v{selectedHistoryVer}
-                    </button>
-                  ) : null}
-                </div>
+                {isCreate ? (
+                  spaces.length > 0 ? (
+                    <label className="hc-field">
+                      归属空间（创建后立即可在该空间使用）
+                      <select
+                        className="hc-input"
+                        value={originSpaceId}
+                        onChange={(e) => setOriginSpaceId(e.target.value)}
+                      >
+                        {spaces.map((sp) => (
+                          <option key={sp.id} value={sp.id}>
+                            {sp.name}（{SPACE_KIND_LABELS[sp.kind] ?? sp.kind}）
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : null
+                ) : data ? (
+                  <div className="hc-pedit-verbar">
+                    <label className="hc-field" style={{ flex: 1, margin: 0 }}>
+                      历史版本（选择可切换加载源码）
+                      <select
+                        className="hc-input"
+                        disabled={loadingVersion || busy}
+                        value={selectedHistoryVer}
+                        onChange={(e) => void loadHistoricalVersion(e.target.value)}
+                      >
+                        {data.versions.map((v) => (
+                          <option key={v.version} value={v.version}>
+                            v{v.version} · {versionTag(v, data.publicVersion)} · {shortDate(v.submittedAt)}
+                            {v.note ? ` · ${v.note}` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {selectedHistoryVer && selectedHistoryVer !== data.versions[0]?.version ? (
+                      <button
+                        type="button"
+                        className="hc-text-button"
+                        disabled={busy || loadingVersion}
+                        onClick={() => void handleRollback()}
+                        style={{ alignSelf: 'flex-end', marginBottom: 4 }}
+                      >
+                        一键恢复为 v{selectedHistoryVer}
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
 
                 <div className="hc-layer-item-grid">
                   <label className="hc-field">
                     插件名称
                     <input
                       className="hc-input"
+                      placeholder="例如：极光星空、番茄钟"
                       value={name}
                       maxLength={40}
                       onChange={(e) => setName(e.target.value)}
                     />
                   </label>
                   <label className="hc-field">
-                    新版本号（如 1.0.0）
+                    {isCreate ? '初始版本号（如 0.1.0）' : '新版本号（如 1.0.0）'}
                     <input
                       className="hc-input"
                       value={version}
-                      placeholder={data.suggestedNextVersion}
+                      placeholder={isCreate ? '0.1.0' : data?.suggestedNextVersion ?? '0.1.1'}
                       onChange={(e) => setVersion(e.target.value)}
                     />
                   </label>
@@ -433,6 +646,7 @@ export function PluginEditModal({
                   插件描述
                   <input
                     className="hc-input"
+                    placeholder="一句话介绍这个插件的效果或用途"
                     value={description}
                     maxLength={140}
                     onChange={(e) => setDescription(e.target.value)}
@@ -473,7 +687,7 @@ export function PluginEditModal({
                     版本说明（可选）
                     <input
                       className="hc-input"
-                      placeholder="例如：优化浅色模式配色与动画帧率"
+                      placeholder="例如：支持浅色与深色自动切换"
                       value={note}
                       maxLength={200}
                       onChange={(e) => setNote(e.target.value)}
@@ -582,10 +796,10 @@ export function PluginEditModal({
                 >
                   <CommunityPluginFrame
                     html={code}
-                    title={name || data.name}
+                    title={name || data?.name || '插件预览'}
                     allowApi={false}
                     mode={previewMode}
-                    libSources={data.libSources}
+                    libSources={data?.libSources ?? []}
                     embedDomains={parsedEmbeds}
                     instanceConfig={previewConfig}
                     hostTheme={previewTheme}
@@ -635,14 +849,18 @@ export function PluginEditModal({
                 <input
                   type="checkbox"
                   checked={publishPublic}
-                  disabled={!data.isSiteAdmin && data.hasPendingVersion}
+                  disabled={!effectiveAdmin && Boolean(data?.hasPendingVersion)}
                   onChange={(e) => setPublishPublic(e.target.checked)}
                 />
-                {data.isSiteAdmin
-                  ? '保存并同步更新公共插件库版本'
-                  : data.hasPendingVersion
+                {effectiveAdmin
+                  ? isCreate
+                    ? '创建并直接上架公共插件库'
+                    : '保存并同步更新公共插件库版本'
+                  : data?.hasPendingVersion
                     ? '已有版本待审核（仅保存至原空间）'
-                    : '同时提交此版本到公共插件库审核'}
+                    : isCreate
+                      ? '创建后同时提交到公共插件库审核'
+                      : '同时提交此版本到公共插件库审核'}
               </label>
 
               <div className="hc-plib-actions">
@@ -655,7 +873,11 @@ export function PluginEditModal({
                   disabled={busy || loadingVersion}
                   onClick={() => void handleSave()}
                 >
-                  {busy ? '保存中…' : `保存为 v${version.trim() || data.suggestedNextVersion}`}
+                  {busy
+                    ? '保存中…'
+                    : isCreate
+                      ? `创建 v${version.trim() || '0.1.0'}`
+                      : `保存为 v${version.trim() || data?.suggestedNextVersion || '0.1.1'}`}
                 </button>
               </div>
             </div>

@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation'
 import { optionalUser } from '@/lib/session'
 import { ensureExploreSpace } from '@/lib/communities'
-import { loadCommunityPluginRuntime } from '@/lib/plugins/host'
+import { loadCommunityManifest, loadCommunityPluginRuntime } from '@/lib/plugins/host'
 import { BackLink } from '@/components/BackLink'
 import CommunityPluginFrame from '@/components/CommunityPluginFrame'
 
@@ -13,8 +13,14 @@ export default async function ExplorePluginPage({
 }) {
   const [user, { pluginId }] = await Promise.all([optionalUser(), params])
   const space = await ensureExploreSpace()
-  const rt = await loadCommunityPluginRuntime(space.id, pluginId)
+  const [rt, manifest] = await Promise.all([
+    loadCommunityPluginRuntime(space.id, pluginId),
+    loadCommunityManifest(space.id),
+  ])
   if (!rt) notFound()
+  const moduleConfig =
+    manifest.portal?.modules?.find((m) => m.pluginId === pluginId)?.config ?? {}
+  const mergedConfig = { ...rt.install.config, ...moduleConfig }
 
   return (
     <section>
@@ -33,7 +39,7 @@ export default async function ExplorePluginPage({
         mode="page"
         libSources={rt.libSources}
         embedDomains={rt.plugin.embedDomains}
-        instanceConfig={rt.install.config}
+        instanceConfig={mergedConfig}
       />
     </section>
   )

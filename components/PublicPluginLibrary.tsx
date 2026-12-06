@@ -126,7 +126,8 @@ export function PublicPluginLibrary({
   const [selectedSpaceId, setSelectedSpaceId] = useState<string>(initialSpaces[0]?.id ?? '')
   const [publicList, setPublicList] = useState<PublicPluginItem[]>(publicPlugins)
   const [authored, setAuthored] = useState<AuthoredPluginItem[]>(initialAuthored)
-  const [editingPluginId, setEditingPluginId] = useState<string | null>(null)
+  // `undefined` = closed, `null` = create new plugin, `string` = edit existing pluginId
+  const [editingPluginId, setEditingPluginId] = useState<string | null | undefined>(undefined)
 
   const [busyKey, setBusyKey] = useState<string>('')
   const [notice, setNotice] = useState<{
@@ -567,17 +568,43 @@ export function PublicPluginLibrary({
         </>
       ) : (
         <div className="hc-plib-mine">
+          {spaces.length > 0 ? (
+            <div className="hc-plib-filter-row" style={{ marginBottom: 10 }}>
+              <span className="hc-hint" style={{ margin: 0 }}>
+                在这里新建、编辑或将你的空间插件分享到公共插件库。
+              </span>
+              <button
+                type="button"
+                className="hc-button hc-button-sm"
+                onClick={() => setEditingPluginId(null)}
+              >
+                + 新建插件
+              </button>
+            </div>
+          ) : null}
+
           {authored.length === 0 ? (
             <section className="hc-card hc-plib-empty">
               <p style={{ margin: '0 0 8px', fontWeight: 600 }}>还没有自己创作的插件</p>
               <p className="hc-hint" style={{ margin: '0 0 12px' }}>
-                进入你的家或社区的「装扮与插件」，直接在页面底部告诉 AI 想做什么，就会自动出现在这里。
+                可以直接点下方新建插件编写源码，或在你的家与社区装扮页用 AI 实时生成。
               </p>
-              {spaces[0] ? (
-                <Link className="hc-button" href={spaces[0].studioUrl}>
-                  去「{spaces[0].name}」创作 →
-                </Link>
-              ) : null}
+              <div className="hc-plib-actions" style={{ justifyContent: 'center', borderTop: 0 }}>
+                {spaces.length > 0 ? (
+                  <button
+                    type="button"
+                    className="hc-button"
+                    onClick={() => setEditingPluginId(null)}
+                  >
+                    + 新建插件
+                  </button>
+                ) : null}
+                {spaces[0] ? (
+                  <Link className="hc-text-button" href={spaces[0].studioUrl}>
+                    去「{spaces[0].name}」用 AI 创作 →
+                  </Link>
+                ) : null}
+              </div>
             </section>
           ) : (
             <div className="hc-plib-mine-list">
@@ -675,13 +702,6 @@ export function PublicPluginLibrary({
               })}
             </div>
           )}
-
-          <p className="hc-hint" style={{ marginTop: 12 }}>
-            想直接手写完整 HTML 投稿？也可以前往{' '}
-            <Link className="hc-link" href="/me/plugins">
-              经典源码投稿页 →
-            </Link>
-          </p>
         </div>
       )}
 
@@ -847,46 +867,82 @@ export function PublicPluginLibrary({
           </div>
         </div>
       ) : null}
-      {editingPluginId ? (
+      {editingPluginId !== undefined ? (
         <PluginEditModal
           pluginId={editingPluginId}
-          onClose={() => setEditingPluginId(null)}
+          spaces={spaces}
+          defaultSpaceId={selectedSpace?.id ?? ''}
+          isSiteAdmin={isSiteAdmin}
+          onClose={() => setEditingPluginId(undefined)}
           onSaved={(saved) => {
-            setAuthored((prev) =>
-              prev.map((row) => {
-                if (row.id !== saved.pluginId) return row
-                return {
-                  ...row,
+            if (saved.isNew) {
+              const origin = spaces.find((s) => s.id === saved.originSpaceId)
+              setAuthored((prev) => [
+                {
+                  id: saved.pluginId,
                   name: saved.name,
                   description: saved.description,
-                  localVersion: saved.status === 'approved' ? saved.version : row.localVersion,
-                  publicVersion: saved.siteApproved ? saved.version : row.publicVersion,
-                  pendingVersion: saved.status === 'pending' ? saved.version : row.pendingVersion,
-                  hasUnpublishedLocal: Boolean(
-                    row.publicVersion && !saved.siteApproved && saved.status === 'approved',
-                  ),
-                }
-              }),
-            )
-            setPublicList((prev) =>
-              prev.map((row) =>
-                row.id !== saved.pluginId
-                  ? row
-                  : {
-                      ...row,
-                      name: saved.name,
-                      description: saved.description,
-                      ...(saved.siteApproved ? { version: saved.version, updatedAt: Date.now() } : {}),
-                    },
-              ),
-            )
+                  surfaces: saved.surfaces,
+                  originSpaceId: saved.originSpaceId,
+                  originSpaceName: origin?.name ?? '',
+                  originStudioUrl: origin?.studioUrl ?? '/me',
+                  publishTier: saved.siteApproved ? 'site' : 'space',
+                  localVersion: saved.version,
+                  publicVersion: saved.siteApproved ? saved.version : '',
+                  pendingVersion: saved.status === 'pending' ? saved.version : '',
+                  lastRejectedNote: '',
+                  hasUnpublishedLocal: false,
+                  delisted: false,
+                  installCount: 1,
+                  createdAt: Date.now(),
+                },
+                ...prev,
+              ])
+            } else {
+              setAuthored((prev) =>
+                prev.map((row) => {
+                  if (row.id !== saved.pluginId) return row
+                  return {
+                    ...row,
+                    name: saved.name,
+                    description: saved.description,
+                    surfaces: saved.surfaces,
+                    localVersion: saved.status === 'approved' ? saved.version : row.localVersion,
+                    publicVersion: saved.siteApproved ? saved.version : row.publicVersion,
+                    pendingVersion: saved.status === 'pending' ? saved.version : row.pendingVersion,
+                    hasUnpublishedLocal: Boolean(
+                      row.publicVersion && !saved.siteApproved && saved.status === 'approved',
+                    ),
+                  }
+                }),
+              )
+              setPublicList((prev) =>
+                prev.map((row) =>
+                  row.id !== saved.pluginId
+                    ? row
+                    : {
+                        ...row,
+                        name: saved.name,
+                        description: saved.description,
+                        surfaces: saved.surfaces,
+                        ...(saved.siteApproved ? { version: saved.version, updatedAt: Date.now() } : {}),
+                      },
+                ),
+              )
+            }
             setNotice({
               kind: 'ok',
-              text: saved.siteApproved
-                ? `已保存并更新「${saved.name}」公共版至 v${saved.version}`
-                : saved.status === 'pending'
-                  ? `已保存「${saved.name}」v${saved.version} 并提交公共库审核`
-                  : `已保存「${saved.name}」v${saved.version}`,
+              text: saved.isNew
+                ? saved.siteApproved
+                  ? `已创建「${saved.name}」v${saved.version} 并上架公共插件库`
+                  : saved.status === 'pending'
+                    ? `已创建「${saved.name}」v${saved.version} 并提交公共库审核`
+                    : `已创建「${saved.name}」v${saved.version}`
+                : saved.siteApproved
+                  ? `已保存并更新「${saved.name}」公共版至 v${saved.version}`
+                  : saved.status === 'pending'
+                    ? `已保存「${saved.name}」v${saved.version} 并提交公共库审核`
+                    : `已保存「${saved.name}」v${saved.version}`,
             })
             router.refresh()
           }}
