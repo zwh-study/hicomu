@@ -7,6 +7,8 @@ import {
   installPlugin,
   setJoinPlugin,
   setPluginEnabled,
+  uninstallPlugin,
+  upgradePlugin,
 } from '../../../../../lib/plugins/host'
 
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
@@ -50,6 +52,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     pluginId?: string
     enabled?: boolean
     install?: boolean
+    uninstall?: boolean
+    upgrade?: boolean
     joinPluginId?: string
   }
   try {
@@ -91,6 +95,21 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         targetId: body.pluginId,
       })
       return json({ ok: true, installed: body.pluginId })
+    }
+    if (body.uninstall === true) {
+      await uninstallPlugin(id, body.pluginId, user.username)
+      return json({ ok: true, uninstalled: body.pluginId })
+    }
+    if (body.upgrade === true) {
+      const version = await upgradePlugin(id, body.pluginId)
+      await appendCommunityAudit(id, {
+        actor: user.username,
+        action: 'plugin.upgrade',
+        targetType: 'plugin',
+        targetId: body.pluginId,
+        meta: { version },
+      })
+      return json({ ok: true, version })
     }
     if (typeof body.enabled !== 'boolean') return apiError('invalid_input', '缺少字段', 400)
     await setPluginEnabled(id, body.pluginId, body.enabled)

@@ -24,6 +24,8 @@ export const MAX_TOTAL_STREAM_ITEMS = 120
 
 export const MODULE_ID_RE = /^[a-zA-Z0-9-]{1,64}$/
 const PLUGIN_ID_RE = /^[a-z0-9-]{1,32}$/
+/** Same shape as lib/plugin-catalog's community ids; kept local so this file stays pure. */
+const COMMUNITY_PLUGIN_ID_RE = /^cp-[a-f0-9]{12}$/
 const STREAM_PLUGIN_IDS = new Set(['feed', 'blog', 'qa', 'programs'])
 
 export function isPortalPreset(value: unknown): value is PortalPreset {
@@ -124,7 +126,9 @@ export function modulePluginIds(): string[] {
 }
 
 export function isValidModulePlugin(pluginId: string): boolean {
-  return PLUGIN_ID_RE.test(pluginId) && Boolean(officialPlugins[pluginId]) && pluginHasModule(officialPlugins[pluginId])
+  if (!PLUGIN_ID_RE.test(pluginId)) return false
+  if (COMMUNITY_PLUGIN_ID_RE.test(pluginId)) return true
+  return Boolean(officialPlugins[pluginId]) && pluginHasModule(officialPlugins[pluginId])
 }
 
 /**

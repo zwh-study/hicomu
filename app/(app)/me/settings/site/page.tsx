@@ -1,17 +1,43 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
-import { isSiteAdmin, listSiteAdmins } from '@/lib/users'
+import { isSiteAdmin, listSiteAdmins, loadUsers } from '@/lib/users'
 import { listSiteInvites } from '@/lib/site-invites'
+import { loadSpaces } from '@/lib/communities'
+import {
+  currentApprovedVersion,
+  listCommunityPluginRecords,
+} from '@/lib/community-plugins'
 import { BackLink } from '@/components/BackLink'
 import { SiteAdminPanel } from '@/components/SiteAdminPanel'
+import { PluginReviewPanel } from '@/components/PluginReviewPanel'
 
 /** Site management: invite codes for every site admin, admin editing for the owner. */
 export default async function SiteSettingsPage() {
   const user = await requireUser()
   if (!isSiteAdmin(user)) notFound()
 
-  const [invites, admins] = await Promise.all([listSiteInvites(), listSiteAdmins()])
+  const [invites, admins, records, spaces, users] = await Promise.all([
+    listSiteInvites(),
+    listSiteAdmins(),
+    listCommunityPluginRecords(),
+    loadSpaces(),
+    loadUsers(),
+  ])
+  const spaceNames = new Map(spaces.map((space) => [space.id, space.name] as const))
+  const userNames = new Map(users.map((entry) => [entry.username, entry.displayName] as const))
+  const pluginRows = records.map((record) => ({
+    id: record.id,
+    name: record.manifest.name,
+    description: record.manifest.description,
+    authorName: userNames.get(record.authorUsername) ?? record.authorUsername,
+    originName: spaceNames.get(record.originSpaceId) ?? '',
+    approvedVersion: currentApprovedVersion(record)?.version ?? '',
+    pending: record.versions
+      .filter((version) => version.status === 'pending')
+      .map((version) => ({ version: version.version, submittedAt: version.submittedAt })),
+    delisted: Boolean(record.delistedAt),
+  }))
   return (
     <section>
       <div className="hc-page-head">
@@ -25,6 +51,7 @@ export default async function SiteSettingsPage() {
           打开探索页设置 →
         </Link>
       </section>
+      <PluginReviewPanel rows={pluginRows} />
       <SiteAdminPanel
         viewer={{
           username: user.username,

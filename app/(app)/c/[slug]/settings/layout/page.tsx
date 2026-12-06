@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
 import { getCommunityBySlug, getMembership, loadMembers } from '@/lib/communities'
 import { loadCommunityManifest } from '@/lib/plugins/host'
+import { approvedCommunityPluginMap, listApprovedCommunityPlugins } from '@/lib/community-plugins'
 import { moduleCatalogFor } from '@/lib/plugin-catalog'
 import { loadPortalStreams, resolvePortalModules } from '@/lib/portal'
 import { BackLink } from '@/components/BackLink'
@@ -22,8 +23,12 @@ export default async function CommunityLayoutPage({ params }: { params: Promise<
   if (!membership || (membership.role !== 'owner' && membership.role !== 'admin')) notFound()
 
   const manifest = await loadCommunityManifest(community.id)
+  const [communityPlugins, approvedPlugins] = await Promise.all([
+    approvedCommunityPluginMap(),
+    listApprovedCommunityPlugins(),
+  ])
   const members = await loadMembers(community.id)
-  const modules = resolvePortalModules(manifest, [], 'community')
+  const modules = resolvePortalModules(manifest, [], 'community', communityPlugins)
   const streams = await loadPortalStreams({
     community,
     viewer: user,
@@ -33,7 +38,7 @@ export default async function CommunityLayoutPage({ params }: { params: Promise<
   const blogEnabled = manifest.plugins.some((install) => install.id === 'blog' && install.enabled)
   const basePath = `/c/${community.slug}`
 
-  const modulePlugins = moduleCatalogFor('community')
+  const modulePlugins = moduleCatalogFor('community', approvedPlugins)
   const installedIds = manifest.plugins.map((install) => install.id)
   const enabledIds = manifest.plugins
     .filter((install) => install.enabled)

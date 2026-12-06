@@ -4,8 +4,8 @@ import { optionalUser } from '@/lib/session'
 import { getPrefs } from '@/lib/prefs'
 import { ensureExploreSpace } from '@/lib/communities'
 import { loadCommunityManifest } from '@/lib/plugins/host'
-import { resolvePortalModules } from '@/lib/portal'
-import { listPublicExplore } from '@/lib/explore'
+import { resolvePortalModules, type PortalStream } from '@/lib/portal'
+import { exploreStreamItems, listPublicExplore } from '@/lib/explore'
 import { isSiteAdmin } from '@/lib/users'
 import { PortalModules } from '@/components/PortalModules'
 
@@ -41,6 +41,17 @@ export default async function ExplorePage() {
   const manifest = await loadCommunityManifest(space.id)
   const modules = resolvePortalModules(manifest, [], 'explore')
   const items = await listPublicExplore(20)
+  // The explore feed renders with the same card/stream components as a community:
+  // one Space model, one visual language. The adapter only bridges the data shapes.
+  const streams: PortalStream[] = modules
+    .filter((module) => module.mode === 'explore')
+    .map((module) => ({
+      moduleId: module.id,
+      pluginId: 'explore',
+      pluginName: module.title ?? '公开内容',
+      route: '',
+      items: exploreStreamItems(items).slice(0, module.limit),
+    }))
   const themeStyle = {
     '--hc-primary': space.theme.primary,
     '--hc-radius': `${space.theme.radius}px`,
@@ -72,12 +83,10 @@ export default async function ExplorePage() {
       <PortalModules
         space={space}
         modules={modules}
-        streams={[]}
+        streams={streams}
         basePath="/explore"
         blogEnabled={false}
         canWrite={false}
-        exploreItems={items}
-        exploreViewer={Boolean(user)}
       />
     </section>
   )

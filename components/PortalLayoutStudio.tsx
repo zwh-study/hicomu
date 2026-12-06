@@ -34,7 +34,6 @@ import type {
   SpaceKind,
   User,
 } from '@/lib/types'
-import type { ExploreItem } from '@/lib/explore'
 import type { PortalStream } from '@/lib/portal'
 import type { ResolvedPortalModule } from '@/lib/portal-config'
 import { PortalModuleView } from './PortalModules'
@@ -106,8 +105,6 @@ export function PortalLayoutStudio({
   installedIds,
   enabledIds,
   streams,
-  exploreItems,
-  exploreViewer,
 }: {
   /** `/api/communities/<id>`, `/api/homes/<id>` or `/api/explore`. */
   apiBase: string
@@ -125,9 +122,6 @@ export function PortalLayoutStudio({
   enabledIds: string[]
   /** Server slices for the saved list; new modules show an empty block until refresh. */
   streams: PortalStream[]
-  /** Public items for the site-wide explore stream preview. */
-  exploreItems?: ExploreItem[]
-  exploreViewer?: boolean
 }) {
   const [modules, setModules] = useState<PortalModule[]>(initialModules)
   const [preset, setPreset] = useState<PortalPreset | undefined>(initialPreset)
@@ -683,8 +677,6 @@ export function PortalLayoutStudio({
                   blogEnabled={blogEnabled}
                   canWrite={false}
                   showEmpty
-                  exploreItems={exploreItems}
-                  exploreViewer={exploreViewer}
                 />
 
                 {editingId === module.id ? (

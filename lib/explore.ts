@@ -6,6 +6,7 @@ import { getEnabledPlugins } from './plugins/host'
 import { exploredPrograms, loadPrograms, type MiniProgram } from './programs'
 import { PROGRAM_DEFAULT_CATEGORY } from './program-categories'
 import { findUser } from './users'
+import type { PortalStreamItem } from './portal'
 import type { Content } from './types'
 
 export interface ExploreItem {
@@ -148,4 +149,35 @@ export async function listPublicExplore(limit = 30): Promise<ExploreItem[]> {
   }
 
   return items.sort((left, right) => right.createdAt - left.createdAt).slice(0, limit)
+}
+
+/**
+ * Explore items as portal-stream rows.
+ *
+ * 探索 is a Space of its own kind, so it should render with the SAME cards, spacing and
+ * grid rules as a community's streams. `PortalCard` and `StreamSection` are the single
+ * visual language; this adapter is the only place that knows explore has its own item
+ * shape. The community name is the identity on the card (the author stays hidden for
+ * programs, and a public post already shows its author inside the card meta).
+ */
+export function exploreStreamItems(items: ExploreItem[]): PortalStreamItem[] {
+  return items.map((item) => ({
+    id: item.id,
+    pluginId: item.pluginId,
+    ...(item.title ? { title: item.title } : {}),
+    excerpt: item.excerpt,
+    media: item.cover ? [item.cover] : [],
+    createdAt: item.createdAt,
+    // A program's public face is its community, not its author; its "author" cell reads
+    // as the plugin kind so the card does not print the community name twice.
+    authorName: item.program ? '小程序' : item.authorName,
+    authorColor: item.program ? item.spaceAvatarColor : item.authorColor,
+    authorImage: item.program ? null : item.authorImage,
+    anonymous: false,
+    mine: false,
+    href: item.href,
+    // The card's meta line names the source community for every kind.
+    categoryLabel: item.spaceName,
+    visibility: 'public' as const,
+  }))
 }

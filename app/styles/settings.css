@@ -1,0 +1,147 @@
+/* ---- Personal Landing, Profile & Community Settings Dashboard ---- */
+
+/* ---- Me Landing & Profile ---- */
+.hc-me-head { display: flex; align-items: center; gap: 15px; margin-bottom: 20px; }
+.hc-me-avatar { width: 58px; height: 58px; border-radius: 18px; font-size: 22px; }
+.hc-me-identity { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.hc-me-name { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.015em; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hc-me-username { font-size: 13px; color: var(--hc-ink-2); }
+.hc-me-prefs {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--hc-ink-3);
+  max-width: 48%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hc-me-foot { margin-top: 24px; text-align: center; }
+.hc-logout { font-size: 14px; }
+.hc-logout:disabled { opacity: .5; cursor: default; }
+.hc-friend-id { margin-left: 6px; font-size: 12px; color: var(--hc-ink-3); font-weight: 400; }
+
+.hc-profile-avatar-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.hc-profile-avatar-actions { display: flex; gap: 10px; align-items: center; }
+.hc-profile-color-row { display: flex; align-items: center; gap: 10px; }
+
+.hc-slug-row { display: flex; align-items: center; gap: 6px; }
+.hc-slug-prefix { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--hc-ink-2); flex: none; }
+.hc-slug-row .hc-input { flex: 1; min-width: 0; }
+
+/* ---- Community Settings Dense Dashboard ---- */
+.hc-settings { column-count: 1; column-gap: 12px; }
+.hc-settings .hc-card {
+  padding: 14px 15px;
+  margin: 0 0 12px;
+  break-inside: avoid;
+  border-radius: calc(var(--hc-radius) * .78);
+}
+.hc-settings .hc-section-title { margin: 0 0 10px; font-size: 14px; line-height: 1.3; font-weight: 700; }
+.hc-settings .hc-field { gap: 4px; margin-bottom: 8px; font-size: 12.5px; }
+.hc-settings .hc-input,
+.hc-settings .hc-textarea { padding: 7px 10px; border-radius: 9px; font-size: 13px; }
+.hc-settings .hc-textarea { min-height: 68px; }
+.hc-settings .hc-hint { margin: 4px 0 0; font-size: 11.5px; line-height: 1.5; }
+.hc-settings .hc-button { padding: 7px 13px; font-size: 13px; border-radius: 9px; }
+.hc-settings .hc-card .hc-button { border: 0; cursor: pointer; }
+.hc-settings .hc-card .hc-button:disabled { opacity: .48; cursor: default; }
+
+@media (pointer: coarse) {
+  .hc-settings .hc-input,
+  .hc-settings .hc-textarea { font-size: 16px; }
+}
+
+.hc-settings .hc-invite-row,
+.hc-settings .hc-member-row,
+.hc-settings .hc-report-row,
+.hc-settings .hc-join-request-row,
+.hc-settings .hc-portal-settings-row,
+.hc-settings .hc-plugin-row { padding: 6px 0; gap: 6px 8px; }
+.hc-settings .hc-invite-meta,
+.hc-settings .hc-report-meta,
+.hc-settings .hc-member-username { font-size: 11.5px; }
+.hc-settings .hc-role-select { padding: 4px 7px; font-size: 12px; }
+.hc-settings .hc-join-request-message { font-size: 12px; }
+.hc-settings .hc-portal-settings-name { font-weight: 600; }
+.hc-settings .hc-portal-settings-row .hc-portal-mode { padding: 4px 7px; font-size: 12px; }
+.hc-settings .hc-portal-limit .hc-input { padding: 4px 7px; }
+.hc-settings .hc-color-row { gap: 8px; }
+.hc-settings .hc-color-input { width: 38px; height: 28px; }
+.hc-settings .hc-plugin-label { min-width: 120px; }
+
+@container hc-app (min-width: 900px) {
+  .hc-settings { column-count: 2; }
+  .hc-settings .hc-plain-list { max-height: 280px; overflow-y: auto; overscroll-behavior: contain; }
+  .hc-settings .hc-settings-scroll { max-height: 220px; overflow-y: auto; overscroll-behavior: contain; }
+}
+
+/* Keep explicit visible thin scrollbar on scrollable settings lists (do not set scrollbar-width). */
+.hc-settings .hc-plain-list::-webkit-scrollbar,
+.hc-settings .hc-settings-scroll::-webkit-scrollbar { width: 6px; }
+.hc-settings .hc-plain-list::-webkit-scrollbar-thumb,
+.hc-settings .hc-settings-scroll::-webkit-scrollbar-thumb { border-radius: 3px; background: rgba(15, 23, 42, .24); }
+.hc-settings .hc-plain-list::-webkit-scrollbar-track,
+.hc-settings .hc-settings-scroll::-webkit-scrollbar-track { background: transparent; }
+.hc-app[data-theme="dark"] .hc-settings .hc-plain-list::-webkit-scrollbar-thumb,
+.hc-app[data-theme="dark"] .hc-settings .hc-settings-scroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .28); }
+
+.hc-color-row { display: flex; align-items: center; gap: 10px; }
+.hc-color-input {
+  width: 44px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--hc-border-strong);
+  border-radius: 8px;
+  background: none;
+  cursor: pointer;
+}
+.hc-color-value { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; color: var(--hc-ink-2); }
+
+.hc-invite-row,
+.hc-member-row,
+.hc-report-row,
+.hc-join-request-row,
+.hc-plugin-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--hc-border);
+}
+.hc-invite-row:first-child,
+.hc-member-row:first-child,
+.hc-report-row:first-child,
+.hc-join-request-row:first-child,
+.hc-plugin-row:first-of-type { border-top: 0; }
+
+.hc-invite-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; letter-spacing: 1px; }
+.hc-invite-meta,
+.hc-report-meta { font-size: 12px; color: var(--hc-ink-3); }
+.hc-invite-row .hc-text-button,
+.hc-member-row .hc-text-button,
+.hc-report-row .hc-text-button,
+.hc-join-request-row .hc-text-button { margin-left: auto; }
+.hc-join-request-message { flex: 1 1 100%; min-width: 0; font-size: 13px; color: var(--hc-ink-2); word-break: break-word; }
+
+.hc-plugin-label { flex: 1; min-width: 160px; }
+.hc-portal-settings-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--hc-border);
+}
+.hc-portal-settings-row:first-child { border-top: 0; }
+.hc-portal-settings-name { flex: 1; min-width: 120px; font-weight: 600; }
+.hc-portal-mode { width: auto; margin: 0; padding: 4px 8px; font-size: 13px; }
+.hc-portal-limit { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--hc-ink-2); }
+.hc-portal-limit .hc-input { width: 64px; margin: 0; padding: 4px 8px; }
+
+.hc-member-identity { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.hc-member-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hc-member-username { font-size: 12px; color: var(--hc-ink-3); }
+.hc-member-role { font-size: 12px; color: var(--hc-ink-2); flex: none; }
+.hc-role-select { width: auto; margin: 0; padding: 4px 8px; font-size: 13px; border-radius: 8px; }
+.hc-report-reason { flex: 1; min-width: 0; word-break: break-word; }

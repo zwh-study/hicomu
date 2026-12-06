@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
-import { getCommunityBySlug, getMembership, loadMembers } from '@/lib/communities'
+import { getCommunityBySlug, getMembership, loadMembers, loadSpaces } from '@/lib/communities'
+import { listApprovedCommunityPluginEntries } from '@/lib/community-plugins'
 import { listInvites, listJoinRequests } from '@/lib/joins'
 import { joinPluginId, loadCommunityManifest } from '@/lib/plugins/host'
 import { listReports } from '@/lib/reports'
@@ -46,6 +47,29 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
     displayName: users.get(request.username)?.displayName ?? request.username,
   }))
 
+  // Community plugin library: approved, site-reviewed plugins that any community may
+  // install. Official plugins keep their existing module/join entry points.
+  const [entries, spaces] = await Promise.all([
+    listApprovedCommunityPluginEntries(),
+    loadSpaces(),
+  ])
+  const spaceNames = new Map(spaces.map((space) => [space.id, space.name] as const))
+  const pluginLibrary = entries.map(({ manifest: plugin, originSpaceId, authorUsername }) => {
+    const install = manifest.plugins.find((item) => item.id === plugin.id)
+    return {
+      id: plugin.id,
+      name: plugin.name,
+      description: plugin.description,
+      version: plugin.version,
+      authorName: users.get(authorUsername)?.displayName ?? authorUsername,
+      originName: spaceNames.get(originSpaceId) ?? '',
+      installed: Boolean(install),
+      enabled: install?.enabled ?? false,
+      installedVersion: install?.version ?? '',
+      updatable: Boolean(install) && install?.version !== plugin.version,
+    }
+  })
+
   return (
     <section>
       <div className="hc-page-head">
@@ -61,6 +85,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
         members={members}
         reports={await listReports(community.id)}
         siteAdmin={isSiteAdmin(user)}
+        pluginLibrary={pluginLibrary}
       />
     </section>
   )

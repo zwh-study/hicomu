@@ -1,13 +1,11 @@
 import Link from 'next/link'
 import type { Space, User } from '@/lib/types'
-import type { ExploreItem } from '@/lib/explore'
 import type { ResolvedPortalModule } from '@/lib/portal-config'
 import type { PortalStream, PortalStreamItem } from '@/lib/portal'
 import { SpaceHeader } from './SpaceHeader'
 import { TextBlock } from './TextBlock'
 import { ImageBlock } from './ImageBlock'
 import { MusicBlock } from './MusicBlock'
-import { PublicFeed } from './PublicFeed'
 import { Avatar } from './Avatar'
 import { PortalCard } from './PortalCard'
 import { programIconText, programTileColor } from '@/lib/program-display'
@@ -217,8 +215,6 @@ export function PortalModuleView({
   canWrite,
   /** The studio shows an empty block so a freshly added module is visible. */
   showEmpty = false,
-  exploreItems,
-  exploreViewer,
 }: {
   space: Space
   module: ResolvedPortalModule
@@ -230,10 +226,6 @@ export function PortalModuleView({
   blogEnabled: boolean
   canWrite: boolean
   showEmpty?: boolean
-  /** Public items for the site-wide explore stream module. */
-  exploreItems?: ExploreItem[]
-  /** Whether the explore feed may show "进入社区" links (false for guests). */
-  exploreViewer?: boolean
 }) {
   if (module.mode === 'header') {
     return (
@@ -268,16 +260,17 @@ export function PortalModuleView({
     return <MusicBlock spaceId={space.id} initialConfig={module.config} showEmpty={showEmpty} />
   }
   if (module.mode === 'explore') {
+    // The site-wide feed is a normal stream: same section header, same cards, same
+    // 1/2/3-column rhythm as every community module. Its rows come from
+    // `exploreStreamItems` (adapter in lib/explore.ts).
     return (
-      <section className="hc-portal-section">
-        <header className="hc-portal-section-head">
-          <h2>{moduleHeading(module)}</h2>
-        </header>
-        <PublicFeed
-          items={(exploreItems ?? []).slice(0, module.limit)}
-          viewer={Boolean(exploreViewer)}
-        />
-      </section>
+      <StreamSection
+        stream={stream ?? { moduleId: module.id, pluginId: 'explore', pluginName: moduleHeading(module), route: '', items: [] }}
+        space={space}
+        title={moduleHeading(module)}
+        basePath={basePath}
+        layout={streamLayout(module)}
+      />
     )
   }
   if (module.mode === 'entry') {
@@ -342,8 +335,6 @@ export function PortalModules({
   owner,
   blogEnabled,
   canWrite,
-  exploreItems,
-  exploreViewer,
 }: {
   space: Space
   modules: ResolvedPortalModule[]
@@ -354,8 +345,6 @@ export function PortalModules({
   owner?: User | null
   blogEnabled: boolean
   canWrite: boolean
-  exploreItems?: ExploreItem[]
-  exploreViewer?: boolean
 }) {
   return (
     <>
@@ -370,8 +359,6 @@ export function PortalModules({
           owner={owner}
           blogEnabled={blogEnabled}
           canWrite={canWrite}
-          exploreItems={exploreItems}
-          exploreViewer={exploreViewer}
         />
       ))}
     </>

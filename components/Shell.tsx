@@ -17,9 +17,9 @@ import { ScrollRestoration } from './ScrollRestoration'
 import { RefreshOnReturn } from './RefreshOnReturn'
 
 // Fallbacks used outside a themed community (消息 / 我的 / ingress).
-const PERSONAL_BG = { light: '#f5f7fb', dark: '#0f172a' }
-const PERSONAL_SURFACE = { light: '#ffffff', dark: '#1e293b' }
-const PERSONAL_TEXT = { light: '#1f2937', dark: '#e2e8f0' }
+const PERSONAL_BG = { light: '#f7f8fa', dark: '#090d16' }
+const PERSONAL_SURFACE = { light: '#ffffff', dark: '#141b2b' }
+const PERSONAL_TEXT = { light: '#141820', dark: '#eef2f9' }
 
 type CssVars = React.CSSProperties & Record<`--hc-${string}`, string>
 

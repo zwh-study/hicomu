@@ -280,6 +280,8 @@ export function resolvePortalModules(
   manifest: SpaceManifest,
   hiddenModules: string[] = [],
   kind: ResolvedPortalModuleKind = 'community',
+  /** Approved community plugins (already filtered to this space's kind by the caller). */
+  communityPlugins?: Map<string, PluginManifest>,
 ): ResolvedPortalModule[] {
   const stored = isStoredPortal(manifest.portal) ? normalizePortalConfig(manifest.portal) : null
   const source = stored?.modules ?? legacyPortalModules(manifest, kind)
@@ -295,7 +297,7 @@ export function resolvePortalModules(
     // The header predates its plugin install; a legacy page must keep its identity even
     // before the owner saves once. Other module types require a real install.
     if (!install && module.pluginId !== 'space-header') return
-    const plugin = officialPlugins[module.pluginId]
+    const plugin = officialPlugins[module.pluginId] ?? communityPlugins?.get(module.pluginId)
     if (!plugin || !pluginHasModule(plugin)) return
     const modes = moduleModesFor(module.pluginId)
     const mode: PortalModuleMode = modes.includes(module.mode) ? module.mode : modes[0]

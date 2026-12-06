@@ -38,6 +38,13 @@ export const p = {
   /** Q&A personal follows and the per-user seen watermark. */
   spaceQaSocial: (spaceId: string) => path.join(dataDir(), 'spaces', spaceId, 'qa-social.json'),
   spaceAudit: (spaceId: string) => path.join(dataDir(), 'spaces', spaceId, 'audit.jsonl'),
+  /** One KV namespace per space × community plugin (quota enforced by lib/plugin-store). */
+  spacePluginStore: (spaceId: string, pluginId: string) =>
+    path.join(dataDir(), 'spaces', spaceId, 'plugin-data', `${pluginId}.json`),
+  /** Site plugin library: submissions, approved versions and their code packages. */
+  pluginRegistry: () => path.join(dataDir(), 'plugins', 'registry.json'),
+  pluginPackage: (pluginId: string, version: string) =>
+    path.join(dataDir(), 'plugins', 'packages', pluginId, `${version}.html`),
   dmThread: (threadId: string) => path.join(dataDir(), 'dm', `${threadId}.jsonl`),
   dmMedia: (threadId: string) => path.join(dataDir(), 'dm-media', threadId),
   /** Global profile avatars (not tied to a Space). */

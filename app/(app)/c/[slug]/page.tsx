@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
 import { getCommunityBySlug, getMembership, loadMembers } from '@/lib/communities'
 import { loadCommunityManifest } from '@/lib/plugins/host'
+import { approvedCommunityPluginMap } from '@/lib/community-plugins'
 import { communityAccess, joinAccessFor } from '@/lib/visibility'
 import { joinPluginForSpace } from '@/lib/joins'
 import { getPrefs } from '@/lib/prefs'
@@ -72,11 +73,12 @@ export default async function CommunityPage({
   }
 
   const manifest = await loadCommunityManifest(community.id)
+  const communityPlugins = await approvedCommunityPluginMap()
   const members = await loadMembers(community.id)
   const prefs = await getPrefs(user.username)
   const hiddenModules = prefs.perSpace[community.id]?.hiddenModules ?? []
-  const allModules = resolvePortalModules(manifest, [], 'community')
-  const modules = resolvePortalModules(manifest, hiddenModules, 'community')
+  const allModules = resolvePortalModules(manifest, [], 'community', communityPlugins)
+  const modules = resolvePortalModules(manifest, hiddenModules, 'community', communityPlugins)
   const blogEnabled = manifest.plugins.some((install) => install.id === 'blog' && install.enabled)
   const streams = await loadPortalStreams({
     community,

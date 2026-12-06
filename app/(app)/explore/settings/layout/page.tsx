@@ -4,8 +4,8 @@ import { isSiteAdmin } from '@/lib/users'
 import { ensureExploreSpace } from '@/lib/communities'
 import { loadCommunityManifest } from '@/lib/plugins/host'
 import { moduleCatalogFor } from '@/lib/plugin-catalog'
-import { resolvePortalModules } from '@/lib/portal'
-import { listPublicExplore } from '@/lib/explore'
+import { resolvePortalModules, type PortalStream } from '@/lib/portal'
+import { exploreStreamItems, listPublicExplore } from '@/lib/explore'
 import { BackLink } from '@/components/BackLink'
 import { ExploreSettings } from '@/components/ExploreSettings'
 import { PortalLayoutStudio } from '@/components/PortalLayoutStudio'
@@ -24,6 +24,16 @@ export default async function ExploreLayoutPage() {
   const manifest = await loadCommunityManifest(space.id)
   const modules = resolvePortalModules(manifest, [], 'explore')
   const items = await listPublicExplore(20)
+  // Same adapter as the live page: the studio canvas renders the real explore cards.
+  const streams: PortalStream[] = modules
+    .filter((module) => module.mode === 'explore')
+    .map((module) => ({
+      moduleId: module.id,
+      pluginId: 'explore',
+      pluginName: module.title ?? '公开内容',
+      route: '',
+      items: exploreStreamItems(items).slice(0, module.limit),
+    }))
   const installedIds = manifest.plugins.map((install) => install.id)
   const enabledIds = manifest.plugins
     .filter((install) => install.enabled)
@@ -54,9 +64,7 @@ export default async function ExploreLayoutPage() {
         catalog={moduleCatalogFor('explore')}
         installedIds={installedIds}
         enabledIds={enabledIds}
-        streams={[]}
-        exploreItems={items}
-        exploreViewer={Boolean(user)}
+        streams={streams}
       />
     </section>
   )

@@ -14,6 +14,20 @@ import type {
 
 type Member = Membership & { displayName: string }
 
+/** One approved community plugin in the site library, merged with this space's install. */
+export interface CommunityPluginRow {
+  id: string
+  name: string
+  description: string
+  version: string
+  authorName: string
+  originName: string
+  installed: boolean
+  enabled: boolean
+  installedVersion: string
+  updatable: boolean
+}
+
 /** The API answers `{error, message}`; `message` is already user-facing Chinese. */
 async function errorText(res: Response, fallback: string): Promise<string> {
   try {
@@ -100,6 +114,7 @@ export function CommunitySettings({
   members,
   reports,
   siteAdmin,
+  pluginLibrary,
 }: {
   community: Space
   role: CommunityRole
@@ -110,6 +125,7 @@ export function CommunitySettings({
   reports: Report[]
   /** The viewer is also a site owner/admin: show the site-invite entry. */
   siteAdmin: boolean
+  pluginLibrary: CommunityPluginRow[]
 }) {
   const [name, setName] = useState(community.name)
   const [intro, setIntro] = useState(community.intro)
@@ -117,6 +133,7 @@ export function CommunitySettings({
   const [invites, setInvites] = useState(inviteCodes)
   const [joinMode, setJoinMode] = useState(joinPluginId)
   const [requests, setRequests] = useState(joinRequests)
+  const [library, setLibrary] = useState(pluginLibrary)
   const [minted, setMinted] = useState('')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -227,6 +244,64 @@ export function CommunitySettings({
       }
       setJoinMode(next)
       setMessage('加入方式已更新')
+      router.refresh()
+    } catch {
+      setError('网络异常，请稍后再试')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function changePlugin(
+    row: CommunityPluginRow,
+    action: 'install' | 'uninstall' | 'enable' | 'disable' | 'upgrade',
+  ) {
+    clearStatus()
+    setBusy(`plugin:${row.id}`)
+    const body =
+      action === 'install'
+        ? { pluginId: row.id, install: true }
+        : action === 'uninstall'
+          ? { pluginId: row.id, uninstall: true }
+          : action === 'upgrade'
+            ? { pluginId: row.id, upgrade: true }
+            : { pluginId: row.id, enabled: action === 'enable' }
+    try {
+      const res = await fetch(`/api/communities/${community.id}/plugins`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      if (!res.ok) {
+        setError(await errorText(res, '插件操作失败'))
+        return
+      }
+      setLibrary((current) =>
+        current.map((entry) => {
+          if (entry.id !== row.id) return entry
+          if (action === 'install') {
+            return { ...entry, installed: true, enabled: true, installedVersion: entry.version, updatable: false }
+          }
+          if (action === 'uninstall') {
+            return { ...entry, installed: false, enabled: false, installedVersion: '', updatable: false }
+          }
+          if (action === 'upgrade') {
+            return { ...entry, installedVersion: entry.version, updatable: false }
+          }
+          return { ...entry, enabled: action === 'enable' }
+        }),
+      )
+      setMessage(
+        action === 'install'
+          ? '插件已安装'
+          : action === 'uninstall'
+            ? '插件已卸载，数据保留'
+            : action === 'upgrade'
+              ? '插件已升级'
+              : action === 'enable'
+                ? '插件已启用'
+                : '插件已停用',
+      )
       router.refresh()
     } catch {
       setError('网络异常，请稍后再试')
@@ -350,6 +425,76 @@ export function CommunitySettings({
         <Link className="hc-button" href={`/c/${community.slug}/settings/layout`}>
           打开布局与主题 →
         </Link>
+      </section>
+
+      <section className="hc-card">
+        <h2 className="hc-section-title">社区插件库</h2>
+        <p className="hc-hint">
+          共建提交、站点审核通过的插件。安装后可在「主页布局与主题」里放一块入口。
+        </p>
+        {library.length === 0 ? (
+          <p className="hc-hint">还没有通过审核的社区插件。</p>
+        ) : (
+          <ul className="hc-plain-list">
+            {library.map((row) => (
+              <li key={row.id} className="hc-member-row">
+                <span className="hc-member-identity">
+                  <span className="hc-member-name">
+                    {row.name} <span className="hc-hint">v{row.version}</span>
+                  </span>
+                  <span className="hc-hint">{row.description}</span>
+                  <span className="hc-hint">
+                    {row.authorName}
+                    {row.originName ? ` · ${row.originName}` : ''}
+                  </span>
+                </span>
+                <span className="hc-member-role">
+                  {row.installed ? (row.enabled ? '已启用' : '已停用') : '未安装'}
+                  {row.installed && row.updatable ? ` · 可升到 v${row.version}` : ''}
+                </span>
+                <span className="hc-form-actions hc-plugin-row-actions">
+                  {!row.installed ? (
+                    <button
+                      className="hc-text-button"
+                      type="button"
+                      disabled={busy === `plugin:${row.id}`}
+                      onClick={() => void changePlugin(row, 'install')}
+                    >
+                      安装
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        className="hc-text-button"
+                        type="button"
+                        disabled={busy === `plugin:${row.id}`}
+                        onClick={() => void changePlugin(row, row.enabled ? 'disable' : 'enable')}
+                      >
+                        {row.enabled ? '停用' : '启用'}
+                      </button>
+                      {row.updatable ? (
+                        <button
+                          className="hc-text-button"
+                          type="button"
+                          disabled={busy === `plugin:${row.id}`}
+                          onClick={() => void changePlugin(row, 'upgrade')}
+                        >
+                          升级
+                        </button>
+                      ) : null}
+                      <ConfirmButton
+                        label="卸载"
+                        confirmLabel="再点一次确认卸载"
+                        busy={busy === `plugin:${row.id}`}
+                        onConfirm={() => void changePlugin(row, 'uninstall')}
+                      />
+                    </>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       <section className="hc-card">

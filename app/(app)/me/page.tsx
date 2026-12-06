@@ -2,7 +2,11 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { optionalUser } from '@/lib/session'
 import { getPrefs } from '@/lib/prefs'
-import { ensureHomeForUser } from '@/lib/communities'
+import {
+  ensureHomeForUser,
+  getMembership,
+  listCommunitiesForUser,
+} from '@/lib/communities'
 import { listFriendUsernames } from '@/lib/dm'
 import { LogoutButton } from '@/components/LogoutButton'
 import { Avatar } from '@/components/Avatar'
@@ -29,6 +33,19 @@ export default async function MePage() {
     ensureHomeForUser(user.username, user.displayName),
     listFriendUsernames(user.username),
   ])
+
+  // Plugin development is only meaningful for community builders and above.
+  let canBuildPlugins = false
+  for (const community of await listCommunitiesForUser(user.username)) {
+    const membership = await getMembership(community.id, user.username)
+    if (
+      membership &&
+      (membership.role === 'owner' || membership.role === 'admin' || membership.role === 'builder')
+    ) {
+      canBuildPlugins = true
+      break
+    }
+  }
 
   return (
     <section>
@@ -77,6 +94,15 @@ export default async function MePage() {
             →
           </span>
         </Link>
+        {canBuildPlugins ? (
+          <Link className="hc-list-row" href="/me/plugins">
+            <span className="hc-list-main">插件开发</span>
+            <span className="hc-hint hc-me-prefs">写社区插件，提交审核</span>
+            <span className="hc-list-arrow" aria-hidden="true">
+              →
+            </span>
+          </Link>
+        ) : null}
         {home ? (
           <Link className="hc-list-row" href={`/h/${home.slug}`}>
             <span className="hc-list-main">我的家</span>

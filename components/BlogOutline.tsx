@@ -60,19 +60,31 @@ export function BlogOutline({ items }: { items: BlogOutlineItem[] }) {
     if (items.length === 0) return
     const main = document.querySelector<HTMLElement>('.hc-main')
     if (!main) return
-    const onScroll = () => {
+    let raf = 0
+    const measure = () => {
+      const mainTop = main.getBoundingClientRect().top
       let current = ''
       for (const item of items) {
         const node = document.getElementById(item.id)
         if (!node) continue
-        if (node.getBoundingClientRect().top - main.getBoundingClientRect().top <= 80) current = item.id
+        if (node.getBoundingClientRect().top - mainTop <= 80) current = item.id
         else break
       }
       setActive(current)
     }
-    onScroll()
+    const onScroll = () => {
+      if (raf) return
+      raf = requestAnimationFrame(() => {
+        raf = 0
+        measure()
+      })
+    }
+    measure()
     main.addEventListener('scroll', onScroll, { passive: true })
-    return () => main.removeEventListener('scroll', onScroll)
+    return () => {
+      if (raf) cancelAnimationFrame(raf)
+      main.removeEventListener('scroll', onScroll)
+    }
   }, [items])
 
   if (items.length === 0) return null

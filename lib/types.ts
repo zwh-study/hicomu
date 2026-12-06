@@ -163,6 +163,34 @@ export interface PluginManifest {
   core: boolean
 }
 
+/** Review state of one submitted version. Approved versions may later be superseded. */
+export type PluginVersionStatus = 'pending' | 'approved' | 'rejected'
+
+export interface CommunityPluginVersion {
+  version: string
+  status: PluginVersionStatus
+  submittedAt: number
+  reviewedAt?: number
+  reviewedBy?: string
+  /** Reviewer's note on rejection. Never shown publicly. */
+  note?: string
+}
+
+/**
+ * One community-authored plugin in the site library. The manifest is stable across
+ * versions (name, icon, surfaces, permissions); each version has its own code package.
+ * A plugin is listed only while it has an approved version and is not delisted.
+ */
+export interface CommunityPluginRecord {
+  id: string
+  originSpaceId: string
+  authorUsername: string
+  createdAt: number
+  manifest: Omit<PluginManifest, 'version'>
+  versions: CommunityPluginVersion[]
+  delistedAt?: number | null
+}
+
 export interface Content {
   id: string
   spaceId: string
