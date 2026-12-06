@@ -2884,7 +2884,6 @@ button.hc-back:hover { opacity: 1; }
 .hc-studio-palette-grip:hover { opacity: .9; }
 .hc-studio-palette-grip:active { cursor: grabbing; }
 
-/* ---- Blog reading outline (detail page) ----
    Desktop uses the empty rail beside the article; the mobile version is a floating ball
    that opens the same list in a small sheet. */
 .hc-blog-article-layout { max-width: 820px; }
@@ -2975,3 +2974,137 @@ button.hc-back:hover { opacity: 1; }
 .hc-public-program-main .hc-public-title { margin: 0; font-size: 15px; }
 .hc-public-program-go { margin-left: auto; font-size: 12.5px; opacity: .6; white-space: nowrap; }
 .hc-app[data-theme="dark"] .hc-public-program { border-color: rgba(255, 255, 255, .09); }
+
+/* ---- Explore feed: cover-card grid (replaces the flat full-width list) ---- */
+.hc-explore-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  margin-top: 6px;
+}
+@container hc-app (min-width: 720px) {
+  .hc-explore-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container hc-app (min-width: 1080px) {
+  .hc-explore-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.hc-explore-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: calc(var(--hc-radius, 16px) * .85);
+  background: var(--hc-surface, #fff);
+  border: 1px solid rgba(15, 23, 42, .07);
+  color: inherit;
+  text-decoration: none;
+  transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease;
+}
+.hc-explore-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--hc-primary, #3b82f6) 45%, transparent);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, .1);
+}
+.hc-explore-cover {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--hc-primary, #3b82f6) 12%, var(--hc-surface, #fff));
+}
+.hc-explore-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.hc-explore-cover-plain { opacity: 1; overflow: hidden; }
+.hc-explore-cover-mark {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: .18em;
+  opacity: .55;
+}
+.hc-explore-cover-program { background: color-mix(in srgb, #8b5cf6 10%, var(--hc-surface, #fff)); }
+.hc-explore-program-icon {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -.5px;
+}
+.hc-explore-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px 14px 14px;
+  min-width: 0;
+}
+.hc-explore-kind {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  color: var(--hc-primary, #3b82f6);
+  opacity: .9;
+}
+.hc-explore-space {
+  font-weight: 500;
+  color: inherit;
+  opacity: .6;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hc-explore-space::before { content: '·'; margin-right: 6px; opacity: .5; }
+.hc-explore-title {
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.45;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.hc-explore-excerpt {
+  font-size: 12.5px;
+  line-height: 1.55;
+  opacity: .62;
+  white-space: pre-wrap;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.hc-explore-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 12px;
+  opacity: .55;
+  min-width: 0;
+}
+.hc-explore-meta > span,
+.hc-explore-meta > time { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hc-explore-go {
+  margin-left: auto;
+  color: var(--hc-primary, #3b82f6);
+  opacity: .95;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.hc-explore-meta .hc-explore-go + time { margin-left: 2px; }
+.hc-app[data-theme="dark"] .hc-explore-card { border-color: rgba(255, 255, 255, .09); }
+.hc-app[data-theme="dark"] .hc-explore-card:hover { box-shadow: 0 10px 24px rgba(0, 0, 0, .35); }
+/* A no-image cover only needs to carry a label: a full 16:9 block wastes half a phone
+   screen on colour. Images keep the full aspect ratio. */
+.hc-explore-cover-plain { aspect-ratio: auto; min-height: 56px; }
+@container hc-app (min-width: 720px) {
+  .hc-explore-cover-plain { aspect-ratio: 16 / 9; min-height: 0; }
+}

@@ -1,3 +1,4 @@
+import { promises as fs } from 'node:fs'
 import { isProgramCategory, PROGRAM_DEFAULT_CATEGORY } from './program-categories'
 import { p } from './paths'
 import { readJson, withLock, writeJsonAtomic } from './store'
@@ -126,17 +127,29 @@ function isValidProgram(value: unknown): value is MiniProgram {
   )
 }
 
-/** Per-file cache: programs.json can be 10 MB in a migrated community. */
-const cache = new Map<string, MiniProgram[]>()
+/**
+ * Per-file cache, stat-checked on every read. A plain module cache is NOT enough:
+ * the API route and the page render run in separate server bundles (and may be
+ * separate workers), so a write updates one bundle's cache while the page keeps
+ * serving the other's stale copy — the "publish to explore did nothing" bug.
+ * `programs.json` can be 10 MB in a migrated community, hence the cache at all.
+ */
+const cache = new Map<string, { size: number; mtimeMs: number; programs: MiniProgram[] }>()
 
 export async function loadPrograms(spaceId: string): Promise<MiniProgram[]> {
   const file = fileOf(spaceId)
-  const hit = cache.get(file)
-  if (hit) return hit
+  let stat: Awaited<ReturnType<typeof fs.stat>> | null = null
+  try {
+    stat = await fs.stat(file)
+    const hit = cache.get(file)
+    if (hit && hit.size === stat.size && hit.mtimeMs === stat.mtimeMs) return [...hit.programs]
+  } catch {
+    // Missing file: the empty store below.
+  }
   const data = await readJson<StoreShape>(file, { version: 1, programs: [] })
   const programs = Array.isArray(data.programs) ? data.programs.filter(isValidProgram) : []
-  cache.set(file, programs)
-  return programs
+  if (stat) cache.set(file, { size: stat.size, mtimeMs: stat.mtimeMs, programs })
+  return [...programs]
 }
 
 async function mutate<T>(
@@ -148,7 +161,8 @@ async function mutate<T>(
     const { result, changed } = fn(programs)
     if (changed) {
       await writeJsonAtomic(fileOf(spaceId), { version: 1, programs })
-      cache.set(fileOf(spaceId), programs)
+      // Drop the cache: the next read stats the fresh file and re-parses it.
+      cache.delete(fileOf(spaceId))
     }
     return result
   })
