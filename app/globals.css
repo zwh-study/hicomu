@@ -1344,6 +1344,8 @@ body:has(.hc-app[data-theme="light"]) { background: #f5f7fb; }
   margin: 20px 0 8px;
   line-height: 1.35;
   color: var(--hc-primary, #3b82f6);
+  /* Outline/anchor jumps must not land under the sticky `.hc-page-head` (~48px). */
+  scroll-margin-top: 64px;
 }
 .hc-markdown h1 { font-size: 1.5rem; border-bottom: 2px solid var(--hc-primary, #3b82f6); padding-bottom: 8px; }
 .hc-markdown h2 { font-size: 1.25rem; margin-top: 1.6em; }

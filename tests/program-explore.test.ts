@@ -73,12 +73,12 @@ const explore = (username: string, action: 'explore' | 'unexplore') =>
   )
 
 describe('programs on explore', () => {
-  it('only appears after a moderator publishes it', async () => {
+  it('lets the author publish their own program and take it back', async () => {
     expect((await listPublicExplore()).filter((item) => item.program)).toEqual([])
 
-    // Members cannot publish; only owner/admin.
-    expect((await explore('bob', 'explore')).status).toBe(403)
-    expect((await explore('alice', 'explore')).status).toBe(200)
+    // The author controls their own program's placement; an unrelated member cannot.
+    expect((await explore('carol', 'explore')).status).toBe(403)
+    expect((await explore('bob', 'explore')).status).toBe(200)
 
     const items = (await listPublicExplore()).filter((item) => item.program)
     expect(items).toHaveLength(1)
@@ -92,8 +92,15 @@ describe('programs on explore', () => {
     // The author is not exposed; the community is the public face.
     expect(items[0].authorName).toBe('Programs')
 
-    expect((await explore('alice', 'unexplore')).status).toBe(200)
+    expect((await explore('bob', 'unexplore')).status).toBe(200)
     expect((await listPublicExplore()).filter((item) => item.program)).toEqual([])
+  })
+
+  it('also lets a moderator publish someone else’s program', async () => {
+    expect((await explore('alice', 'explore')).status).toBe(200)
+    expect((await listPublicExplore()).some((item) => item.program)).toBe(true)
+    expect((await explore('alice', 'unexplore')).status).toBe(200)
+    expect((await listPublicExplore()).some((item) => item.program)).toBe(false)
   })
 
   it('refuses to publish a program whose community is private', async () => {

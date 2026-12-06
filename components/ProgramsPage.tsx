@@ -83,11 +83,14 @@ export function ProgramsPage({
   spaceId,
   slug,
   communityName,
+  communityPublic,
   moderator: initialModerator,
 }: {
   spaceId: string
   slug: string
   communityName: string
+  /** Only a public community can publish programs to explore. */
+  communityPublic: boolean
   moderator: boolean
 }) {
   const [list, setList] = useState<ListResponse | null>(null)
@@ -235,6 +238,7 @@ export function ProgramsPage({
                     <span className="hc-program-row-meta">
                       {status}
                       {version ? ` · ${categoryLabel(list, version.category)} · ${formatBytes(version.bytes)}` : ''}
+                      {program.exploreAt ? ' · 已开放到探索' : ''}
                     </span>
                     {program.lastReview?.status === 'rejected' && program.lastReview.reason ? (
                       <span className="hc-program-row-reject">驳回理由：{program.lastReview.reason}</span>
@@ -249,6 +253,18 @@ export function ProgramsPage({
                     <Link className="hc-text-button" href={`/c/${slug}/programs/${program.id}?v=pending`}>
                       预览待审
                     </Link>
+                  ) : null}
+                  {/* The author controls their own program's explore placement, once it
+                      is live and the community is public. */}
+                  {program.live && !program.hiddenAt && communityPublic ? (
+                    <button
+                      type="button"
+                      className="hc-text-button"
+                      disabled={busy !== ''}
+                      onClick={() => void review(program.id, program.exploreAt ? 'unexplore' : 'explore')}
+                    >
+                      {program.exploreAt ? '从探索撤回' : '开放到探索'}
+                    </button>
                   ) : null}
                   <Link className="hc-text-button" href={`/c/${slug}/programs/${program.id}/edit`}>
                     编辑

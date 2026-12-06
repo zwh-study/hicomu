@@ -21,6 +21,7 @@ export default async function ProgramsIndexPage({ params }: { params: Promise<{ 
       spaceId={community.id}
       slug={community.slug}
       communityName={community.name}
+      communityPublic={community.visibility === 'public'}
       moderator={membership.role === 'owner' || membership.role === 'admin'}
     />
   )
