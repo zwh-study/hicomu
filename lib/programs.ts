@@ -46,6 +46,13 @@ export interface MiniProgram {
   /** Hidden by a moderator; nothing is deleted and it can be restored. */
   hiddenAt?: number
   hiddenBy?: string
+  /**
+   * A community owner/admin explicitly published this program to the site-wide
+   * explore feed. Presence = published; clearing the field = taken back. Listing still
+   * requires a public community and a live, visible program (checked at read time).
+   */
+  exploreAt?: number
+  exploreBy?: string
 }
 
 /** List shape: never includes HTML. */
@@ -60,6 +67,8 @@ export interface ProgramMeta {
   updatedAt: number
   hiddenAt?: number
   hiddenBy?: string
+  exploreAt?: number
+  exploreBy?: string
 }
 
 /** Per-owner quota inside one Space. */
@@ -101,7 +110,8 @@ function isValidVersion(value: unknown): value is ProgramVersion {
 
 function isValidProgram(value: unknown): value is MiniProgram {
   if (typeof value !== 'object' || value === null) return false
-  const { id, owner, live, pending, hiddenAt, hiddenBy } = value as Partial<MiniProgram>
+  const { id, owner, live, pending, hiddenAt, hiddenBy, exploreAt, exploreBy } =
+    value as Partial<MiniProgram>
   return (
     typeof id === 'string' &&
     ID_RE.test(id) &&
@@ -110,7 +120,9 @@ function isValidProgram(value: unknown): value is MiniProgram {
     (live === undefined || isValidVersion(live)) &&
     (pending === undefined || isValidVersion(pending)) &&
     (hiddenAt === undefined || typeof hiddenAt === 'number') &&
-    isOptionalString(hiddenBy)
+    isOptionalString(hiddenBy) &&
+    (exploreAt === undefined || typeof exploreAt === 'number') &&
+    isOptionalString(exploreBy)
   )
 }
 
@@ -183,6 +195,8 @@ export async function listProgramMetas(spaceId: string): Promise<ProgramMeta[]> 
       updatedAt: program.updatedAt,
       ...(program.hiddenAt ? { hiddenAt: program.hiddenAt } : {}),
       ...(program.hiddenBy ? { hiddenBy: program.hiddenBy } : {}),
+      ...(program.exploreAt ? { exploreAt: program.exploreAt } : {}),
+      ...(program.exploreBy ? { exploreBy: program.exploreBy } : {}),
     }))
 }
 
@@ -339,6 +353,39 @@ export async function reviewProgram(
     program.updatedAt = now
     return { result: { ok: true } as const, changed: true }
   })
+}
+
+/**
+ * Publish/take back a program's placement in the site-wide explore feed. Moderator-only
+ * behaviour is enforced by the route; read-time checks still require a public community
+ * and a live, visible version, so a stale flag on a private community lists nothing.
+ */
+export async function setProgramExplore(
+  spaceId: string,
+  id: string,
+  explore: boolean,
+  by: string,
+): Promise<MiniProgram | null> {
+  return mutate(spaceId, (programs) => {
+    const program = programs.find((entry) => entry.id === id)
+    if (!program) return { result: null, changed: false }
+    if (explore) {
+      program.exploreAt = Date.now()
+      program.exploreBy = by
+    } else {
+      delete program.exploreAt
+      delete program.exploreBy
+    }
+    program.updatedAt = nextChangeTime(programs)
+    return { result: program, changed: true }
+  })
+}
+
+/** Programs whose space published them to explore (space-level filter is the caller's). */
+export function exploredPrograms(programs: MiniProgram[]): MiniProgram[] {
+  return programs.filter(
+    (program) => program.exploreAt !== undefined && program.live && !program.hiddenAt,
+  )
 }
 
 /** Hide/restore (never delete); moderator-only behaviour is enforced by the route. */

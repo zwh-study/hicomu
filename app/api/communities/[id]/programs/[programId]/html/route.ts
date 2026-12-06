@@ -1,6 +1,7 @@
 import { apiError, json } from '../../../../../../../lib/http'
 import { isProgramModerator, programsGate, validProgramId } from '../../../../../../../lib/program-access'
 import { canRunProgram, getProgram, getProgramVersion } from '../../../../../../../lib/programs'
+import { publicProgramReadable } from '../../../../../../../lib/program-public'
 
 /**
  * The ONLY way HTML leaves the server. It is JSON on purpose: an `text/html` response
@@ -13,11 +14,26 @@ export async function GET(
 ) {
   const { id, programId } = await context.params
   if (!validProgramId(programId)) return apiError('not_found', '找不到这一份小程序', 404)
-  const gate = await programsGate(request, id)
-  if (!gate.ok) return gate.response
 
   const url = new URL(request.url)
   const slot = url.searchParams.get('v') === 'pending' ? 'pending' : 'live'
+
+  // A program published to explore runs for any viewer (member, non-member or guest),
+  // but only its LIVE version: a pending review is never public.
+  const gate = await programsGate(request, id)
+  if (!gate.ok) {
+    if (slot === 'pending') return gate.response
+    const program = await getProgram(id, programId)
+    const access = await publicProgramReadable(id, program)
+    if (!access.ok) return gate.response
+    const version = await getProgramVersion(id, programId, 'live')
+    if (!version) return apiError('not_found', '这一份还没有上线', 404)
+    return json(
+      { title: version.title, html: version.html, canExternal: false, slot: 'live' },
+      { headers: { 'Cache-Control': 'no-store' } },
+    )
+  }
+
   const program = await getProgram(id, programId)
   if (!program) return apiError('not_found', '找不到这一份小程序', 404)
 

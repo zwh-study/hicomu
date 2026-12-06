@@ -3,6 +3,8 @@ import { loadContent } from './content'
 import { blogCover, blogExcerpt } from './blog'
 import { isCommunityMediaUrl } from './media-url'
 import { getEnabledPlugins } from './plugins/host'
+import { exploredPrograms, loadPrograms, type MiniProgram } from './programs'
+import { PROGRAM_DEFAULT_CATEGORY } from './program-categories'
 import { findUser } from './users'
 import type { Content } from './types'
 
@@ -28,6 +30,11 @@ export interface ExploreItem {
   authorImage: string | null
   /** Where a reader opens this item; a public blog goes straight to its detail page. */
   href: string
+  /**
+   * A mini program is a sandboxed run page, not a text post: no body/media, and the
+   * author is hidden from explore readers (only the community is named).
+   */
+  program?: { title: string; category: string }
 }
 
 /**
@@ -93,6 +100,48 @@ export async function listPublicExplore(limit = 30): Promise<ExploreItem[]> {
           authorName: author?.displayName ?? item.authorUsername,
           authorColor: author?.avatarColor ?? '#64748b',
           authorImage: author?.avatarImage ?? null,
+        })
+      }
+    }
+
+    // Mini programs are not Content rows: the community owner/admin publishes one to
+    // explore explicitly, and only a public community with a live, visible program
+    // lists it. Read-time filtering keeps a stale flag from leaking after a switch.
+    if (plugins.some((plugin) => plugin.id === 'programs')) {
+      let published: MiniProgram[]
+      try {
+        published = exploredPrograms(await loadPrograms(space.id))
+      } catch {
+        published = []
+      }
+      for (const program of published) {
+        const version = program.live
+        if (!version) continue
+        items.push({
+          id: program.id,
+          spaceId: space.id,
+          spaceSlug: space.slug,
+          href: `/c/${space.slug}/programs/${program.id}`,
+          spaceName: space.name,
+          spaceAvatarColor: space.theme.primary,
+          spaceAvatarImage: space.avatarImage ?? null,
+          pluginId: 'programs',
+          pluginName: '小程序',
+          title: version.title,
+          // Programs carry no text body; the card shows the category instead.
+          body: '',
+          excerpt: '',
+          cover: null,
+          media: [],
+          createdAt: program.exploreAt ?? program.updatedAt,
+          // The community is the public face of a program; its author is not exposed.
+          authorName: space.name,
+          authorColor: space.theme.primary,
+          authorImage: null,
+          program: {
+            title: version.title,
+            category: version.category ?? PROGRAM_DEFAULT_CATEGORY,
+          },
         })
       }
     }

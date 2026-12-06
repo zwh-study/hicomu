@@ -1,6 +1,11 @@
 import { apiError, assertSameOrigin, json } from '../../../../../../../lib/http'
 import { isProgramModerator, programsGate, validProgramId } from '../../../../../../../lib/program-access'
-import { getProgram, reviewProgram, setProgramHidden } from '../../../../../../../lib/programs'
+import {
+  getProgram,
+  reviewProgram,
+  setProgramExplore,
+  setProgramHidden,
+} from '../../../../../../../lib/programs'
 import { appendCommunityAudit } from '../../../../../../../lib/audit'
 
 /** Community owner/admin review queue: approve/reject a pending version, hide/restore a program. */
@@ -56,6 +61,28 @@ export async function POST(
     await appendCommunityAudit(id, {
       actor: gate.user.username,
       action: action === 'hide' ? 'program.hide' : 'program.restore',
+      targetType: 'program',
+      targetId: programId,
+    })
+    return json({ ok: true })
+  }
+
+  if (action === 'explore' || action === 'unexplore') {
+    const explore = action === 'explore'
+    // Publishing requires what the explore read path will require — say so now instead of
+    // letting the program silently never appear.
+    if (explore) {
+      if (gate.community.visibility !== 'public') {
+        return apiError('not_public_community', '社区要先是公开的，小程序才能开放到探索', 409)
+      }
+      if (!program.live) return apiError('no_live_version', '小程序还没有上线，先审核通过再说', 409)
+      if (program.hiddenAt) return apiError('program_hidden', '小程序已被下架，先恢复再说', 409)
+    }
+    const updated = await setProgramExplore(id, programId, explore, gate.user.username)
+    if (!updated) return apiError('not_found', '找不到这一份小程序', 404)
+    await appendCommunityAudit(id, {
+      actor: gate.user.username,
+      action: explore ? 'program.explore' : 'program.unexplore',
       targetType: 'program',
       targetId: programId,
     })

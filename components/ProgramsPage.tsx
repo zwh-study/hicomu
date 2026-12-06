@@ -25,6 +25,8 @@ interface ProgramListItem {
   updatedAt: number
   hiddenAt?: number
   hiddenBy?: string
+  exploreAt?: number
+  exploreBy?: string
 }
 
 interface MineItem extends ProgramListItem {}
@@ -114,7 +116,10 @@ export function ProgramsPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spaceId])
 
-  async function review(programId: string, action: 'approve' | 'reject' | 'hide' | 'restore') {
+  async function review(
+    programId: string,
+    action: 'approve' | 'reject' | 'hide' | 'restore' | 'explore' | 'unexplore',
+  ) {
     setBusy(`${action}:${programId}`)
     setError('')
     try {
@@ -338,23 +343,46 @@ export function ProgramsPage({
       {moderator && list.programs.length > 0 ? (
         <section className="hc-programs-section">
           <h2>管理</h2>
+          <p className="hc-hint">
+            开放到探索后，别的社区和游客也能在探索页打开运行；只对公开社区的小程序生效。
+          </p>
           <div className="hc-program-rows">
-            {list.programs.map((program) => (
-              <div key={program.id} className="hc-program-row">
-                <span className="hc-program-row-main">
-                  <span className="hc-program-row-title">{program.live?.title}</span>
-                  <span className="hc-program-row-meta">作者 {program.ownerName}</span>
-                </span>
-                <button
-                  type="button"
-                  className="hc-text-button hc-text-button-confirm"
-                  disabled={busy !== ''}
-                  onClick={() => void review(program.id, 'hide')}
-                >
-                  下架
-                </button>
-              </div>
-            ))}
+            {list.programs.map((program) => {
+              const onExplore = Boolean(program.exploreAt)
+              return (
+                <div key={program.id} className="hc-program-row">
+                  <span className="hc-program-row-main">
+                    <span className="hc-program-row-title">{program.live?.title}</span>
+                    <span className="hc-program-row-meta">
+                      作者 {program.ownerName}
+                      {onExplore ? ' · 已开放到探索' : ''}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className={onExplore ? 'hc-text-button' : 'hc-text-button'}
+                    disabled={busy !== ''}
+                    onClick={() => void review(program.id, onExplore ? 'unexplore' : 'explore')}
+                  >
+                    {busy === `explore:${program.id}`
+                      ? '处理中…'
+                      : busy === `unexplore:${program.id}`
+                        ? '处理中…'
+                        : onExplore
+                          ? '从探索撤回'
+                          : '开放到探索'}
+                  </button>
+                  <button
+                    type="button"
+                    className="hc-text-button hc-text-button-confirm"
+                    disabled={busy !== ''}
+                    onClick={() => void review(program.id, 'hide')}
+                  >
+                    下架
+                  </button>
+                </div>
+              )
+            })}
           </div>
         </section>
       ) : null}
