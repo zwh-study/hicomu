@@ -9,7 +9,8 @@
     "start:lan": "HICOMU_INSECURE_COOKIES=1 next start -H 0.0.0.0",
     "test": "vitest run --passWithNoTests",
     "invite": "node scripts/mint-invite.mjs",
-    "accept": "node scripts/acceptance.mjs"
+    "accept": "node scripts/acceptance.mjs",
+    "mcp": "node scripts/mcp-server.mjs"
   },
   "engines": { "node": ">=22.19.0" },
   "dependencies": {

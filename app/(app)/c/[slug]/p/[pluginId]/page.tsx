@@ -35,7 +35,12 @@ export default async function CommunityPluginPage({
         html={runtime.code}
         title={runtime.plugin.name}
         spaceId={community.id}
+        spaceKind="community"
         pluginId={runtime.plugin.id}
+        mode="page"
+        libSources={runtime.libSources}
+        embedDomains={runtime.plugin.embedDomains}
+        instanceConfig={runtime.install.config}
       />
     </section>
   )

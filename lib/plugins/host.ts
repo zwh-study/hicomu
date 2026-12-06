@@ -5,9 +5,11 @@ import { appendCommunityAudit } from '../audit'
 import {
   getCommunityPluginCode,
   getCommunityPluginRecord,
+  isRecordAvailableForSpace,
   manifestForVersion,
   resolveCommunityPluginManifest,
 } from '../community-plugins'
+import { loadPluginLibSources } from '../plugin-libs'
 import { officialPlugins } from './registry'
 import type { SpaceManifest, PluginInstall, PluginManifest } from '../types'
 
@@ -24,11 +26,15 @@ export async function saveCommunityManifest(spaceId: string, manifest: SpaceMani
   await writeJsonAtomic(p.spaceManifest(spaceId), manifest)
 }
 
-/** Official plugins live in code; community plugins come from the reviewed library. */
-export async function resolvePlugin(pluginId: string, version?: string): Promise<PluginManifest> {
+/** Official plugins live in code; custom plugins come from the unified registry. */
+export async function resolvePlugin(
+  pluginId: string,
+  version?: string,
+  spaceId?: string,
+): Promise<PluginManifest> {
   const official = officialPlugins[pluginId]
   if (official) return official
-  const community = await resolveCommunityPluginManifest(pluginId, version)
+  const community = await resolveCommunityPluginManifest(pluginId, version, spaceId)
   if (!community) throw new Error('unknown_plugin')
   return community
 }
@@ -37,11 +43,15 @@ export async function resolvePlugin(pluginId: string, version?: string): Promise
  * Resolve an install to the exact version it pinned. A missing/unapproved pinned version
  * falls back to the current approved one; a delisted plugin resolves to null.
  */
-async function resolveInstall(install: PluginInstall): Promise<PluginManifest | null> {
+async function resolveInstall(install: PluginInstall, spaceId?: string): Promise<PluginManifest | null> {
   const official = officialPlugins[install.id]
   if (official) return official
   const record = await getCommunityPluginRecord(install.id)
   if (!record) return null
+  if (spaceId) {
+    const space = await getSpaceById(spaceId)
+    if (!space || !isRecordAvailableForSpace(record, space)) return null
+  }
   return manifestForVersion(record, install.version) ?? manifestForVersion(record)
 }
 
@@ -75,7 +85,7 @@ export async function getEnabledPlugins(spaceId: string): Promise<PluginManifest
     if (!install.enabled) continue
     // A delisted or removed community plugin disappears from the shell instead of
     // taking the whole page down.
-    const plugin = await resolveInstall(install)
+    const plugin = await resolveInstall(install, spaceId)
     if (plugin) out.push(plugin)
   }
   return out
@@ -90,7 +100,7 @@ export async function getInstalledPluginStates(spaceId: string): Promise<Install
   const manifest = await loadCommunityManifest(spaceId)
   const out: InstalledPluginState[] = []
   for (const install of manifest.plugins) {
-    const plugin = await resolveInstall(install)
+    const plugin = await resolveInstall(install, spaceId)
     // Unavailable installs stay in the manifest (their data is still there) but are not
     // shown as toggles until the site relists the plugin.
     if (plugin) out.push({ plugin, enabled: install.enabled })
@@ -102,7 +112,7 @@ export async function assertPluginEnabled(spaceId: string, pluginId: string): Pr
   const manifest = await loadCommunityManifest(spaceId)
   const install = manifest.plugins.find((item) => item.id === pluginId && item.enabled)
   if (!install) throw new Error('plugin_disabled')
-  const plugin = await resolveInstall(install)
+  const plugin = await resolveInstall(install, spaceId)
   if (!plugin) throw new Error('plugin_disabled')
   return plugin
 }
@@ -117,37 +127,64 @@ export async function getInstalledPlugin(
   const install = manifest.plugins.find((item) => item.id === pluginId)
   if (!install) return null
   if (options.enabledOnly && !install.enabled) return null
-  const plugin = await resolveInstall(install)
+  const plugin = await resolveInstall(install, spaceId)
   if (!plugin) return null
   return { install, plugin }
 }
 
-/** Load the exact sandboxed HTML an installed community plugin pinned. */
+export interface LoadedPluginRuntime {
+  install: PluginInstall
+  plugin: PluginManifest
+  code: string
+  libSources: string[]
+}
+
+/** Load the exact sandboxed HTML and local library bundles an installed custom plugin pinned. */
 export async function loadCommunityPluginRuntime(
   spaceId: string,
   pluginId: string,
-): Promise<{ install: PluginInstall; plugin: PluginManifest; code: string } | null> {
+): Promise<LoadedPluginRuntime | null> {
   const found = await getInstalledPlugin(spaceId, pluginId, { enabledOnly: true })
   if (!found || found.plugin.kind !== 'community') return null
   const code = await getCommunityPluginCode(found.plugin.id, found.plugin.version)
   if (!code) return null
-  return { ...found, code }
+  const libSources = await loadPluginLibSources(found.plugin.libs)
+  return { ...found, code, libSources }
+}
+
+/** Load runtimes for a set of custom plugin ids active in a space (widgets, backdrop, overlays). */
+export async function loadSpacePluginRuntimes(
+  spaceId: string,
+  pluginIds: Iterable<string>,
+): Promise<Map<string, LoadedPluginRuntime>> {
+  const out = new Map<string, LoadedPluginRuntime>()
+  const unique = [...new Set(pluginIds)]
+  await Promise.all(
+    unique.map(async (pluginId) => {
+      if (officialPlugins[pluginId]) return
+      const rt = await loadCommunityPluginRuntime(spaceId, pluginId)
+      if (rt) out.set(pluginId, rt)
+    }),
+  )
+  return out
 }
 
 export async function installPlugin(spaceId: string, pluginId: string): Promise<void> {
-  const plugin = await resolvePlugin(pluginId)
-  // Community plugins are built for communities (their library and submit flow are
-  // community-scoped); homes keep the official plugin set.
+  const plugin = await resolvePlugin(pluginId, undefined, spaceId)
   if (plugin.kind === 'community') {
     const space = await getSpaceById(spaceId)
-    if (space?.kind !== 'community') throw new Error('community_plugin_home')
+    if (!space) throw new Error('unknown_space')
   }
   await withLock(p.spaceManifest(spaceId), async () => {
     const manifest = await loadCommunityManifest(spaceId)
     let changed = false
-    if (!manifest.plugins.some((item) => item.id === pluginId)) {
+    const existing = manifest.plugins.find((item) => item.id === pluginId)
+    if (!existing) {
       const install: PluginInstall = { id: pluginId, version: plugin.version, enabled: true, config: {} }
       manifest.plugins.push(install)
+      changed = true
+    } else if (!existing.enabled) {
+      existing.enabled = true
       changed = true
     }
     // Repair path: an install that exists but lost its layout entry still gets restored.
@@ -160,7 +197,7 @@ export async function installPlugin(spaceId: string, pluginId: string): Promise<
 }
 
 export async function setPluginEnabled(spaceId: string, pluginId: string, enabled: boolean): Promise<void> {
-  const plugin = await resolvePlugin(pluginId)
+  const plugin = await resolvePlugin(pluginId, undefined, spaceId)
   if (plugin.core && !enabled) throw new Error('core_plugin')
   await withLock(p.spaceManifest(spaceId), async () => {
     const manifest = await loadCommunityManifest(spaceId)
@@ -208,7 +245,7 @@ export async function uninstallPlugin(
 
 /** Manual upgrade: move the install to the current approved version. */
 export async function upgradePlugin(spaceId: string, pluginId: string): Promise<string> {
-  const plugin = await resolvePlugin(pluginId)
+  const plugin = await resolvePlugin(pluginId, undefined, spaceId)
   await withLock(p.spaceManifest(spaceId), async () => {
     const manifest = await loadCommunityManifest(spaceId)
     const install = manifest.plugins.find((item) => item.id === pluginId)
@@ -251,7 +288,7 @@ export async function updatePluginConfig(
   pluginId: string,
   config: Record<string, unknown>,
 ): Promise<void> {
-  await resolvePlugin(pluginId)
+  await resolvePlugin(pluginId, undefined, spaceId)
   await withLock(p.spaceManifest(spaceId), async () => {
     const manifest = await loadCommunityManifest(spaceId)
     const install = manifest.plugins.find((item) => item.id === pluginId)

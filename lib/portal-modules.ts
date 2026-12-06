@@ -36,6 +36,7 @@ export function isPortalModuleMode(value: unknown): value is PortalModuleMode {
   return (
     value === 'entry' ||
     value === 'stream' ||
+    value === 'widget' ||
     value === 'header' ||
     value === 'chat' ||
     value === 'text' ||
@@ -46,12 +47,15 @@ export function isPortalModuleMode(value: unknown): value is PortalModuleMode {
 }
 
 export function pluginHasModule(plugin: PluginManifest): boolean {
-  return plugin.surfaces.some((surface) => surface.type === 'home-module')
+  return plugin.surfaces.some(
+    (surface) => surface.type === 'home-module' || surface.type === 'home-widget',
+  )
 }
 
 /**
  * Which render shapes a plugin can take. `space-header`, `chat` and `text-block` are
- * single-purpose; content plugins can be an entry link or an embedded stream.
+ * single-purpose; content plugins can be an entry link or an embedded stream; custom
+ * authored plugins (`cp-*`) can be rendered inline as a live `widget` or as an `entry`.
  */
 export function moduleModesFor(pluginId: string): PortalModuleMode[] {
   if (pluginId === 'space-header') return ['header']
@@ -61,6 +65,7 @@ export function moduleModesFor(pluginId: string): PortalModuleMode[] {
   if (pluginId === 'music') return ['music']
   if (pluginId === 'explore') return ['explore']
   if (STREAM_PLUGIN_IDS.has(pluginId)) return ['entry', 'stream']
+  if (COMMUNITY_PLUGIN_ID_RE.test(pluginId)) return ['widget', 'entry']
   return ['entry']
 }
 

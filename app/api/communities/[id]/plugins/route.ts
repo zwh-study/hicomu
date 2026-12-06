@@ -73,7 +73,12 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       if (community.visibility === 'private') return apiError('not_found', '社区不存在', 404)
       return apiError('not_a_member', '不是成员', 403)
     }
-    if (membership.role !== 'owner' && membership.role !== 'admin') {
+    const isBuilderAction = body.joinPluginId === undefined && body.uninstall !== true
+    if (
+      membership.role !== 'owner' &&
+      membership.role !== 'admin' &&
+      !(membership.role === 'builder' && isBuilderAction)
+    ) {
       return apiError('forbidden', '没有权限', 403)
     }
     // Two shapes on one owner/admin-gated route: switch the join mechanism, or toggle a

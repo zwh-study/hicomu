@@ -5,8 +5,9 @@ import {
   getCommunityPluginCode,
   getCommunityPluginRecord,
 } from '@/lib/community-plugins'
+import { loadPluginLibSources } from '@/lib/plugin-libs'
 import { BackLink } from '@/components/BackLink'
-import CommunityPluginFrame from '@/components/CommunityPluginFrame'
+import { AdminPluginPreview } from '@/components/AdminPluginPreview'
 
 /**
  * Site-admin review preview. The package is loaded server-side and run in the same
@@ -26,6 +27,12 @@ export default async function PluginReviewPreviewPage({
   if (!record) notFound()
   const code = await getCommunityPluginCode(pluginId, version)
   if (!code) notFound()
+  const libSources = await loadPluginLibSources(record.manifest.libs)
+  const initialMode = record.manifest.surfaces.some((s) => s.type === 'space-backdrop')
+    ? 'backdrop'
+    : record.manifest.surfaces.some((s) => s.type === 'home-widget')
+      ? 'widget'
+      : 'page'
 
   return (
     <section>
@@ -36,11 +43,14 @@ export default async function PluginReviewPreviewPage({
         {record.manifest.name} · v{version}
       </h1>
       <p className="hc-hint">审核预览：接口调用已关闭，只能看界面和脚本效果。</p>
-      <CommunityPluginFrame
-        className="hc-plugin-frame"
-        html={code}
+      <AdminPluginPreview
         title={`${record.manifest.name} v${version}`}
-        allowApi={false}
+        code={code}
+        libSources={libSources}
+        embedDomains={record.manifest.embedDomains ?? []}
+        initialMode={initialMode}
+        permissions={record.manifest.permissions}
+        libs={record.manifest.libs ?? []}
       />
     </section>
   )

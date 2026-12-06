@@ -1,13 +1,15 @@
 import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
 import { getCommunityBySlug, getMembership, loadMembers } from '@/lib/communities'
-import { loadCommunityManifest } from '@/lib/plugins/host'
-import { approvedCommunityPluginMap, listApprovedCommunityPlugins } from '@/lib/community-plugins'
+import { loadCommunityManifest, loadSpacePluginRuntimes } from '@/lib/plugins/host'
+import { listPluginsForSpace, spacePluginMap } from '@/lib/community-plugins'
+import { hasSiteDefaultAiConfig } from '@/lib/ai-plugin-gen'
 import { moduleCatalogFor } from '@/lib/plugin-catalog'
 import { loadPortalStreams, resolvePortalModules } from '@/lib/portal'
 import { BackLink } from '@/components/BackLink'
 import { PortalLayoutStudio } from '@/components/PortalLayoutStudio'
 import { SpaceAppearance } from '@/components/SpaceAppearance'
+import type { SerializedPluginRuntime } from '@/components/SpacePluginLayers'
 
 /**
  * Owner/admin layout + theme studio. The studio renders the real modules as the editing
@@ -20,12 +22,17 @@ export default async function CommunityLayoutPage({ params }: { params: Promise<
   if (!community || community.hiddenAt) notFound()
 
   const membership = await getMembership(community.id, user.username)
-  if (!membership || (membership.role !== 'owner' && membership.role !== 'admin')) notFound()
+  if (
+    !membership ||
+    (membership.role !== 'owner' && membership.role !== 'admin' && membership.role !== 'builder')
+  ) {
+    notFound()
+  }
 
   const manifest = await loadCommunityManifest(community.id)
-  const [communityPlugins, approvedPlugins] = await Promise.all([
-    approvedCommunityPluginMap(),
-    listApprovedCommunityPlugins(),
+  const [communityPlugins, availablePlugins] = await Promise.all([
+    spacePluginMap(community.id, user.username),
+    listPluginsForSpace(community.id, user.username),
   ])
   const members = await loadMembers(community.id)
   const modules = resolvePortalModules(manifest, [], 'community', communityPlugins)
@@ -38,11 +45,29 @@ export default async function CommunityLayoutPage({ params }: { params: Promise<
   const blogEnabled = manifest.plugins.some((install) => install.id === 'blog' && install.enabled)
   const basePath = `/c/${community.slug}`
 
-  const modulePlugins = moduleCatalogFor('community', approvedPlugins)
+  const modulePlugins = moduleCatalogFor('community', availablePlugins)
   const installedIds = manifest.plugins.map((install) => install.id)
   const enabledIds = manifest.plugins
     .filter((install) => install.enabled)
     .map((install) => install.id)
+
+  const runtimeIds = new Set<string>([
+    ...modules.filter((m) => m.mode === 'widget').map((m) => m.plugin.id),
+    ...availablePlugins.map((p) => p.id),
+  ])
+  if (manifest.portal?.backdrop?.pluginId) runtimeIds.add(manifest.portal.backdrop.pluginId)
+  for (const ov of manifest.portal?.overlays ?? []) runtimeIds.add(ov.pluginId)
+  const loadedRuntimes = await loadSpacePluginRuntimes(community.id, runtimeIds)
+  const pluginRuntimes: Record<string, SerializedPluginRuntime> = {}
+  for (const [id, rt] of loadedRuntimes) {
+    pluginRuntimes[id] = {
+      pluginId: rt.plugin.id,
+      name: rt.plugin.name,
+      code: rt.code,
+      libSources: rt.libSources,
+      embedDomains: rt.plugin.embedDomains ?? [],
+    }
+  }
 
   return (
     <section>
@@ -71,6 +96,12 @@ export default async function CommunityLayoutPage({ params }: { params: Promise<
         installedIds={installedIds}
         enabledIds={enabledIds}
         streams={streams}
+        initialBackdrop={manifest.portal?.backdrop ?? null}
+        initialOverlays={manifest.portal?.overlays ?? []}
+        initialSkin={manifest.portal?.skin ?? null}
+        customPlugins={availablePlugins}
+        pluginRuntimes={pluginRuntimes}
+        siteAiDefault={hasSiteDefaultAiConfig()}
       />
     </section>
   )

@@ -1,14 +1,15 @@
 import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
 import { getCommunityBySlug, getMembership, loadMembers } from '@/lib/communities'
-import { loadCommunityManifest } from '@/lib/plugins/host'
-import { approvedCommunityPluginMap } from '@/lib/community-plugins'
+import { loadCommunityManifest, loadSpacePluginRuntimes } from '@/lib/plugins/host'
+import { spacePluginMap } from '@/lib/community-plugins'
 import { communityAccess, joinAccessFor } from '@/lib/visibility'
 import { joinPluginForSpace } from '@/lib/joins'
 import { getPrefs } from '@/lib/prefs'
 import { loadPortalStreams, resolvePortalModules } from '@/lib/portal'
 import { CommunityHome } from '@/components/CommunityHome'
 import { JoinCard, type JoinMode } from '@/components/JoinCard'
+import type { SerializedPluginRuntime } from '@/components/SpacePluginLayers'
 
 /** The server knows which join plugin is active; the card only needs its UI shape. */
 function toJoinMode(pluginId: string | null): JoinMode {
@@ -28,7 +29,7 @@ export default async function CommunityPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>
-  searchParams: Promise<{ invite?: string | string[] }>
+  searchParams: Promise<{ invite?: string | string[]; safe?: string | string[] }>
 }) {
   const user = await requireUser()
   const { slug } = await params
@@ -72,8 +73,10 @@ export default async function CommunityPage({
     )
   }
 
+  const resolvedSearch = await searchParams
+  const safeMode = resolvedSearch.safe === '1'
   const manifest = await loadCommunityManifest(community.id)
-  const communityPlugins = await approvedCommunityPluginMap()
+  const communityPlugins = await spacePluginMap(community.id, user.username)
   const members = await loadMembers(community.id)
   const prefs = await getPrefs(user.username)
   const hiddenModules = prefs.perSpace[community.id]?.hiddenModules ?? []
@@ -87,6 +90,25 @@ export default async function CommunityPage({
     modules,
   })
 
+  const runtimeIds = new Set<string>()
+  if (!safeMode) {
+    for (const m of modules) {
+      if (m.mode === 'widget') runtimeIds.add(m.plugin.id)
+    }
+  }
+  const loadedRuntimes =
+    runtimeIds.size > 0 ? await loadSpacePluginRuntimes(community.id, runtimeIds) : new Map()
+  const pluginRuntimes: Record<string, SerializedPluginRuntime> = {}
+  for (const [id, rt] of loadedRuntimes) {
+    pluginRuntimes[id] = {
+      pluginId: rt.plugin.id,
+      name: rt.plugin.name,
+      code: rt.code,
+      libSources: rt.libSources,
+      embedDomains: rt.plugin.embedDomains ?? [],
+    }
+  }
+
   return (
     <CommunityHome
       community={community}
@@ -97,6 +119,8 @@ export default async function CommunityPage({
       streams={streams}
       prefs={prefs}
       blogEnabled={blogEnabled}
+      pluginRuntimes={pluginRuntimes}
+      safeMode={safeMode}
     />
   )
 }

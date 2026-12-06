@@ -2,13 +2,16 @@ import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
 import { getHomeBySlug } from '@/lib/communities'
 import { homeAccess } from '@/lib/visibility'
-import { loadCommunityManifest } from '@/lib/plugins/host'
+import { loadCommunityManifest, loadSpacePluginRuntimes } from '@/lib/plugins/host'
+import { listPluginsForSpace, spacePluginMap } from '@/lib/community-plugins'
+import { hasSiteDefaultAiConfig } from '@/lib/ai-plugin-gen'
 import { moduleCatalogFor } from '@/lib/plugin-catalog'
 import { loadPortalStreams, resolvePortalModules } from '@/lib/portal'
 import { findUser } from '@/lib/users'
 import { BackLink } from '@/components/BackLink'
 import { PortalLayoutStudio } from '@/components/PortalLayoutStudio'
 import { SpaceAppearance } from '@/components/SpaceAppearance'
+import type { SerializedPluginRuntime } from '@/components/SpacePluginLayers'
 
 /** Owner-only home layout/theme studio with the same rendered canvas and drag ordering. */
 export default async function HomeLayoutPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -20,7 +23,11 @@ export default async function HomeLayoutPage({ params }: { params: Promise<{ slu
 
   const manifest = await loadCommunityManifest(home.id)
   const owner = await findUser(home.ownerUsername)
-  const modules = resolvePortalModules(manifest, [], 'home')
+  const [customPluginMap, availablePlugins] = await Promise.all([
+    spacePluginMap(home.id, user.username),
+    listPluginsForSpace(home.id, user.username),
+  ])
+  const modules = resolvePortalModules(manifest, [], 'home', customPluginMap)
   const streams = await loadPortalStreams({
     community: home,
     viewer: user,
@@ -30,11 +37,29 @@ export default async function HomeLayoutPage({ params }: { params: Promise<{ slu
   const blogEnabled = manifest.plugins.some((install) => install.id === 'blog' && install.enabled)
   const basePath = `/h/${home.slug}`
 
-  const catalog = moduleCatalogFor('home')
+  const catalog = moduleCatalogFor('home', availablePlugins)
   const installedIds = manifest.plugins.map((install) => install.id)
   const enabledIds = manifest.plugins
     .filter((install) => install.enabled)
     .map((install) => install.id)
+
+  const runtimeIds = new Set<string>([
+    ...modules.filter((m) => m.mode === 'widget').map((m) => m.plugin.id),
+    ...availablePlugins.map((p) => p.id),
+  ])
+  if (manifest.portal?.backdrop?.pluginId) runtimeIds.add(manifest.portal.backdrop.pluginId)
+  for (const ov of manifest.portal?.overlays ?? []) runtimeIds.add(ov.pluginId)
+  const loadedRuntimes = await loadSpacePluginRuntimes(home.id, runtimeIds)
+  const pluginRuntimes: Record<string, SerializedPluginRuntime> = {}
+  for (const [id, rt] of loadedRuntimes) {
+    pluginRuntimes[id] = {
+      pluginId: rt.plugin.id,
+      name: rt.plugin.name,
+      code: rt.code,
+      libSources: rt.libSources,
+      embedDomains: rt.plugin.embedDomains ?? [],
+    }
+  }
 
   return (
     <section>
@@ -63,6 +88,12 @@ export default async function HomeLayoutPage({ params }: { params: Promise<{ slu
         installedIds={installedIds}
         enabledIds={enabledIds}
         streams={streams}
+        initialBackdrop={manifest.portal?.backdrop ?? null}
+        initialOverlays={manifest.portal?.overlays ?? []}
+        initialSkin={manifest.portal?.skin ?? null}
+        customPlugins={availablePlugins}
+        pluginRuntimes={pluginRuntimes}
+        siteAiDefault={hasSiteDefaultAiConfig()}
       />
     </section>
   )

@@ -3,12 +3,14 @@ import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
 import { ensureHomeForUser, getHomeBySlug } from '@/lib/communities'
 import { homeAccess } from '@/lib/visibility'
-import { loadCommunityManifest } from '@/lib/plugins/host'
+import { loadCommunityManifest, loadSpacePluginRuntimes } from '@/lib/plugins/host'
+import { spacePluginMap } from '@/lib/community-plugins'
 import { resolvePortalModules } from '@/lib/portal-config'
 import { loadPortalStreams } from '@/lib/portal'
 import { findUser } from '@/lib/users'
 import { BackLink } from '@/components/BackLink'
 import { PortalModules } from '@/components/PortalModules'
+import type { SerializedPluginRuntime } from '@/components/SpacePluginLayers'
 
 const ACCESS_HINT: Record<string, string> = {
   friend: '你是主人的朋友，可以看，不能写。',
@@ -20,9 +22,17 @@ const ACCESS_HINT: Record<string, string> = {
  * module list: the `space-header` identity, the personal blog stream, fixed text blocks,
  * and anything else the owner installs — all reorderable and reusable.
  */
-export default async function HomePage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function HomePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ slug: string }>
+  searchParams: Promise<{ safe?: string | string[] }>
+}) {
   const user = await requireUser()
   const { slug } = await params
+  const resolvedSearch = await searchParams
+  const safeMode = resolvedSearch.safe === '1'
   let home = await getHomeBySlug(slug)
   if (!home) {
     // An avatar points at the owner's HC号. A home that was never visited is created
@@ -40,14 +50,34 @@ export default async function HomePage({ params }: { params: Promise<{ slug: str
   const basePath = `/h/${home.slug}`
   const owner = await findUser(home.ownerUsername)
   const manifest = await loadCommunityManifest(home.id)
+  const customPlugins = await spacePluginMap(home.id, user.username)
   const blogEnabled = manifest.plugins.some((install) => install.id === 'blog' && install.enabled)
-  const modules = resolvePortalModules(manifest, [], 'home')
+  const modules = resolvePortalModules(manifest, [], 'home', customPlugins)
   const streams = await loadPortalStreams({
     community: home,
     viewer: user,
     membership: null,
     modules,
   })
+
+  const runtimeIds = new Set<string>()
+  if (!safeMode) {
+    for (const m of modules) {
+      if (m.mode === 'widget') runtimeIds.add(m.plugin.id)
+    }
+  }
+  const loadedRuntimes =
+    runtimeIds.size > 0 ? await loadSpacePluginRuntimes(home.id, runtimeIds) : new Map()
+  const pluginRuntimes: Record<string, SerializedPluginRuntime> = {}
+  for (const [id, rt] of loadedRuntimes) {
+    pluginRuntimes[id] = {
+      pluginId: rt.plugin.id,
+      name: rt.plugin.name,
+      code: rt.code,
+      libSources: rt.libSources,
+      embedDomains: rt.plugin.embedDomains ?? [],
+    }
+  }
 
   return (
     <section>
@@ -62,6 +92,9 @@ export default async function HomePage({ params }: { params: Promise<{ slug: str
               写文章
             </Link>
           ) : null}
+          <Link className="hc-text-button" href={`${basePath}/settings/layout`}>
+            装扮与插件
+          </Link>
           <Link className="hc-text-button" href={`${basePath}/settings`}>
             家的设置
           </Link>
@@ -78,6 +111,8 @@ export default async function HomePage({ params }: { params: Promise<{ slug: str
         owner={owner}
         blogEnabled={blogEnabled}
         canWrite={isOwner}
+        pluginRuntimes={pluginRuntimes}
+        safeMode={safeMode}
       />
     </section>
   )

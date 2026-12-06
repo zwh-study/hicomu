@@ -2,7 +2,9 @@ import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
 import { isSiteAdmin } from '@/lib/users'
 import { ensureExploreSpace } from '@/lib/communities'
-import { loadCommunityManifest } from '@/lib/plugins/host'
+import { loadCommunityManifest, loadSpacePluginRuntimes } from '@/lib/plugins/host'
+import { listPluginsForSpace, spacePluginMap } from '@/lib/community-plugins'
+import { hasSiteDefaultAiConfig } from '@/lib/ai-plugin-gen'
 import { moduleCatalogFor } from '@/lib/plugin-catalog'
 import { resolvePortalModules, type PortalStream } from '@/lib/portal'
 import { exploreStreamItems, listPublicExplore } from '@/lib/explore'
@@ -10,6 +12,7 @@ import { BackLink } from '@/components/BackLink'
 import { ExploreSettings } from '@/components/ExploreSettings'
 import { PortalLayoutStudio } from '@/components/PortalLayoutStudio'
 import { SpaceAppearance } from '@/components/SpaceAppearance'
+import type { SerializedPluginRuntime } from '@/components/SpacePluginLayers'
 
 /**
  * Site-owner/admin studio for the explore Space: fixed name/intro, theme colour and the
@@ -21,8 +24,12 @@ export default async function ExploreLayoutPage() {
   if (!isSiteAdmin(user)) notFound()
 
   const space = await ensureExploreSpace()
-  const manifest = await loadCommunityManifest(space.id)
-  const modules = resolvePortalModules(manifest, [], 'explore')
+  const [manifest, customPluginMap, availablePlugins] = await Promise.all([
+    loadCommunityManifest(space.id),
+    spacePluginMap(space.id, user.username),
+    listPluginsForSpace(space.id, user.username),
+  ])
+  const modules = resolvePortalModules(manifest, [], 'explore', customPluginMap)
   const items = await listPublicExplore(20)
   // Same adapter as the live page: the studio canvas renders the real explore cards.
   const streams: PortalStream[] = modules
@@ -38,6 +45,24 @@ export default async function ExploreLayoutPage() {
   const enabledIds = manifest.plugins
     .filter((install) => install.enabled)
     .map((install) => install.id)
+
+  const runtimeIds = new Set<string>([
+    ...modules.filter((m) => m.mode === 'widget').map((m) => m.plugin.id),
+    ...availablePlugins.map((p) => p.id),
+  ])
+  if (manifest.portal?.backdrop?.pluginId) runtimeIds.add(manifest.portal.backdrop.pluginId)
+  for (const ov of manifest.portal?.overlays ?? []) runtimeIds.add(ov.pluginId)
+  const loadedRuntimes = await loadSpacePluginRuntimes(space.id, runtimeIds)
+  const pluginRuntimes: Record<string, SerializedPluginRuntime> = {}
+  for (const [id, rt] of loadedRuntimes) {
+    pluginRuntimes[id] = {
+      pluginId: rt.plugin.id,
+      name: rt.plugin.name,
+      code: rt.code,
+      libSources: rt.libSources,
+      embedDomains: rt.plugin.embedDomains ?? [],
+    }
+  }
 
   return (
     <section>
@@ -61,10 +86,16 @@ export default async function ExploreLayoutPage() {
           limit: module.limit,
           config: module.config,
         }))}
-        catalog={moduleCatalogFor('explore')}
+        catalog={moduleCatalogFor('explore', availablePlugins)}
         installedIds={installedIds}
         enabledIds={enabledIds}
         streams={streams}
+        initialBackdrop={manifest.portal?.backdrop ?? null}
+        initialOverlays={manifest.portal?.overlays ?? []}
+        initialSkin={manifest.portal?.skin ?? null}
+        customPlugins={availablePlugins}
+        pluginRuntimes={pluginRuntimes}
+        siteAiDefault={hasSiteDefaultAiConfig()}
       />
     </section>
   )

@@ -9,7 +9,9 @@ async function managerAccess(spaceId: string, username: string): Promise<'ok' | 
   if (!community || community.hiddenAt) return 'not_found'
   const membership = await getMembership(spaceId, username)
   if (!membership) return 'not_found'
-  if (membership.role !== 'owner' && membership.role !== 'admin') return 'forbidden'
+  if (membership.role !== 'owner' && membership.role !== 'admin' && membership.role !== 'builder') {
+    return 'forbidden'
+  }
   return 'ok'
 }
 

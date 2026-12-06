@@ -3,7 +3,12 @@ import { requireUserFromRequest } from '../../../../lib/session'
 import { isSiteAdmin } from '../../../../lib/users'
 import { ensureExploreSpace } from '../../../../lib/communities'
 import { isExplorePlugin } from '../../../../lib/plugin-catalog'
-import { installPlugin, setPluginEnabled } from '../../../../lib/plugins/host'
+import {
+  installPlugin,
+  setPluginEnabled,
+  uninstallPlugin,
+  upgradePlugin,
+} from '../../../../lib/plugins/host'
 
 /**
  * Site owner/admin plugin toggles for the explore Space. The catalog is narrower than a
@@ -24,7 +29,13 @@ export async function PATCH(request: Request) {
   }
   if (!isSiteAdmin(user)) return apiError('forbidden', '没有权限', 403)
 
-  let body: { pluginId?: string; enabled?: boolean; install?: boolean }
+  let body: {
+    pluginId?: string
+    enabled?: boolean
+    install?: boolean
+    uninstall?: boolean
+    upgrade?: boolean
+  }
   try {
     const parsed = (await request.json()) as unknown
     if (!parsed || typeof parsed !== 'object') return apiError('invalid_input', '请求格式错误', 400)
@@ -42,6 +53,14 @@ export async function PATCH(request: Request) {
     if (body.install === true) {
       await installPlugin(space.id, body.pluginId)
       return json({ ok: true, installed: body.pluginId })
+    }
+    if (body.uninstall === true) {
+      await uninstallPlugin(space.id, body.pluginId, user.username)
+      return json({ ok: true, uninstalled: body.pluginId })
+    }
+    if (body.upgrade === true) {
+      const version = await upgradePlugin(space.id, body.pluginId)
+      return json({ ok: true, version })
     }
     if (typeof body.enabled !== 'boolean') return apiError('invalid_input', '缺少字段', 400)
     await setPluginEnabled(space.id, body.pluginId, body.enabled)

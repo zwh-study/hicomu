@@ -20,7 +20,18 @@ import {
   pluginHasModule,
   starterModules,
 } from './portal-modules'
-import type { PluginManifest, PortalConfig, PortalModule, PortalModuleMode, PortalPreset, SpaceManifest } from './types'
+import type {
+  PluginManifest,
+  PortalConfig,
+  PortalModule,
+  PortalModuleMode,
+  PortalPreset,
+  SpaceBackdropConfig,
+  SpaceManifest,
+  SpaceOverlayConfig,
+  SpaceSkinConfig,
+} from './types'
+import { isCommunityPluginId } from './plugin-catalog'
 
 /**
  * Persistence/validation for space home modules. The ordered instance list is the truth;
@@ -111,6 +122,110 @@ function parseModule(raw: unknown, seenIds: Set<string>): PortalModule {
   }
 }
 
+function parseBackdrop(raw: unknown): SpaceBackdropConfig | null | undefined {
+  if (raw === undefined) return undefined
+  if (raw === null) return null
+  if (!isRecord(raw)) throw new Error('invalid_portal')
+  if (typeof raw.pluginId !== 'string' || !isCommunityPluginId(raw.pluginId)) {
+    throw new Error('invalid_portal')
+  }
+  if (raw.config !== undefined && (!isRecord(raw.config) || configBytes(raw.config) > MAX_MODULE_CONFIG_BYTES)) {
+    throw new Error('invalid_portal')
+  }
+  const themeMode =
+    raw.themeMode === 'all' || raw.themeMode === 'dark' || raw.themeMode === 'light'
+      ? raw.themeMode
+      : undefined
+  return {
+    pluginId: raw.pluginId,
+    enabled: raw.enabled !== false,
+    ...(raw.interactive === true ? { interactive: true } : {}),
+    ...(themeMode ? { themeMode } : {}),
+    ...(isRecord(raw.config) ? { config: raw.config } : {}),
+  }
+}
+
+function parseOverlays(raw: unknown): SpaceOverlayConfig[] | undefined {
+  if (raw === undefined) return undefined
+  if (!Array.isArray(raw) || raw.length > 8) throw new Error('invalid_portal')
+  const seen = new Set<string>()
+  const out: SpaceOverlayConfig[] = []
+  for (const item of raw) {
+    if (!isRecord(item)) throw new Error('invalid_portal')
+    if (typeof item.pluginId !== 'string' || !isCommunityPluginId(item.pluginId)) {
+      throw new Error('invalid_portal')
+    }
+    const id =
+      typeof item.id === 'string' && MODULE_ID_RE.test(item.id) && !seen.has(item.id)
+        ? item.id
+        : randomUUID()
+    seen.add(id)
+    const trigger =
+      item.trigger === 'always' || item.trigger === 'hotkey' || item.trigger === 'button'
+        ? item.trigger
+        : 'button'
+    const hotkey = typeof item.hotkey === 'string' ? item.hotkey.trim().slice(0, 64) : undefined
+    const label = typeof item.label === 'string' ? item.label.trim().slice(0, 24) : undefined
+    if (item.config !== undefined && (!isRecord(item.config) || configBytes(item.config) > MAX_MODULE_CONFIG_BYTES)) {
+      throw new Error('invalid_portal')
+    }
+    out.push({
+      id,
+      pluginId: item.pluginId,
+      enabled: item.enabled !== false,
+      trigger,
+      ...(hotkey ? { hotkey } : {}),
+      ...(label ? { label } : {}),
+      ...(isRecord(item.config) ? { config: item.config } : {}),
+    })
+  }
+  return out
+}
+
+function parseSkin(raw: unknown): SpaceSkinConfig | null | undefined {
+  if (raw === undefined) return undefined
+  if (raw === null) return null
+  if (!isRecord(raw)) throw new Error('invalid_portal')
+  const out: SpaceSkinConfig = {}
+  if (raw.bgImage === null) out.bgImage = null
+  else if (typeof raw.bgImage === 'string' && raw.bgImage.length <= 512 && !/[;{}<>\\]/.test(raw.bgImage)) {
+    out.bgImage = raw.bgImage.trim()
+  }
+  if (raw.bgGradient === null) out.bgGradient = null
+  else if (typeof raw.bgGradient === 'string' && raw.bgGradient.length <= 300 && !/[;{}<>\\]/.test(raw.bgGradient)) {
+    out.bgGradient = raw.bgGradient.trim()
+  }
+  if (raw.bgImageDark === null) out.bgImageDark = null
+  else if (typeof raw.bgImageDark === 'string' && raw.bgImageDark.length <= 512 && !/[;{}<>\\]/.test(raw.bgImageDark)) {
+    out.bgImageDark = raw.bgImageDark.trim()
+  }
+  if (raw.bgGradientDark === null) out.bgGradientDark = null
+  else if (typeof raw.bgGradientDark === 'string' && raw.bgGradientDark.length <= 300 && !/[;{}<>\\]/.test(raw.bgGradientDark)) {
+    out.bgGradientDark = raw.bgGradientDark.trim()
+  }
+  if (typeof raw.surfaceOpacity === 'number' && Number.isFinite(raw.surfaceOpacity)) {
+    out.surfaceOpacity = Math.max(0.15, Math.min(1, Number(raw.surfaceOpacity.toFixed(2))))
+  }
+  if (typeof raw.blurPx === 'number' && Number.isFinite(raw.blurPx)) {
+    out.blurPx = Math.max(0, Math.min(32, Math.round(raw.blurPx)))
+  }
+  if (raw.fontFamily === null) out.fontFamily = null
+  else if (typeof raw.fontFamily === 'string' && raw.fontFamily.length <= 120 && !/[;{}<>\\]/.test(raw.fontFamily)) {
+    out.fontFamily = raw.fontFamily.trim()
+  }
+  if (typeof raw.radius === 'number' && Number.isFinite(raw.radius)) {
+    out.radius = Math.max(0, Math.min(32, Math.round(raw.radius)))
+  }
+  if (raw.tone === 'auto' || raw.tone === 'light' || raw.tone === 'dark' || raw.tone === null) {
+    out.tone = raw.tone
+  }
+  if (raw.pluginId === null) out.pluginId = null
+  else if (typeof raw.pluginId === 'string' && isCommunityPluginId(raw.pluginId)) {
+    out.pluginId = raw.pluginId
+  }
+  return out
+}
+
 /** Strict parser for writes. Unknown plugins/modes fail the whole config. */
 export function parsePortalConfig(raw: unknown): PortalConfig {
   if (!isRecord(raw)) throw new Error('invalid_portal')
@@ -128,9 +243,15 @@ export function parsePortalConfig(raw: unknown): PortalConfig {
   if (modules.filter((module) => module.pluginId === 'explore').length > 1) {
     throw new Error('invalid_portal')
   }
+  const backdrop = parseBackdrop(raw.backdrop)
+  const overlays = parseOverlays(raw.overlays)
+  const skin = parseSkin(raw.skin)
   return {
     ...(isPortalPreset(raw.preset) ? { preset: raw.preset } : {}),
     modules,
+    ...(backdrop !== undefined ? { backdrop } : {}),
+    ...(overlays !== undefined ? { overlays } : {}),
+    ...(skin !== undefined ? { skin } : {}),
   }
 }
 

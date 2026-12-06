@@ -5,6 +5,8 @@ import {
   getInstalledPluginStates,
   installPlugin,
   setPluginEnabled,
+  uninstallPlugin,
+  upgradePlugin,
 } from '../../../../../lib/plugins/host'
 
 const HOME_PLUGIN_ERROR = '这个家还不能安装这个插件'
@@ -47,7 +49,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     return apiError('unauthorized', '未登录', 401)
   }
 
-  let body: { pluginId?: unknown; enabled?: unknown; install?: unknown }
+  let body: { pluginId?: unknown; enabled?: unknown; install?: unknown; uninstall?: unknown; upgrade?: unknown }
   try {
     const parsed = (await request.json()) as unknown
     if (!parsed || typeof parsed !== 'object') return apiError('invalid_input', '请求格式错误', 400)
@@ -65,6 +67,14 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     if (body.install === true) {
       await installPlugin(id, body.pluginId)
       return json({ ok: true, installed: body.pluginId })
+    }
+    if (body.uninstall === true) {
+      await uninstallPlugin(id, body.pluginId, user.username)
+      return json({ ok: true, uninstalled: body.pluginId })
+    }
+    if (body.upgrade === true) {
+      const version = await upgradePlugin(id, body.pluginId)
+      return json({ ok: true, version })
     }
     if (typeof body.enabled !== 'boolean') return apiError('invalid_input', '缺少字段', 400)
     await setPluginEnabled(id, body.pluginId, body.enabled)

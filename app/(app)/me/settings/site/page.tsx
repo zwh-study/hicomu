@@ -5,7 +5,8 @@ import { isSiteAdmin, listSiteAdmins, loadUsers } from '@/lib/users'
 import { listSiteInvites } from '@/lib/site-invites'
 import { loadSpaces } from '@/lib/communities'
 import {
-  currentApprovedVersion,
+  currentSiteApprovedVersion,
+  effectivePublishTier,
   listCommunityPluginRecords,
 } from '@/lib/community-plugins'
 import { BackLink } from '@/components/BackLink'
@@ -26,18 +27,25 @@ export default async function SiteSettingsPage() {
   ])
   const spaceNames = new Map(spaces.map((space) => [space.id, space.name] as const))
   const userNames = new Map(users.map((entry) => [entry.username, entry.displayName] as const))
-  const pluginRows = records.map((record) => ({
-    id: record.id,
-    name: record.manifest.name,
-    description: record.manifest.description,
-    authorName: userNames.get(record.authorUsername) ?? record.authorUsername,
-    originName: spaceNames.get(record.originSpaceId) ?? '',
-    approvedVersion: currentApprovedVersion(record)?.version ?? '',
-    pending: record.versions
-      .filter((version) => version.status === 'pending')
-      .map((version) => ({ version: version.version, submittedAt: version.submittedAt })),
-    delisted: Boolean(record.delistedAt),
-  }))
+  const pluginRows = records
+    .filter(
+      (record) =>
+        effectivePublishTier(record) === 'site' ||
+        record.versions.some((version) => version.status === 'pending'),
+    )
+    .map((record) => ({
+      id: record.id,
+      name: record.manifest.name,
+      description: record.manifest.description,
+      authorName: userNames.get(record.authorUsername) ?? record.authorUsername,
+      originName: spaceNames.get(record.originSpaceId) ?? '',
+      approvedVersion: currentSiteApprovedVersion(record)?.version ?? '',
+      pending: record.versions
+        .filter((version) => version.status === 'pending')
+        .map((version) => ({ version: version.version, submittedAt: version.submittedAt })),
+      delisted: Boolean(record.delistedAt),
+    }))
+    .sort((a, b) => Number(b.pending.length > 0) - Number(a.pending.length > 0))
   return (
     <section>
       <div className="hc-page-head">

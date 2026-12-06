@@ -45,6 +45,8 @@ export const p = {
   pluginRegistry: () => path.join(dataDir(), 'plugins', 'registry.json'),
   pluginPackage: (pluginId: string, version: string) =>
     path.join(dataDir(), 'plugins', 'packages', pluginId, `${version}.html`),
+  /** Personal Access Tokens (hashed) for Authoring API & MCP Server. */
+  pats: () => path.join(dataDir(), 'pats.json'),
   dmThread: (threadId: string) => path.join(dataDir(), 'dm', `${threadId}.jsonl`),
   dmMedia: (threadId: string) => path.join(dataDir(), 'dm-media', threadId),
   /** Global profile avatars (not tied to a Space). */

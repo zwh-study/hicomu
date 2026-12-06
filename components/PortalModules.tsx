@@ -8,6 +8,8 @@ import { ImageBlock } from './ImageBlock'
 import { MusicBlock } from './MusicBlock'
 import { Avatar } from './Avatar'
 import { PortalCard } from './PortalCard'
+import CommunityPluginFrame from './CommunityPluginFrame'
+import type { SerializedPluginRuntime } from './SpacePluginLayers'
 import { programIconText, programTileColor } from '@/lib/program-display'
 
 function routeOf(module: ResolvedPortalModule): string {
@@ -215,6 +217,8 @@ export function PortalModuleView({
   canWrite,
   /** The studio shows an empty block so a freshly added module is visible. */
   showEmpty = false,
+  pluginRuntimes,
+  safeMode = false,
 }: {
   space: Space
   module: ResolvedPortalModule
@@ -226,6 +230,8 @@ export function PortalModuleView({
   blogEnabled: boolean
   canWrite: boolean
   showEmpty?: boolean
+  pluginRuntimes?: Record<string, SerializedPluginRuntime>
+  safeMode?: boolean
 }) {
   if (module.mode === 'header') {
     return (
@@ -271,6 +277,65 @@ export function PortalModuleView({
         basePath={basePath}
         layout={streamLayout(module)}
       />
+    )
+  }
+  if (module.mode === 'widget') {
+    const rt = pluginRuntimes?.[module.plugin.id]
+    const widgetSurface = module.plugin.surfaces.find((s) => s.type === 'home-widget')
+    const defaultHeight =
+      widgetSurface && widgetSurface.type === 'home-widget' && widgetSurface.defaultHeight
+        ? widgetSurface.defaultHeight
+        : 320
+    if (safeMode) {
+      return (
+        <section className="hc-card hc-plugin-widget-card">
+          <div className="hc-portal-section-head">
+            <h2>{moduleHeading(module)}</h2>
+            <Link className="hc-text-button" href={`${basePath}/${routeOf(module)}`}>
+              独立打开 →
+            </Link>
+          </div>
+          <p className="hc-hint">安全模式下已跳过自定义插件小部件。</p>
+        </section>
+      )
+    }
+    if (!rt) {
+      return showEmpty ? (
+        <section className="hc-card hc-plugin-widget-card">
+          <div className="hc-portal-section-head">
+            <h2>{moduleHeading(module)}</h2>
+            <span className="hc-hint">自定义小部件</span>
+          </div>
+          <p className="hc-hint">保存并刷新后将在此实时渲染「{module.plugin.name}」。</p>
+        </section>
+      ) : (
+        <EntryLink module={module} basePath={basePath} />
+      )
+    }
+    const hideHeader = module.config.hideTitle === true
+    return (
+      <section className={hideHeader ? 'hc-plugin-widget-bare' : 'hc-card hc-plugin-widget-card'}>
+        {!hideHeader ? (
+          <header className="hc-portal-section-head">
+            <h2>{moduleHeading(module)}</h2>
+            <Link className="hc-text-button" href={`${basePath}/${routeOf(module)}`}>
+              全屏 →
+            </Link>
+          </header>
+        ) : null}
+        <CommunityPluginFrame
+          html={rt.code}
+          title={moduleHeading(module)}
+          spaceId={space.id}
+          spaceKind={space.kind}
+          pluginId={module.plugin.id}
+          mode="widget"
+          defaultHeight={defaultHeight}
+          libSources={rt.libSources}
+          embedDomains={rt.embedDomains}
+          instanceConfig={module.config}
+        />
+      </section>
     )
   }
   if (module.mode === 'entry') {
@@ -335,6 +400,8 @@ export function PortalModules({
   owner,
   blogEnabled,
   canWrite,
+  pluginRuntimes,
+  safeMode = false,
 }: {
   space: Space
   modules: ResolvedPortalModule[]
@@ -345,6 +412,8 @@ export function PortalModules({
   owner?: User | null
   blogEnabled: boolean
   canWrite: boolean
+  pluginRuntimes?: Record<string, SerializedPluginRuntime>
+  safeMode?: boolean
 }) {
   return (
     <>
@@ -359,6 +428,8 @@ export function PortalModules({
           owner={owner}
           blogEnabled={blogEnabled}
           canWrite={canWrite}
+          pluginRuntimes={pluginRuntimes}
+          safeMode={safeMode}
         />
       ))}
     </>

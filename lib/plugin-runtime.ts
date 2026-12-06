@@ -1,55 +1,192 @@
+import { normalizeEmbedDomains } from './community-plugin-shared'
+
 /**
- * The community-plugin sandbox document (M4).
+ * The custom plugin sandbox document (M4 + Phase A).
  *
- * This module is pure and shared by the browser only. It builds the `srcdoc` that runs a
- * submitted plugin and injects the tiny SDK that talks to the host over postMessage.
+ * Pure and shared by server & browser. Builds the `srcdoc` that runs an authored plugin
+ * and injects the tiny SDK (`window.hic` / `window.hez`) that talks to the host over
+ * postMessage.
  *
- * Boundary rules (do not relax without reading spec §5.5 / §9.4):
+ * Security boundaries (never relax):
  *   - the iframe is an opaque origin: no `allow-same-origin`, ever;
- *   - the document's CSP is `default-src 'none'`: no network at all, only inline
- *     scripts/styles and data/blob images;
+ *   - the document's CSP starts from `default-src 'none'` and `connect-src 'none'`
+ *     (no direct fetch/XHR/WS to our origin or anywhere else);
+ *   - external iframe embeds (`frame-src`) are denied by default and only opened for
+ *     validated host-approved domains (`embedDomains`);
  *   - the SDK is the only bridge. It cannot read cookies or call our APIs directly.
  */
 
 export const PLUGIN_MESSAGE_CALL = 'call'
 export const PLUGIN_MESSAGE_RESULT = 'result'
+export const PLUGIN_MESSAGE_RESIZE = 'resize'
+export const PLUGIN_MESSAGE_ERROR = 'error'
+export const PLUGIN_MESSAGE_CLOSE = 'close'
+export const PLUGIN_MESSAGE_THEME = 'theme'
+export const PLUGIN_MESSAGE_CONFIG = 'config'
 export const PLUGIN_RPC_TIMEOUT_MS = 15_000
 
-/** Deny-by-default CSP for a plugin document. No connect-src, so fetch/XHR/WS are dead. */
-const PLUGIN_CSP = [
-  "default-src 'none'",
-  "script-src 'unsafe-inline'",
-  "style-src 'unsafe-inline'",
-  "img-src data: blob:",
-  "media-src data: blob:",
-  "font-src data:",
-  "connect-src 'none'",
-  "frame-src 'none'",
-  "child-src 'none'",
-  "worker-src 'none'",
-  "object-src 'none'",
-  "form-action 'none'",
-  "base-uri 'none'",
-].join('; ')
+export type PluginRenderMode = 'page' | 'widget' | 'backdrop' | 'overlay'
 
-/**
- * Runs inside the iframe before any plugin code. Keep it ES5-ish: we do not know what
- * browser the viewer has, and a syntax error here would make every plugin look broken.
- */
-const PLUGIN_SDK = `(function () {
+export interface BuildPluginSrcDocOptions {
+  /** Inlined local library sources (from `public/plugin-libs/`). */
+  libSources?: string[]
+  /** Validated hostnames allowed inside child iframes (e.g. music embeds). */
+  embedDomains?: string[]
+  /** Initial `--hc-*` CSS custom properties mirrored from the host shell. */
+  themeVars?: Record<string, string>
+  /** Host CSS color-scheme (`light` | `dark` | `normal`). Backdrops/widgets use `normal` to stay transparent. */
+  colorScheme?: 'light' | 'dark' | 'normal'
+  /** Real visual theme mode (`light` | `dark`) exposed via `data-theme` and `hic.theme`. */
+  themeMode?: 'light' | 'dark'
+  /** Initial module/instance config, also live-updated via postMessage. */
+  instanceConfig?: Record<string, unknown>
+  /** Enable automatic ResizeObserver height reporting (used by `widget` mode). */
+  autoResize?: boolean
+  /** Render surface mode exposed via `hic.ui.mode`. */
+  mode?: PluginRenderMode
+}
+
+const CSS_VAR_NAME_RE = /^--hc-[a-z0-9-]+$/
+const CSS_VAR_VAL_BAD_RE = /[;{}<>\\]/
+
+function sanitizeThemeVars(themeVars?: Record<string, string>): Record<string, string> {
+  const clean: Record<string, string> = {}
+  if (!themeVars) return clean
+  for (const [key, val] of Object.entries(themeVars)) {
+    if (!CSS_VAR_NAME_RE.test(key)) continue
+    if (typeof val !== 'string' || !val.trim() || val.length > 200) continue
+    if (CSS_VAR_VAL_BAD_RE.test(val)) continue
+    clean[key] = val.trim()
+  }
+  return clean
+}
+
+export function formatThemeVarsCss(
+  themeVars?: Record<string, string>,
+  colorScheme?: 'light' | 'dark' | 'normal',
+): string {
+  const lines: string[] = []
+  if (colorScheme === 'light' || colorScheme === 'dark') {
+    lines.push(`color-scheme:${colorScheme}`)
+  } else if (colorScheme === 'normal') {
+    lines.push('color-scheme:normal')
+  }
+  const clean = sanitizeThemeVars(themeVars)
+  for (const [key, val] of Object.entries(clean)) {
+    lines.push(`${key}:${val}`)
+  }
+  return lines.length > 0 ? `:root{${lines.join(';')}}` : ''
+}
+
+export function buildPluginCsp(embedDomains?: string[]): string {
+  const allowedDomains = normalizeEmbedDomains(embedDomains)
+  const frameSrc =
+    allowedDomains.length > 0
+      ? `frame-src ${allowedDomains.map((d) => `https://${d}`).join(' ')}`
+      : "frame-src 'none'"
+  return [
+    "default-src 'none'",
+    "script-src 'unsafe-inline'",
+    "style-src 'unsafe-inline'",
+    "img-src data: blob: https:",
+    "media-src data: blob: https:",
+    "font-src data:",
+    "connect-src 'none'",
+    frameSrc,
+    "child-src 'none'",
+    "worker-src 'none'",
+    "object-src 'none'",
+    "form-action 'none'",
+    "base-uri 'none'",
+  ].join('; ')
+}
+
+function escapeInlineScript(source: string): string {
+  return source.replace(/<\/script/gi, '<\\/script')
+}
+
+function buildSdkScript(options: BuildPluginSrcDocOptions): string {
+  const initialConfigJson = escapeInlineScript(JSON.stringify(options.instanceConfig ?? null))
+  const initialThemeMode: 'light' | 'dark' =
+    options.themeMode === 'dark' || options.themeMode === 'light'
+      ? options.themeMode
+      : options.colorScheme === 'dark'
+        ? 'dark'
+        : 'light'
+  const initialThemeVarsJson = escapeInlineScript(JSON.stringify(sanitizeThemeVars(options.themeVars)))
+  const mode = options.mode ?? 'page'
+  const autoResize = options.autoResize === true
+
+  return `(function () {
   'use strict';
   var seq = 0;
   var pending = Object.create(null);
+  var configListeners = [];
+  var themeListeners = [];
+  var localConfig = ${initialConfigJson};
+  var currentTheme = { colorScheme: ${JSON.stringify(initialThemeMode)}, vars: ${initialThemeVarsJson} };
+  var renderMode = ${JSON.stringify(mode)};
+
+  try {
+    document.documentElement.setAttribute('data-theme', currentTheme.colorScheme);
+  } catch (e) {}
+
+  function post(payload) {
+    try { parent.postMessage(payload, '*'); } catch (e) {}
+  }
 
   window.addEventListener('message', function (event) {
     var data = event.data;
-    if (!data || typeof data !== 'object' || data.__hez_plugin !== '${PLUGIN_MESSAGE_RESULT}') return;
-    var entry = pending[data.rid];
-    if (!entry) return;
-    delete pending[data.rid];
-    clearTimeout(entry.timer);
-    if (data.ok) entry.resolve(data.result);
-    else entry.reject(new Error(typeof data.error === 'string' ? data.error : '插件调用失败'));
+    if (!data || typeof data !== 'object') return;
+    if (data.__hez_plugin === '${PLUGIN_MESSAGE_RESULT}') {
+      var entry = pending[data.rid];
+      if (!entry) return;
+      delete pending[data.rid];
+      clearTimeout(entry.timer);
+      if (data.ok) entry.resolve(data.result);
+      else entry.reject(new Error(typeof data.error === 'string' ? data.error : '插件调用失败'));
+      return;
+    }
+    if (data.__hez_plugin === '${PLUGIN_MESSAGE_THEME}') {
+      var styleEl = document.getElementById('hc-theme-vars');
+      if (styleEl && typeof data.css === 'string') styleEl.textContent = data.css;
+      var nextScheme = data.colorScheme === 'dark' ? 'dark' : data.colorScheme === 'light' ? 'light' : currentTheme.colorScheme;
+      var nextVars = data.vars && typeof data.vars === 'object' ? data.vars : currentTheme.vars;
+      currentTheme = { colorScheme: nextScheme, vars: nextVars };
+      document.documentElement.setAttribute('data-theme', nextScheme);
+      for (var i = 0; i < themeListeners.length; i++) {
+        try { themeListeners[i]({ colorScheme: nextScheme, vars: nextVars }); } catch (e) {}
+      }
+      return;
+    }
+    if (data.__hez_plugin === '${PLUGIN_MESSAGE_CONFIG}') {
+      if (data.config && typeof data.config === 'object') {
+        localConfig = data.config;
+        for (var j = 0; j < configListeners.length; j++) {
+          try { configListeners[j](localConfig); } catch (e) {}
+        }
+      }
+    }
+  });
+
+  window.addEventListener('error', function (event) {
+    post({
+      __hez_plugin: '${PLUGIN_MESSAGE_ERROR}',
+      message: String((event && event.message) || '脚本运行错误').slice(0, 400),
+      line: typeof event.lineno === 'number' ? event.lineno : 0,
+      col: typeof event.colno === 'number' ? event.colno : 0
+    });
+  });
+
+  window.addEventListener('unhandledrejection', function (event) {
+    var reason = event && event.reason;
+    var msg = reason && reason.message ? reason.message : String(reason || '未处理的异步异常');
+    post({
+      __hez_plugin: '${PLUGIN_MESSAGE_ERROR}',
+      message: String(msg).slice(0, 400),
+      line: 0,
+      col: 0
+    });
   });
 
   function call(method, params) {
@@ -75,12 +212,60 @@ const PLUGIN_SDK = `(function () {
     });
   }
 
+  function reportHeight(explicitHeight) {
+    var h = typeof explicitHeight === 'number' && isFinite(explicitHeight)
+      ? explicitHeight
+      : Math.max(
+          document.body ? document.body.scrollHeight : 0,
+          document.documentElement ? document.documentElement.scrollHeight : 0
+        );
+    if (h > 0) {
+      post({ __hez_plugin: '${PLUGIN_MESSAGE_RESIZE}', height: Math.ceil(h) });
+    }
+  }
+
   var api = {
     call: call,
     space: { get: function () { return call('space.get'); } },
     me: { get: function () { return call('me.get'); } },
     members: { list: function () { return call('members.list'); } },
-    config: { get: function () { return call('config.get'); } },
+    config: {
+      get: function () {
+        if (localConfig !== null) return Promise.resolve(localConfig);
+        return call('config.get');
+      },
+      onChange: function (cb) {
+        if (typeof cb === 'function') configListeners.push(cb);
+        return function () {
+          var idx = configListeners.indexOf(cb);
+          if (idx >= 0) configListeners.splice(idx, 1);
+        };
+      }
+    },
+    theme: {
+      get: function () {
+        return { colorScheme: currentTheme.colorScheme, vars: currentTheme.vars };
+      },
+      onChange: function (cb) {
+        if (typeof cb === 'function') {
+          themeListeners.push(cb);
+          Promise.resolve().then(function () {
+            if (themeListeners.indexOf(cb) >= 0) {
+              try { cb({ colorScheme: currentTheme.colorScheme, vars: currentTheme.vars }); } catch (e) {}
+            }
+          });
+        }
+        return function () {
+          var idx = themeListeners.indexOf(cb);
+          if (idx >= 0) themeListeners.splice(idx, 1);
+        };
+      }
+    },
+    ui: {
+      mode: renderMode,
+      resize: function (height) { reportHeight(height); },
+      close: function () { post({ __hez_plugin: '${PLUGIN_MESSAGE_CLOSE}' }); }
+    },
     store: {
       get: function (key) { return call('store.get', { key: key }); },
       set: function (key, value) { return call('store.set', { key: key, value: value }); },
@@ -98,34 +283,61 @@ const PLUGIN_SDK = `(function () {
 
   window.hic = api;
   window.hez = api;
+
+  if (${autoResize ? 'true' : 'false'}) {
+    var resizeTimer = null;
+    function scheduleResize() {
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(function () { reportHeight(); }, 60);
+    }
+    window.addEventListener('DOMContentLoaded', function () {
+      scheduleResize();
+      if (typeof ResizeObserver !== 'undefined' && document.body) {
+        try {
+          new ResizeObserver(scheduleResize).observe(document.body);
+        } catch (e) {}
+      }
+    });
+    window.addEventListener('load', scheduleResize);
+  }
 })();`
+}
 
-const RESET_CSS = `html,body{margin:0;padding:0;background:transparent}*,*::before,*::after{box-sizing:border-box}`
+const RESET_CSS = `html,body{margin:0;padding:0;background:transparent;color:var(--hc-text,#141820);font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}*,*::before,*::after{box-sizing:border-box}`
 
-function injection(): string {
+function injection(options: BuildPluginSrcDocOptions): string {
+  const csp = buildPluginCsp(options.embedDomains)
+  const themeCss = formatThemeVarsCss(options.themeVars, options.colorScheme)
+  const libsHtml = (options.libSources ?? [])
+    .filter((src) => typeof src === 'string' && src.length > 0)
+    .map((src) => `<script>${escapeInlineScript(src)}</script>`)
+    .join('')
   return (
-    `<meta http-equiv="Content-Security-Policy" content="${PLUGIN_CSP}">` +
+    `<meta http-equiv="Content-Security-Policy" content="${csp}">` +
+    `<style id="hc-theme-vars">${themeCss}</style>` +
     `<style>${RESET_CSS}</style>` +
-    `<script>${PLUGIN_SDK}</script>`
+    `<script>${buildSdkScript(options)}</script>` +
+    libsHtml
   )
 }
 
 /**
- * Put the CSP and SDK at the very start of the document's head. A fragment becomes a
- * proper document; a full document keeps its own markup so plugins can use `<style>` in
- * `<head>` normally.
+ * Put the CSP, theme vars, SDK, and optional local libraries at the very start of the
+ * document's head. A fragment becomes a proper document; a full document keeps its own
+ * markup so plugins can use `<style>` in `<head>` normally.
  */
-export function buildPluginSrcDoc(code: string): string {
+export function buildPluginSrcDoc(code: string, options: BuildPluginSrcDocOptions = {}): string {
+  const inj = injection(options)
   const head = /<head[^>]*>/i.exec(code)
   if (head) {
     const at = head.index + head[0].length
-    return code.slice(0, at) + injection() + code.slice(at)
+    return code.slice(0, at) + inj + code.slice(at)
   }
   const html = /<html[^>]*>/i.exec(code)
   if (html) {
     const at = html.index + html[0].length
-    return `${code.slice(0, at)}<head>${injection()}</head>${code.slice(at)}`
+    return `${code.slice(0, at)}<head>${inj}</head>${code.slice(at)}`
   }
   // A bare fragment: wrap it. The SDK must run before the author's scripts.
-  return `<!doctype html><html><head>${injection()}</head><body>${code}</body></html>`
+  return `<!doctype html><html><head>${inj}</head><body>${code}</body></html>`
 }

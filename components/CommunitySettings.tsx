@@ -430,7 +430,12 @@ export function CommunitySettings({
       <section className="hc-card">
         <h2 className="hc-section-title">社区插件库</h2>
         <p className="hc-hint">
-          共建提交、站点审核通过的插件。安装后可在「主页布局与主题」里放一块入口。
+          全站审核通过的公共插件。安装后可在「主页布局与主题」里摆放或设为动态背景。
+        </p>
+        <p style={{ margin: '0 0 10px' }}>
+          <Link className="hc-text-button" href="/plugins">
+            打开公共插件库（可视化预览与发现）→
+          </Link>
         </p>
         {library.length === 0 ? (
           <p className="hc-hint">还没有通过审核的社区插件。</p>

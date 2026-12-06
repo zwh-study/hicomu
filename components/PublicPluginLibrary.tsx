@@ -1,0 +1,897 @@
+'use client'
+
+import { useMemo, useState } from 'react'
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { defaultConfigFromSchema, type PluginSurfaceKind } from '@/lib/community-plugin-shared'
+import type { PluginRenderMode } from '@/lib/plugin-runtime'
+import CommunityPluginFrame from './CommunityPluginFrame'
+import { PluginEditModal } from './PluginEditModal'
+import { SchemaForm } from './SchemaForm'
+
+export interface PublicPluginItem {
+  id: string
+  name: string
+  description: string
+  version: string
+  authorUsername: string
+  authorName: string
+  originName: string
+  surfaces: string[]
+  permissions: string[]
+  libs: string[]
+  installCount: number
+  updatedAt: number
+  forkedFromName: string | null
+  canEdit?: boolean
+}
+
+export interface AuthoredPluginItem {
+  id: string
+  name: string
+  description: string
+  surfaces: string[]
+  originSpaceId: string
+  originSpaceName: string
+  originStudioUrl: string
+  publishTier: 'private' | 'space' | 'site'
+  localVersion: string
+  publicVersion: string
+  pendingVersion: string
+  lastRejectedNote: string
+  hasUnpublishedLocal: boolean
+  delisted: boolean
+  installCount: number
+  createdAt: number
+}
+
+export interface ManageableSpaceItem {
+  id: string
+  name: string
+  kind: 'home' | 'community' | 'explore'
+  studioUrl: string
+  viewUrl: string
+  installed: Record<string, { version: string; enabled: boolean }>
+}
+
+interface PreviewPayload {
+  pluginId: string
+  name: string
+  description: string
+  version: string
+  surfaces: Array<{ type: string }>
+  permissions: string[]
+  configSchema: Record<string, unknown>
+  embedDomains: string[]
+  libs: string[]
+  libSources: string[]
+  code: string
+}
+
+const SURFACE_LABELS: Record<string, string> = {
+  'home-widget': '小部件',
+  'space-backdrop': '动态背景',
+  'space-overlay': '浮层彩蛋',
+  page: '独立页面',
+}
+
+const PERMISSION_LABELS: Record<string, string> = {
+  'members.read': '读取成员目录',
+  'content.read': '读取本插件内容',
+  'content.write': '写入本插件内容',
+  'media.write': '上传媒体',
+}
+
+const SPACE_KIND_LABELS: Record<string, string> = {
+  home: '家',
+  community: '社区',
+  explore: '探索页',
+}
+
+function primarySurfaceFor(surfaces: string[]): PluginSurfaceKind {
+  if (surfaces.includes('space-backdrop')) return 'space-backdrop'
+  if (surfaces.includes('space-overlay')) return 'space-overlay'
+  if (surfaces.includes('home-widget')) return 'home-widget'
+  return 'page'
+}
+
+function defaultRenderModeFor(surfaces: string[]): PluginRenderMode {
+  if (surfaces.includes('space-backdrop')) return 'backdrop'
+  if (surfaces.includes('home-widget')) return 'widget'
+  return 'page'
+}
+
+export function PublicPluginLibrary({
+  signedIn,
+  isSiteAdmin,
+  initialTab,
+  publicPlugins,
+  authoredPlugins: initialAuthored,
+  spaces: initialSpaces,
+}: {
+  signedIn: boolean
+  isSiteAdmin: boolean
+  initialTab: 'public' | 'mine'
+  publicPlugins: PublicPluginItem[]
+  authoredPlugins: AuthoredPluginItem[]
+  spaces: ManageableSpaceItem[]
+}) {
+  const router = useRouter()
+  const [tab, setTab] = useState<'public' | 'mine'>(initialTab)
+  const [query, setQuery] = useState('')
+  const [filterSurface, setFilterSurface] = useState<string>('all')
+  const [sortBy, setSortBy] = useState<'popular' | 'latest'>('popular')
+
+  const [spaces, setSpaces] = useState<ManageableSpaceItem[]>(initialSpaces)
+  const [selectedSpaceId, setSelectedSpaceId] = useState<string>(initialSpaces[0]?.id ?? '')
+  const [publicList, setPublicList] = useState<PublicPluginItem[]>(publicPlugins)
+  const [authored, setAuthored] = useState<AuthoredPluginItem[]>(initialAuthored)
+  const [editingPluginId, setEditingPluginId] = useState<string | null>(null)
+
+  const [busyKey, setBusyKey] = useState<string>('')
+  const [notice, setNotice] = useState<{
+    kind: 'ok' | 'err'
+    text: string
+    linkHref?: string
+    linkLabel?: string
+  } | null>(null)
+
+  // Live sandbox preview modal state
+  const [previewPluginId, setPreviewPluginId] = useState<string | null>(null)
+  const [previewLoading, setPreviewLoading] = useState(false)
+  const [previewData, setPreviewData] = useState<PreviewPayload | null>(null)
+  const [previewError, setPreviewError] = useState('')
+  const [previewTheme, setPreviewTheme] = useState<'light' | 'dark'>('dark')
+  const [previewMode, setPreviewMode] = useState<PluginRenderMode>('widget')
+  const [previewConfig, setPreviewConfig] = useState<Record<string, unknown>>({})
+
+  const selectedSpace = spaces.find((s) => s.id === selectedSpaceId) ?? spaces[0] ?? null
+
+  const filteredPublic = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    const list = publicList.filter((item) => {
+      if (filterSurface !== 'all' && !item.surfaces.includes(filterSurface)) return false
+      if (!q) return true
+      return (
+        item.name.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q) ||
+        item.authorName.toLowerCase().includes(q)
+      )
+    })
+    return [...list].sort((a, b) => {
+      if (sortBy === 'popular') {
+        if (b.installCount !== a.installCount) return b.installCount - a.installCount
+        return b.updatedAt - a.updatedAt
+      }
+      return b.updatedAt - a.updatedAt
+    })
+  }, [filterSurface, publicList, query, sortBy])
+
+  async function openPreview(pluginId: string, surfaces: string[]) {
+    setPreviewPluginId(pluginId)
+    setPreviewLoading(true)
+    setPreviewError('')
+    setPreviewData(null)
+    setPreviewMode(defaultRenderModeFor(surfaces))
+    try {
+      const res = await fetch(`/api/plugins/${encodeURIComponent(pluginId)}/preview`)
+      const data = (await res.json().catch(() => null)) as
+        | (PreviewPayload & { message?: string })
+        | null
+      if (!res.ok || !data || typeof data.code !== 'string') {
+        setPreviewError(data?.message || '暂时无法加载预览')
+        return
+      }
+      setPreviewData(data)
+      setPreviewConfig(defaultConfigFromSchema(data.configSchema))
+    } catch {
+      setPreviewError('网络异常，加载预览失败')
+    } finally {
+      setPreviewLoading(false)
+    }
+  }
+
+  function closePreview() {
+    setPreviewPluginId(null)
+    setPreviewData(null)
+    setPreviewError('')
+  }
+
+  async function applyToSelectedSpace(plugin: PublicPluginItem, mountDirectly: boolean) {
+    if (!selectedSpace) return
+    setBusyKey(`apply:${plugin.id}`)
+    setNotice(null)
+    try {
+      const surface: PluginSurfaceKind = mountDirectly ? primarySurfaceFor(plugin.surfaces) : 'page'
+      const res = await fetch(`/api/studio/spaces/${encodeURIComponent(selectedSpace.id)}/deploy`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          pluginId: plugin.id,
+          surface,
+          title: plugin.name,
+        }),
+      })
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean
+        version?: string
+        message?: string
+      }
+      if (!res.ok || !data.ok) {
+        setNotice({ kind: 'err', text: data.message || '安装失败，请稍后再试' })
+        return
+      }
+      setSpaces((prev) =>
+        prev.map((sp) =>
+          sp.id !== selectedSpace.id
+            ? sp
+            : {
+                ...sp,
+                installed: {
+                  ...sp.installed,
+                  [plugin.id]: { version: data.version ?? plugin.version, enabled: true },
+                },
+              },
+        ),
+      )
+      setNotice({
+        kind: 'ok',
+        text: mountDirectly
+          ? `已将「${plugin.name}」安装并应用到「${selectedSpace.name}」`
+          : `已在「${selectedSpace.name}」中更新「${plugin.name}」至 v${data.version ?? plugin.version}`,
+        linkHref: selectedSpace.studioUrl,
+        linkLabel: '去装扮页调整 →',
+      })
+      router.refresh()
+    } catch {
+      setNotice({ kind: 'err', text: '网络异常，安装失败' })
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  async function forkToSelectedSpace(plugin: PublicPluginItem) {
+    if (!selectedSpace) return
+    setBusyKey(`fork:${plugin.id}`)
+    setNotice(null)
+    try {
+      const res = await fetch(`/api/plugins/${encodeURIComponent(plugin.id)}/fork`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ targetSpaceId: selectedSpace.id }),
+      })
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean
+        name?: string
+        studioUrl?: string
+        message?: string
+      }
+      if (!res.ok || !data.ok) {
+        setNotice({ kind: 'err', text: data.message || '复制失败，请稍后再试' })
+        return
+      }
+      setNotice({
+        kind: 'ok',
+        text: `已复制「${data.name || plugin.name}」到「${selectedSpace.name}」，现在可以用 AI 或专家模式自由修改`,
+        linkHref: data.studioUrl || selectedSpace.studioUrl,
+        linkLabel: '打开装扮页再创作 →',
+      })
+      router.refresh()
+    } catch {
+      setNotice({ kind: 'err', text: '网络异常，复制失败' })
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  async function publishToPublic(item: AuthoredPluginItem, autoApprove = false) {
+    setBusyKey(`pub:${item.id}`)
+    setNotice(null)
+    try {
+      const res = await fetch(`/api/plugins/${encodeURIComponent(item.id)}/publish`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ autoApprove }),
+      })
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean
+        version?: string
+        status?: 'pending' | 'approved'
+        message?: string
+      }
+      if (!res.ok || !data.ok || !data.version) {
+        setNotice({ kind: 'err', text: data.message || '投稿失败，请稍后再试' })
+        return
+      }
+      setAuthored((prev) =>
+        prev.map((row) =>
+          row.id !== item.id
+            ? row
+            : data.status === 'approved'
+              ? {
+                  ...row,
+                  publishTier: 'site',
+                  publicVersion: data.version!,
+                  pendingVersion: '',
+                  hasUnpublishedLocal: false,
+                  delisted: false,
+                }
+              : { ...row, pendingVersion: data.version! },
+        ),
+      )
+      setNotice({
+        kind: 'ok',
+        text:
+          data.status === 'approved'
+            ? `「${item.name}」v${data.version} 已直接上架公共插件库`
+            : `「${item.name}」v${data.version} 已提交站点审核，通过后全站可用（原空间不受影响）`,
+      })
+      router.refresh()
+    } catch {
+      setNotice({ kind: 'err', text: '网络异常，投稿失败' })
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  const previewPluginMeta = previewPluginId
+    ? publicList.find((p) => p.id === previewPluginId) ?? null
+    : null
+
+  return (
+    <div className="hc-plib">
+      <div className="hc-plib-head">
+        <div>
+          <h1 className="hc-page-title" style={{ margin: 0 }}>
+            公共插件库
+          </h1>
+          <p className="hc-hint" style={{ margin: '4px 0 0' }}>
+            浏览大家创作的小部件、动态背景与彩蛋，预览满意后一键装进你的家或社区，也能复制一份继续改写。
+          </p>
+        </div>
+
+        {signedIn ? (
+          <div className="hc-mode-switch" role="tablist" aria-label="插件库视图">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'public'}
+              className={`hc-mode-switch-btn${tab === 'public' ? ' hc-mode-switch-btn-active' : ''}`}
+              onClick={() => setTab('public')}
+            >
+              公共广场 ({publicList.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'mine'}
+              className={`hc-mode-switch-btn${tab === 'mine' ? ' hc-mode-switch-btn-active' : ''}`}
+              onClick={() => setTab('mine')}
+            >
+              我创作的 ({authored.length})
+            </button>
+          </div>
+        ) : null}
+      </div>
+
+      {notice ? (
+        <div
+          className={`hc-card hc-plib-notice${notice.kind === 'err' ? ' hc-plib-notice-err' : ''}`}
+          role="status"
+        >
+          <span>{notice.text}</span>
+          {notice.linkHref && notice.linkLabel ? (
+            <Link className="hc-link" href={notice.linkHref}>
+              {notice.linkLabel}
+            </Link>
+          ) : null}
+        </div>
+      ) : null}
+
+      {tab === 'public' ? (
+        <>
+          <div className="hc-card hc-plib-toolbar">
+            <input
+              type="search"
+              className="hc-input hc-plib-search"
+              placeholder="搜索插件名、简介或作者…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+
+            {signedIn && spaces.length > 0 ? (
+              <label className="hc-plib-target">
+                <span>目标空间</span>
+                <select
+                  className="hc-input"
+                  value={selectedSpace?.id ?? ''}
+                  onChange={(e) => setSelectedSpaceId(e.target.value)}
+                >
+                  {spaces.map((sp) => (
+                    <option key={sp.id} value={sp.id}>
+                      {sp.name}（{SPACE_KIND_LABELS[sp.kind] ?? sp.kind}）
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+
+            <div className="hc-plib-filter-row">
+              <div className="hc-plib-pills" role="group" aria-label="按类型筛选">
+                {[
+                  { key: 'all', label: '全部' },
+                  { key: 'home-widget', label: '小部件' },
+                  { key: 'space-backdrop', label: '动态背景' },
+                  { key: 'space-overlay', label: '浮层彩蛋' },
+                  { key: 'page', label: '独立页面' },
+                ].map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    className={`hc-layer-tab${filterSurface === opt.key ? ' hc-layer-tab-active' : ''}`}
+                    onClick={() => setFilterSurface(opt.key)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="hc-mode-switch" role="group" aria-label="排序方式">
+                <button
+                  type="button"
+                  className={`hc-mode-switch-btn${sortBy === 'popular' ? ' hc-mode-switch-btn-active' : ''}`}
+                  onClick={() => setSortBy('popular')}
+                >
+                  热门
+                </button>
+                <button
+                  type="button"
+                  className={`hc-mode-switch-btn${sortBy === 'latest' ? ' hc-mode-switch-btn-active' : ''}`}
+                  onClick={() => setSortBy('latest')}
+                >
+                  最新
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {filteredPublic.length === 0 ? (
+            <section className="hc-card hc-plib-empty">
+              <p style={{ margin: '0 0 8px', fontWeight: 600 }}>
+                {publicList.length === 0 ? '公共插件库还在等待第一份作品' : '没有符合筛选条件的插件'}
+              </p>
+              <p className="hc-hint" style={{ margin: 0 }}>
+                {publicList.length === 0
+                  ? '在家或社区的「装扮与插件」里用 AI 生成满意的效果后，可以在「我创作的」里一键投稿分享给大家。'
+                  : '换个关键词或切换分类试试。'}
+              </p>
+            </section>
+          ) : (
+            <div className="hc-plib-grid">
+              {filteredPublic.map((plugin) => {
+                const installedInfo = selectedSpace?.installed[plugin.id]
+                const isInstalled = Boolean(installedInfo)
+                const isUpdatable = Boolean(installedInfo && installedInfo.version !== plugin.version)
+                const isApplying = busyKey === `apply:${plugin.id}`
+                const isForking = busyKey === `fork:${plugin.id}`
+
+                return (
+                  <article key={plugin.id} className="hc-card hc-plib-card">
+                    <div className="hc-plib-card-top">
+                      <div className="hc-plib-card-title-row">
+                        <h2 className="hc-plib-card-title">{plugin.name}</h2>
+                        <span className="hc-plib-ver">v{plugin.version}</span>
+                      </div>
+                      <div className="hc-plib-tags">
+                        {plugin.surfaces.map((s) => (
+                          <span key={s} className="hc-plib-tag">
+                            {SURFACE_LABELS[s] ?? s}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    <p className="hc-plib-desc">{plugin.description}</p>
+
+                    <div className="hc-plib-meta">
+                      <span>作者：{plugin.authorName}</span>
+                      <span>{plugin.installCount} 个空间在使用</span>
+                      {plugin.forkedFromName ? <span>改写自 {plugin.forkedFromName}</span> : null}
+                    </div>
+
+                    <div className="hc-plib-actions">
+                      <button
+                        type="button"
+                        className="hc-text-button"
+                        onClick={() => void openPreview(plugin.id, plugin.surfaces)}
+                      >
+                        预览
+                      </button>
+
+                      {signedIn && selectedSpace ? (
+                        <>
+                          {isUpdatable ? (
+                            <button
+                              type="button"
+                              className="hc-button hc-button-sm"
+                              disabled={Boolean(busyKey)}
+                              onClick={() => void applyToSelectedSpace(plugin, false)}
+                            >
+                              {isApplying ? '升级中…' : `升级到 v${plugin.version}`}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className={isInstalled ? 'hc-text-button' : 'hc-button hc-button-sm'}
+                              disabled={Boolean(busyKey)}
+                              onClick={() => void applyToSelectedSpace(plugin, true)}
+                            >
+                              {isApplying
+                                ? '应用中…'
+                                : isInstalled
+                                  ? '再次应用'
+                                  : '装到目标空间'}
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            className="hc-text-button"
+                            disabled={Boolean(busyKey)}
+                            onClick={() => void forkToSelectedSpace(plugin)}
+                          >
+                            {isForking ? '复制中…' : '复制改写'}
+                          </button>
+
+                          {plugin.canEdit ? (
+                            <button
+                              type="button"
+                              className="hc-text-button"
+                              onClick={() => setEditingPluginId(plugin.id)}
+                            >
+                              编辑
+                            </button>
+                          ) : null}
+                        </>
+                      ) : !signedIn ? (
+                        <Link className="hc-text-button" href="/login">
+                          登录后安装
+                        </Link>
+                      ) : null}
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="hc-plib-mine">
+          {authored.length === 0 ? (
+            <section className="hc-card hc-plib-empty">
+              <p style={{ margin: '0 0 8px', fontWeight: 600 }}>还没有自己创作的插件</p>
+              <p className="hc-hint" style={{ margin: '0 0 12px' }}>
+                进入你的家或社区的「装扮与插件」，直接在页面底部告诉 AI 想做什么，就会自动出现在这里。
+              </p>
+              {spaces[0] ? (
+                <Link className="hc-button" href={spaces[0].studioUrl}>
+                  去「{spaces[0].name}」创作 →
+                </Link>
+              ) : null}
+            </section>
+          ) : (
+            <div className="hc-plib-mine-list">
+              {authored.map((item) => {
+                const isBusy = busyKey === `pub:${item.id}`
+                const canSubmit = !item.pendingVersion && !item.delisted
+                const statusLabel = item.delisted
+                  ? '已下架'
+                  : item.pendingVersion
+                    ? `待审核 v${item.pendingVersion}`
+                    : item.publicVersion
+                      ? item.hasUnpublishedLocal
+                        ? `公共版 v${item.publicVersion} · 本地有新版 v${item.localVersion}`
+                        : `已上架公共库 v${item.publicVersion}`
+                      : `仅原空间可用 v${item.localVersion}`
+
+                return (
+                  <article key={item.id} className="hc-card hc-plib-mine-row">
+                    <div className="hc-plib-mine-main">
+                      <div className="hc-plib-card-title-row">
+                        <strong>{item.name}</strong>
+                        <span
+                          className={`hc-plib-status${
+                            item.publicVersion && !item.delisted
+                              ? ' hc-plib-status-live'
+                              : item.pendingVersion
+                                ? ' hc-plib-status-pending'
+                                : ''
+                          }`}
+                        >
+                          {statusLabel}
+                        </span>
+                      </div>
+                      <p className="hc-hint" style={{ margin: '4px 0' }}>
+                        {item.description}
+                      </p>
+                      <div className="hc-plib-meta">
+                        {item.originSpaceName ? <span>所属空间：{item.originSpaceName}</span> : null}
+                        <span>{item.surfaces.map((s) => SURFACE_LABELS[s] ?? s).join(' / ')}</span>
+                        {item.publicVersion ? <span>{item.installCount} 个空间在使用</span> : null}
+                      </div>
+                      {item.lastRejectedNote ? (
+                        <p className="hc-hint" style={{ margin: '6px 0 0', color: 'var(--hc-danger)' }}>
+                          上次退回意见：{item.lastRejectedNote}
+                        </p>
+                      ) : null}
+                    </div>
+
+                    <div className="hc-plib-mine-actions">
+                      <button
+                        type="button"
+                        className="hc-text-button"
+                        onClick={() => void openPreview(item.id, item.surfaces)}
+                      >
+                        预览
+                      </button>
+                      <button
+                        type="button"
+                        className="hc-text-button"
+                        onClick={() => setEditingPluginId(item.id)}
+                      >
+                        编辑
+                      </button>
+                      <Link className="hc-text-button" href={item.originStudioUrl}>
+                        去空间装扮
+                      </Link>
+                      {canSubmit && (!item.publicVersion || item.hasUnpublishedLocal) ? (
+                        isSiteAdmin ? (
+                          <button
+                            type="button"
+                            className="hc-button hc-button-sm"
+                            disabled={Boolean(busyKey)}
+                            onClick={() => void publishToPublic(item, true)}
+                          >
+                            {isBusy ? '上架中…' : item.publicVersion ? '发布新版到公共库' : '上架到公共库'}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="hc-button hc-button-sm"
+                            disabled={Boolean(busyKey)}
+                            onClick={() => void publishToPublic(item, false)}
+                          >
+                            {isBusy
+                              ? '提交中…'
+                              : item.publicVersion
+                                ? '提交新版审核'
+                                : '分享到公共库'}
+                          </button>
+                        )
+                      ) : null}
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          )}
+
+          <p className="hc-hint" style={{ marginTop: 12 }}>
+            想直接手写完整 HTML 投稿？也可以前往{' '}
+            <Link className="hc-link" href="/me/plugins">
+              经典源码投稿页 →
+            </Link>
+          </p>
+        </div>
+      )}
+
+      {previewPluginId ? (
+        <div
+          className="hc-plib-modal-mask"
+          role="dialog"
+          aria-modal="true"
+          aria-label="插件安全预览"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closePreview()
+          }}
+        >
+          <div className="hc-card hc-plib-modal">
+            <div className="hc-plib-modal-head">
+              <div>
+                <strong>{previewData?.name ?? '加载预览中…'}</strong>
+                {previewData ? (
+                  <span className="hc-hint" style={{ marginLeft: 8 }}>
+                    v{previewData.version} · 安全沙盒预览（不读写真实数据）
+                  </span>
+                ) : null}
+              </div>
+              <div className="hc-plib-modal-controls">
+                <div className="hc-mode-switch" role="group" aria-label="预览画幅">
+                  <button
+                    type="button"
+                    className={`hc-mode-switch-btn${previewMode === 'widget' ? ' hc-mode-switch-btn-active' : ''}`}
+                    onClick={() => setPreviewMode('widget')}
+                  >
+                    小部件
+                  </button>
+                  <button
+                    type="button"
+                    className={`hc-mode-switch-btn${previewMode === 'backdrop' ? ' hc-mode-switch-btn-active' : ''}`}
+                    onClick={() => setPreviewMode('backdrop')}
+                  >
+                    背景层
+                  </button>
+                  <button
+                    type="button"
+                    className={`hc-mode-switch-btn${previewMode === 'page' ? ' hc-mode-switch-btn-active' : ''}`}
+                    onClick={() => setPreviewMode('page')}
+                  >
+                    全页
+                  </button>
+                </div>
+
+                <div className="hc-mode-switch" role="group" aria-label="预览明暗">
+                  <button
+                    type="button"
+                    className={`hc-mode-switch-btn${previewTheme === 'light' ? ' hc-mode-switch-btn-active' : ''}`}
+                    onClick={() => setPreviewTheme('light')}
+                  >
+                    浅色
+                  </button>
+                  <button
+                    type="button"
+                    className={`hc-mode-switch-btn${previewTheme === 'dark' ? ' hc-mode-switch-btn-active' : ''}`}
+                    onClick={() => setPreviewTheme('dark')}
+                  >
+                    深色
+                  </button>
+                </div>
+
+                <button type="button" className="hc-text-button" onClick={closePreview}>
+                  关闭 ✕
+                </button>
+              </div>
+            </div>
+
+            {previewLoading ? (
+              <p className="hc-hint" style={{ padding: '32px 0', textAlign: 'center' }}>
+                正在加载沙盒预览…
+              </p>
+            ) : previewError ? (
+              <p className="hc-form-error" role="alert">
+                {previewError}
+              </p>
+            ) : previewData ? (
+              <>
+                <div
+                  className={`hc-plib-stage hc-plib-stage-${previewTheme} hc-plib-stage-${previewMode}`}
+                >
+                  <CommunityPluginFrame
+                    html={previewData.code}
+                    title={previewData.name}
+                    allowApi={false}
+                    mode={previewMode}
+                    libSources={previewData.libSources}
+                    embedDomains={previewData.embedDomains}
+                    instanceConfig={previewConfig}
+                    hostTheme={previewTheme}
+                    className={previewMode === 'page' ? 'hc-plib-page-frame' : undefined}
+                  />
+                  {previewMode === 'backdrop' ? (
+                    <div className="hc-plib-stage-mock-card" aria-hidden="true">
+                      <div className="hc-plib-mock-line hc-plib-mock-title" />
+                      <div className="hc-plib-mock-line" />
+                      <div className="hc-plib-mock-line hc-plib-mock-short" />
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="hc-plib-modal-meta">
+                  <span>
+                    权限：
+                    {previewData.permissions.length === 0
+                      ? '无需读写数据（纯展示）'
+                      : previewData.permissions.map((p) => PERMISSION_LABELS[p] ?? p).join('、')}
+                  </span>
+                  {previewData.embedDomains.length > 0 ? (
+                    <span>外链白名单：{previewData.embedDomains.join(', ')}</span>
+                  ) : null}
+                </div>
+
+                {previewData.configSchema &&
+                typeof previewData.configSchema === 'object' &&
+                'properties' in previewData.configSchema &&
+                Object.keys(
+                  (previewData.configSchema.properties as Record<string, unknown>) ?? {},
+                ).length > 0 ? (
+                  <div className="hc-plib-modal-schema">
+                    <span className="hc-hint" style={{ fontSize: 12 }}>
+                      参数试玩（实时生效）
+                    </span>
+                    <SchemaForm
+                      schema={previewData.configSchema}
+                      value={previewConfig}
+                      onChange={setPreviewConfig}
+                      emptyHint=""
+                    />
+                  </div>
+                ) : null}
+
+                {previewPluginMeta && signedIn && selectedSpace ? (
+                  <div className="hc-plib-modal-foot">
+                    <span className="hc-hint" style={{ margin: 0 }}>
+                      安装目标：{selectedSpace.name}
+                    </span>
+                    <div className="hc-plib-actions">
+                      <button
+                        type="button"
+                        className="hc-text-button"
+                        disabled={Boolean(busyKey)}
+                        onClick={() => void forkToSelectedSpace(previewPluginMeta)}
+                      >
+                        复制改写
+                      </button>
+                      <button
+                        type="button"
+                        className="hc-button"
+                        disabled={Boolean(busyKey)}
+                        onClick={() => void applyToSelectedSpace(previewPluginMeta, true)}
+                      >
+                        一键装到「{selectedSpace.name}」
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+              </>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+      {editingPluginId ? (
+        <PluginEditModal
+          pluginId={editingPluginId}
+          onClose={() => setEditingPluginId(null)}
+          onSaved={(saved) => {
+            setAuthored((prev) =>
+              prev.map((row) => {
+                if (row.id !== saved.pluginId) return row
+                return {
+                  ...row,
+                  name: saved.name,
+                  description: saved.description,
+                  localVersion: saved.status === 'approved' ? saved.version : row.localVersion,
+                  publicVersion: saved.siteApproved ? saved.version : row.publicVersion,
+                  pendingVersion: saved.status === 'pending' ? saved.version : row.pendingVersion,
+                  hasUnpublishedLocal: Boolean(
+                    row.publicVersion && !saved.siteApproved && saved.status === 'approved',
+                  ),
+                }
+              }),
+            )
+            setPublicList((prev) =>
+              prev.map((row) =>
+                row.id !== saved.pluginId
+                  ? row
+                  : {
+                      ...row,
+                      name: saved.name,
+                      description: saved.description,
+                      ...(saved.siteApproved ? { version: saved.version, updatedAt: Date.now() } : {}),
+                    },
+              ),
+            )
+            setNotice({
+              kind: 'ok',
+              text: saved.siteApproved
+                ? `已保存并更新「${saved.name}」公共版至 v${saved.version}`
+                : saved.status === 'pending'
+                  ? `已保存「${saved.name}」v${saved.version} 并提交公共库审核`
+                  : `已保存「${saved.name}」v${saved.version}`,
+            })
+            router.refresh()
+          }}
+        />
+      ) : null}
+    </div>
+  )
+}

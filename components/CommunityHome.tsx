@@ -4,6 +4,7 @@ import type { PortalStream } from '@/lib/portal'
 import type { ResolvedPortalModule } from '@/lib/portal-config'
 import { CommunityViewSettings } from './CommunityViewSettings'
 import { PortalModules } from './PortalModules'
+import type { SerializedPluginRuntime } from './SpacePluginLayers'
 
 /**
  * Community home shell. The ordered module list is the page; the only fixed chrome is
@@ -18,6 +19,8 @@ export function CommunityHome({
   streams,
   prefs,
   blogEnabled,
+  pluginRuntimes,
+  safeMode = false,
 }: {
   community: Space
   membership: Membership
@@ -29,8 +32,11 @@ export function CommunityHome({
   streams: PortalStream[]
   prefs: Prefs
   blogEnabled: boolean
+  pluginRuntimes?: Record<string, SerializedPluginRuntime>
+  safeMode?: boolean
 }) {
   const isAdmin = membership.role === 'owner' || membership.role === 'admin'
+  const isBuilder = membership.role === 'builder'
   const basePath = `/c/${community.slug}`
 
   return (
@@ -39,6 +45,10 @@ export function CommunityHome({
         {isAdmin ? (
           <Link className="hc-admin-link hc-home-admin" href={`${basePath}/settings`}>
             管理后台 →
+          </Link>
+        ) : isBuilder ? (
+          <Link className="hc-admin-link hc-home-admin" href={`${basePath}/settings/layout`}>
+            空间工作室 →
           </Link>
         ) : null}
         <CommunityViewSettings
@@ -60,6 +70,8 @@ export function CommunityHome({
         memberCount={memberCount}
         blogEnabled={blogEnabled}
         canWrite
+        pluginRuntimes={pluginRuntimes}
+        safeMode={safeMode}
       />
     </div>
   )

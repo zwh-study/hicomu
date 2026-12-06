@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import type { Space, CommunityRole, Prefs, PublicUser } from '@/lib/types'
@@ -65,12 +65,57 @@ export function Shell({
 }) {
   const pathname = usePathname() || ''
   const router = useRouter()
+  const appRef = useRef<HTMLDivElement>(null)
   // Start light so the server HTML and first client render agree; the effect fixes it.
   const [systemDark, setSystemDark] = useState(false)
+  const [toneVeil, setToneVeil] = useState<{
+    dir: 'dark-to-light' | 'light-to-dark'
+    seq: number
+  } | null>(null)
 
   // 图片兜底（见 lib/image-rescue.ts）：有些内嵌壳只拦 <img>，fetch 仍通。
   // 挂在壳上而不是每个组件里 —— 头像、动态图、聊天图都是裸 <img>，一处覆盖全部。
   useEffect(() => installImageRescue(), [])
+
+  // Single global source of truth for smooth cross-tone transitions across ALL pages
+  // (dark home <-> light /me <-> light community <-> dark community), avoiding stale
+  // sessionStorage state when passing through non-space routes like `/me` or `/messages`.
+  useEffect(() => {
+    const el = appRef.current
+    if (!el) return
+    const readTone = (): 'light' | 'dark' => {
+      const spaceTone = el.getAttribute('data-space-tone')
+      if (spaceTone === 'dark' || spaceTone === 'light') return spaceTone
+      return el.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'
+    }
+    let prevTone = readTone()
+    const mountedAt = Date.now()
+    let seq = 0
+    let timer: number | null = null
+
+    const observer = new MutationObserver(() => {
+      const nextTone = readTone()
+      if (nextTone === prevTone) return
+      const prev = prevTone
+      prevTone = nextTone
+      // Skip initial system-theme hydration and Studio preview-tab toggling.
+      if (Date.now() - mountedAt < 180) return
+      if (el.getAttribute('data-space-previewing') === 'true') return
+      seq += 1
+      const dir = prev === 'dark' && nextTone === 'light' ? 'dark-to-light' : 'light-to-dark'
+      setToneVeil({ dir, seq })
+      if (timer !== null) window.clearTimeout(timer)
+      timer = window.setTimeout(() => setToneVeil(null), 520)
+    })
+    observer.observe(el, {
+      attributes: true,
+      attributeFilter: ['data-theme', 'data-space-tone'],
+    })
+    return () => {
+      observer.disconnect()
+      if (timer !== null) window.clearTimeout(timer)
+    }
+  }, [])
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)')
@@ -124,11 +169,19 @@ export function Shell({
 
   return (
     <div
+      ref={appRef}
       className="hc-app"
       data-theme={dark ? 'dark' : 'light'}
       data-density={prefs.density}
       style={vars}
     >
+      {toneVeil ? (
+        <div
+          key={toneVeil.seq}
+          className={`hc-tone-veil hc-tone-veil-${toneVeil.dir}`}
+          aria-hidden="true"
+        />
+      ) : null}
       {/* Global: a message from anywhere slides down over whatever page you are on.
           Lives above the frame so it is not clipped by the scroll container. */}
       {user ? <MessageBanner currentUserId={user.username} /> : null}

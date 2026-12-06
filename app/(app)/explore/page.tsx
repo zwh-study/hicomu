@@ -3,11 +3,13 @@ import type { CSSProperties } from 'react'
 import { optionalUser } from '@/lib/session'
 import { getPrefs } from '@/lib/prefs'
 import { ensureExploreSpace } from '@/lib/communities'
-import { loadCommunityManifest } from '@/lib/plugins/host'
+import { loadCommunityManifest, loadSpacePluginRuntimes } from '@/lib/plugins/host'
+import { spacePluginMap } from '@/lib/community-plugins'
 import { resolvePortalModules, type PortalStream } from '@/lib/portal'
 import { exploreStreamItems, listPublicExplore } from '@/lib/explore'
 import { isSiteAdmin } from '@/lib/users'
 import { PortalModules } from '@/components/PortalModules'
+import type { SerializedPluginRuntime } from '@/components/SpacePluginLayers'
 
 /**
  * 探索 is a memberless public Space with the same manifest/portal model as communities
@@ -38,9 +40,28 @@ export default async function ExplorePage() {
   }
 
   const space = await ensureExploreSpace()
-  const manifest = await loadCommunityManifest(space.id)
-  const modules = resolvePortalModules(manifest, [], 'explore')
+  const [manifest, customPlugins] = await Promise.all([
+    loadCommunityManifest(space.id),
+    spacePluginMap(space.id, user?.username),
+  ])
+  const modules = resolvePortalModules(manifest, [], 'explore', customPlugins)
   const items = await listPublicExplore(20)
+
+  const widgetIds = new Set(
+    modules.filter((m) => m.mode === 'widget').map((m) => m.plugin.id),
+  )
+  const loadedRuntimes =
+    widgetIds.size > 0 ? await loadSpacePluginRuntimes(space.id, widgetIds) : new Map()
+  const pluginRuntimes: Record<string, SerializedPluginRuntime> = {}
+  for (const [id, rt] of loadedRuntimes) {
+    pluginRuntimes[id] = {
+      pluginId: rt.plugin.id,
+      name: rt.plugin.name,
+      code: rt.code,
+      libSources: rt.libSources,
+      embedDomains: rt.plugin.embedDomains ?? [],
+    }
+  }
   // The explore feed renders with the same card/stream components as a community:
   // one Space model, one visual language. The adapter only bridges the data shapes.
   const streams: PortalStream[] = modules
@@ -87,6 +108,7 @@ export default async function ExplorePage() {
         basePath="/explore"
         blogEnabled={false}
         canWrite={false}
+        pluginRuntimes={pluginRuntimes}
       />
     </section>
   )

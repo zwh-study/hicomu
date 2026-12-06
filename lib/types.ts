@@ -88,6 +88,7 @@ export type PortalPreset = 'entry' | 'stream' | 'grid' | 'hc'
 export type PortalModuleMode =
   | 'entry'
   | 'stream'
+  | 'widget'
   | 'header'
   | 'chat'
   | 'text'
@@ -112,6 +113,43 @@ export interface PortalModule {
   config: Record<string, unknown>
 }
 
+/** Space-level full-bleed backdrop layer (e.g. Three.js scene, animated shader, custom visual). */
+export interface SpaceBackdropConfig {
+  pluginId: string
+  enabled: boolean
+  interactive?: boolean
+  /** Which visitor theme modes show this backdrop: all (default), dark only, or light only. */
+  themeMode?: 'all' | 'dark' | 'light'
+  config?: Record<string, unknown>
+}
+
+/** Space-level floating overlay or easter-egg trigger (e.g. Mario mini-game, music widget). */
+export interface SpaceOverlayConfig {
+  id: string
+  pluginId: string
+  enabled: boolean
+  trigger?: 'always' | 'hotkey' | 'button'
+  hotkey?: string
+  label?: string
+  config?: Record<string, unknown>
+}
+
+/** Space-level deep theme skin overrides applied on top of `--hc-*` design tokens. */
+export interface SpaceSkinConfig {
+  bgImage?: string | null
+  bgGradient?: string | null
+  /** Optional dark-mode companion background so communities adapt cleanly to visitor dark mode. */
+  bgImageDark?: string | null
+  bgGradientDark?: string | null
+  surfaceOpacity?: number | null
+  blurPx?: number | null
+  fontFamily?: string | null
+  radius?: number | null
+  /** Explicit or auto-inferred readability tone for global "入乡随俗" harmonization. */
+  tone?: 'auto' | 'light' | 'dark' | null
+  pluginId?: string | null
+}
+
 /**
  * Owner-configured space home. The ordered `modules` list is authoritative; `preset` is
  * only the starter that seeded it (or a legacy label). Manifests before M2.6 have only
@@ -121,6 +159,12 @@ export interface PortalModule {
 export interface PortalConfig {
   preset?: PortalPreset
   modules: PortalModule[]
+  /** Optional space backdrop layer (Phase A). */
+  backdrop?: SpaceBackdropConfig | null
+  /** Optional floating overlays / easter-eggs (Phase A). */
+  overlays?: SpaceOverlayConfig[]
+  /** Optional deep theme skin variables (Phase A). */
+  skin?: SpaceSkinConfig | null
 }
 
 export interface SpaceManifest {
@@ -140,9 +184,47 @@ export interface SpaceManifest {
 
 export type Permission = 'members.read' | 'content.read' | 'content.write' | 'media.write' | 'members.admit'
 
+export type PluginScope = 'home' | 'community' | 'personal' | 'both'
+
+export type PluginPublishTier = 'private' | 'space' | 'site'
+
+export type PluginLibId = 'three'
+
+export type ConfigFieldType =
+  | 'string'
+  | 'textarea'
+  | 'number'
+  | 'boolean'
+  | 'color'
+  | 'select'
+  | 'image'
+  | 'audio'
+  | 'url'
+
+export interface ConfigFieldSchema {
+  type: ConfigFieldType
+  label: string
+  description?: string
+  default?: unknown
+  min?: number
+  max?: number
+  step?: number
+  options?: Array<{ label: string; value: string }>
+  group?: string
+}
+
+export interface PluginConfigSchema {
+  type: 'object'
+  properties: Record<string, ConfigFieldSchema>
+}
+
 export type PluginSurface =
   | { type: 'nav'; label: string; route: string }
   | { type: 'home-module'; slot: 'main'; size: 'sm' | 'md' | 'full' }
+  | { type: 'home-widget'; defaultHeight?: number }
+  | { type: 'space-backdrop'; interactive?: boolean }
+  | { type: 'space-overlay'; trigger?: 'always' | 'hotkey' | 'button'; hotkey?: string; label?: string }
+  | { type: 'theme-skin' }
   | { type: 'join' }
   | { type: 'settings' }
 
@@ -156,11 +238,17 @@ export interface PluginManifest {
   description: string
   surfaces: PluginSurface[]
   permissions: Permission[]
-  storage: { scope: 'community'; quotaBytes: number }
+  storage: { scope: 'community' | 'personal'; quotaBytes: number }
   configSchema: Record<string, unknown>
   visibility: { default: ContentVisibility; max: ContentVisibility }
   supportsAnonymous: boolean
   core: boolean
+  /** Where this plugin can be installed; defaults to 'both' for new plugins, 'community' for legacy. */
+  scope?: PluginScope
+  /** Host-bundled runtime libraries injected locally from `public/plugin-libs/`. */
+  libs?: PluginLibId[]
+  /** Allowlisted external iframe embed domains (e.g. music players). */
+  embedDomains?: string[]
 }
 
 /** Review state of one submitted version. Approved versions may later be superseded. */
@@ -172,23 +260,41 @@ export interface CommunityPluginVersion {
   submittedAt: number
   reviewedAt?: number
   reviewedBy?: string
-  /** Reviewer's note on rejection. Never shown publicly. */
+  /** Reviewer's note on rejection, or author's snapshot note. */
   note?: string
+  /**
+   * For `publishTier === 'site'` plugins: `false` marks an instant origin-space edit that
+   * has not yet passed site review, so the public library keeps serving the last reviewed version.
+   * Absent on legacy M4 records (treated as site-approved when status === 'approved').
+   */
+  siteApproved?: boolean
+}
+
+export interface PluginForkOrigin {
+  pluginId: string
+  version: string
+  authorUsername: string
+  name: string
 }
 
 /**
- * One community-authored plugin in the site library. The manifest is stable across
- * versions (name, icon, surfaces, permissions); each version has its own code package.
- * A plugin is listed only while it has an approved version and is not delisted.
+ * One authored plugin in the registry. Legacy M4 records default to `publishTier: 'site'`
+ * (requiring site admin review). New space/private plugins live in the same registry so
+ * homes and communities can author, iterate, rollback and deploy instantly while sharing
+ * the same sandbox & manifest format.
  */
 export interface CommunityPluginRecord {
   id: string
   originSpaceId: string
+  originSpaceKind?: SpaceKind
   authorUsername: string
   createdAt: number
+  /** 'private' (author-only), 'space' (instant in origin space), 'site' (site-wide library). */
+  publishTier?: PluginPublishTier
   manifest: Omit<PluginManifest, 'version'>
   versions: CommunityPluginVersion[]
   delistedAt?: number | null
+  forkedFrom?: PluginForkOrigin
 }
 
 export interface Content {

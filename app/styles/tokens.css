@@ -140,6 +140,71 @@
 /* Mirror resolved shell theme up to body for overscroll / rubber-band edges. */
 body:has(.hc-app[data-theme="dark"]) { background: #090d16; }
 body:has(.hc-app[data-theme="light"]) { background: #f7f8fa; }
+body:has(.hc-app[data-space-tone="dark"]) { background: #090d16; }
+body:has(.hc-app[data-space-tone="light"]) { background: #f7f8fa; }
+
+/* ---- Space-level "入乡随俗" Tone Harmonization ----
+ * When a space sets a dark or light skin/backdrop, harmonize the entire shell's text,
+ * surfaces, borders, and controls so readability never clashes with the visitor's global
+ * light/dark preference. `!important` overrides Shell's inline fallback vars while the
+ * space is active; leaving the space removes `data-space-tone` and restores personal prefs. */
+.hc-app[data-space-tone="light"] {
+  color-scheme: light;
+  --hc-bg: #f7f8fa !important;
+  --hc-text: #141820 !important;
+  --hc-surface-elevated: #ffffff;
+  --hc-surface: color-mix(in srgb, #ffffff var(--hc-skin-surface-pct, 82%), transparent) !important;
+  --hc-ink-2: color-mix(in srgb, #141820 74%, transparent);
+  --hc-ink-3: color-mix(in srgb, #141820 54%, transparent);
+  --hc-border: rgba(15, 23, 42, .09);
+  --hc-border-strong: rgba(15, 23, 42, .16);
+  --hc-hover: rgba(15, 23, 42, .05);
+  --hc-active: rgba(15, 23, 42, .09);
+  --hc-surface-subtle: rgba(15, 23, 42, .04);
+  --hc-input-bg: rgba(255, 255, 255, .82);
+  --hc-primary-ink: color-mix(in srgb, var(--hc-primary) 92%, #000);
+  --hc-primary-soft: color-mix(in srgb, var(--hc-primary) 10%, rgba(255, 255, 255, .78));
+  --hc-primary-tint: color-mix(in srgb, var(--hc-primary) 16%, rgba(255, 255, 255, .84));
+  --hc-primary-hover: color-mix(in srgb, var(--hc-primary) 88%, #000);
+  --hc-primary-ring: color-mix(in srgb, var(--hc-primary) 24%, transparent);
+  --hc-danger: #dc2626;
+  --hc-warn: #d97706;
+  --hc-warn-soft: rgba(242, 144, 10, .1);
+  --hc-warn-border: rgba(242, 144, 10, .28);
+  --hc-warn-ink: #b45309;
+  --hc-success: #15803d;
+  --hc-shadow-xs: 0 1px 2px rgba(15, 23, 42, .05);
+  --hc-shadow-sm: 0 2px 10px rgba(15, 23, 42, .07);
+}
+
+.hc-app[data-space-tone="dark"] {
+  color-scheme: dark;
+  --hc-bg: #090d16 !important;
+  --hc-text: #eef2f9 !important;
+  --hc-surface-elevated: #182236;
+  --hc-surface: color-mix(in srgb, #141c2e var(--hc-skin-surface-pct, 76%), transparent) !important;
+  --hc-ink-2: color-mix(in srgb, #eef2f9 80%, transparent);
+  --hc-ink-3: color-mix(in srgb, #eef2f9 58%, transparent);
+  --hc-border: rgba(255, 255, 255, .12);
+  --hc-border-strong: rgba(255, 255, 255, .22);
+  --hc-hover: rgba(255, 255, 255, .08);
+  --hc-active: rgba(255, 255, 255, .14);
+  --hc-surface-subtle: rgba(255, 255, 255, .07);
+  --hc-input-bg: rgba(9, 13, 22, .48);
+  --hc-primary-ink: color-mix(in srgb, var(--hc-primary) 72%, #ffffff);
+  --hc-primary-soft: color-mix(in srgb, var(--hc-primary) 18%, rgba(20, 28, 46, .75));
+  --hc-primary-tint: color-mix(in srgb, var(--hc-primary) 26%, rgba(20, 28, 46, .8));
+  --hc-primary-hover: color-mix(in srgb, var(--hc-primary) 86%, #fff);
+  --hc-primary-ring: color-mix(in srgb, var(--hc-primary) 36%, transparent);
+  --hc-danger: #f87171;
+  --hc-warn: #fbbf24;
+  --hc-warn-soft: rgba(245, 158, 11, .12);
+  --hc-warn-border: rgba(245, 158, 11, .28);
+  --hc-warn-ink: #fbbf24;
+  --hc-success: #4ade80;
+  --hc-shadow-xs: 0 1px 2px rgba(0, 0, 0, .28);
+  --hc-shadow-sm: 0 2px 12px rgba(0, 0, 0, .36);
+}
 
 /* ---- Base Reset & Typography ---- */
 *, *::before, *::after { box-sizing: border-box; }

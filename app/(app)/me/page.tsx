@@ -2,12 +2,9 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { optionalUser } from '@/lib/session'
 import { getPrefs } from '@/lib/prefs'
-import {
-  ensureHomeForUser,
-  getMembership,
-  listCommunitiesForUser,
-} from '@/lib/communities'
+import { ensureHomeForUser } from '@/lib/communities'
 import { listFriendUsernames } from '@/lib/dm'
+import { listApprovedCommunityPlugins } from '@/lib/community-plugins'
 import { LogoutButton } from '@/components/LogoutButton'
 import { Avatar } from '@/components/Avatar'
 
@@ -27,25 +24,13 @@ export default async function MePage() {
   const user = await optionalUser()
   if (!user) redirect('/communities')
 
-  const [prefs, home, friends] = await Promise.all([
+  const [prefs, home, friends, publicPlugins] = await Promise.all([
     getPrefs(user.username),
     // A home is a default product, not something to create first.
     ensureHomeForUser(user.username, user.displayName),
     listFriendUsernames(user.username),
+    listApprovedCommunityPlugins(),
   ])
-
-  // Plugin development is only meaningful for community builders and above.
-  let canBuildPlugins = false
-  for (const community of await listCommunitiesForUser(user.username)) {
-    const membership = await getMembership(community.id, user.username)
-    if (
-      membership &&
-      (membership.role === 'owner' || membership.role === 'admin' || membership.role === 'builder')
-    ) {
-      canBuildPlugins = true
-      break
-    }
-  }
 
   return (
     <section>
@@ -94,15 +79,15 @@ export default async function MePage() {
             →
           </span>
         </Link>
-        {canBuildPlugins ? (
-          <Link className="hc-list-row" href="/me/plugins">
-            <span className="hc-list-main">插件开发</span>
-            <span className="hc-hint hc-me-prefs">写社区插件，提交审核</span>
-            <span className="hc-list-arrow" aria-hidden="true">
-              →
-            </span>
-          </Link>
-        ) : null}
+        <Link className="hc-list-row" href="/plugins">
+          <span className="hc-list-main">公共插件库</span>
+          <span className="hc-hint hc-me-prefs">
+            {publicPlugins.length > 0 ? `${publicPlugins.length} 个可用 · 预览与安装` : '发现、分享与复用插件'}
+          </span>
+          <span className="hc-list-arrow" aria-hidden="true">
+            →
+          </span>
+        </Link>
         {home ? (
           <Link className="hc-list-row" href={`/h/${home.slug}`}>
             <span className="hc-list-main">我的家</span>

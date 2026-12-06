@@ -1,7 +1,10 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { isCommunityPluginId } from '@/lib/plugin-catalog'
+import { defaultConfigFromSchema } from '@/lib/community-plugin-shared'
 import { SPACE_HEADER_STYLES, spaceHeaderConfig } from '@/lib/space-header'
 import {
   MAX_TEXT_BLOCK_LENGTH,
@@ -31,12 +34,20 @@ import type {
   PortalModuleMode,
   PortalPreset,
   Space,
+  SpaceBackdropConfig,
   SpaceKind,
+  SpaceOverlayConfig,
+  SpaceSkinConfig,
   User,
 } from '@/lib/types'
 import type { PortalStream } from '@/lib/portal'
 import type { ResolvedPortalModule } from '@/lib/portal-config'
 import { PortalModuleView } from './PortalModules'
+import { SchemaForm } from './SchemaForm'
+import { SpaceLayerEditor } from './SpaceLayerEditor'
+import { SpacePluginLayers, type SerializedPluginRuntime } from './SpacePluginLayers'
+import { ExpertPluginEditor } from './ExpertPluginEditor'
+import { SpaceAiBar, type SpaceAiAppliedPayload } from './SpaceAiBar'
 
 const PRESET_LABEL: Record<PortalPreset, string> = {
   entry: '入口列表',
@@ -48,6 +59,7 @@ const PRESET_LABEL: Record<PortalPreset, string> = {
 const MODE_LABEL: Record<PortalModuleMode, string> = {
   entry: '入口',
   stream: '信息流',
+  widget: '嵌入小部件',
   header: '头部',
   chat: '群聊入口',
   text: '固定文字',
@@ -105,6 +117,12 @@ export function PortalLayoutStudio({
   installedIds,
   enabledIds,
   streams,
+  initialBackdrop = null,
+  initialOverlays = [],
+  initialSkin = null,
+  customPlugins = [],
+  pluginRuntimes = {},
+  siteAiDefault = { configured: false },
 }: {
   /** `/api/communities/<id>`, `/api/homes/<id>` or `/api/explore`. */
   apiBase: string
@@ -122,9 +140,36 @@ export function PortalLayoutStudio({
   enabledIds: string[]
   /** Server slices for the saved list; new modules show an empty block until refresh. */
   streams: PortalStream[]
+  initialBackdrop?: SpaceBackdropConfig | null
+  initialOverlays?: SpaceOverlayConfig[]
+  initialSkin?: SpaceSkinConfig | null
+  customPlugins?: PluginManifest[]
+  pluginRuntimes?: Record<string, SerializedPluginRuntime>
+  siteAiDefault?: { configured: boolean; providerId?: string; model?: string }
 }) {
   const [modules, setModules] = useState<PortalModule[]>(initialModules)
   const [preset, setPreset] = useState<PortalPreset | undefined>(initialPreset)
+  const [backdrop, setBackdrop] = useState<SpaceBackdropConfig | null>(initialBackdrop)
+  const [overlays, setOverlays] = useState<SpaceOverlayConfig[]>(initialOverlays)
+  const [skin, setSkin] = useState<SpaceSkinConfig | null>(initialSkin)
+  const [liveCatalog, setLiveCatalog] = useState<PluginManifest[]>(catalog)
+  const [liveCustomPlugins, setLiveCustomPlugins] = useState<PluginManifest[]>(customPlugins)
+  const [liveRuntimes, setLiveRuntimes] = useState<Record<string, SerializedPluginRuntime>>(pluginRuntimes)
+  const [expertMode, setExpertMode] = useState(false)
+  const [previewSkinTheme, setPreviewSkinTheme] = useState<'light' | 'dark' | null>(null)
+  const [focusedPluginId, setFocusedPluginId] = useState<string | undefined>(undefined)
+  const [undoStack, setUndoStack] = useState<
+    Array<{
+      modules: PortalModule[]
+      preset?: PortalPreset
+      backdrop: SpaceBackdropConfig | null
+      overlays: SpaceOverlayConfig[]
+      skin: SpaceSkinConfig | null
+    }>
+  >([])
+  const backdropRef = useRef<SpaceBackdropConfig | null>(initialBackdrop)
+  const overlaysRef = useRef<SpaceOverlayConfig[]>(initialOverlays)
+  const skinRef = useRef<SpaceSkinConfig | null>(initialSkin)
   const [installed, setInstalled] = useState<Set<string>>(new Set(installedIds))
   const [enabled, setEnabled] = useState<Set<string>>(new Set(enabledIds))
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -143,7 +188,13 @@ export function PortalLayoutStudio({
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null)
   const saveTimer = useRef<number | null>(null)
   const savingRef = useRef(false)
-  const pending = useRef<{ modules: PortalModule[]; preset?: PortalPreset } | null>(null)
+  const pending = useRef<{
+    modules: PortalModule[]
+    preset?: PortalPreset
+    backdrop: SpaceBackdropConfig | null
+    overlays: SpaceOverlayConfig[]
+    skin: SpaceSkinConfig | null
+  } | null>(null)
   // Settings fields can fire several changes before React re-renders; always read the
   // latest list from a ref so one field cannot overwrite another with a stale closure.
   const modulesRef = useRef<PortalModule[]>(initialModules)
@@ -221,14 +272,14 @@ export function PortalLayoutStudio({
     }
   }, [])
 
-  const catalogById = new Map(catalog.map((plugin) => [plugin.id, plugin]))
+  const catalogById = new Map(liveCatalog.map((plugin) => [plugin.id, plugin]))
   type AddOption = { key: string; pluginId: string; mode: PortalModuleMode; label: string }
   // One tile per plugin (label is just the plugin name). The block's own 设置 switches a
   // stream plugin between entry/stream; two tiles for the same plugin only added noise.
   // Music and the site-wide explore feed are one-per-space: hide the tile once present.
   const hasMusic = modules.some((module) => module.pluginId === 'music')
   const hasExplore = modules.some((module) => module.pluginId === 'explore')
-  const addOptions: AddOption[] = catalog
+  const addOptions: AddOption[] = liveCatalog
     .filter(
       (plugin) =>
         (plugin.id !== 'music' || !hasMusic) && (plugin.id !== 'explore' || !hasExplore),
@@ -266,6 +317,9 @@ export function PortalLayoutStudio({
               limit: module.limit,
               config: module.config,
             })),
+            ...(task.backdrop !== null ? { backdrop: task.backdrop } : { backdrop: null }),
+            ...(task.overlays.length > 0 ? { overlays: task.overlays } : { overlays: [] }),
+            ...(task.skin !== null ? { skin: task.skin } : { skin: null }),
           },
         }),
       })
@@ -295,11 +349,199 @@ export function PortalLayoutStudio({
     nextPreset = presetRef.current,
     delay = 450,
   ) {
-    pending.current = { modules: nextModules, preset: nextPreset }
+    pending.current = {
+      modules: nextModules,
+      preset: nextPreset,
+      backdrop: backdropRef.current,
+      overlays: overlaysRef.current,
+      skin: skinRef.current,
+    }
     setSaving(true)
     setMessage('')
     if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
     saveTimer.current = window.setTimeout(() => void flush(), delay)
+  }
+
+  function updateBackdrop(next: SpaceBackdropConfig | null) {
+    backdropRef.current = next
+    setBackdrop(next)
+    scheduleSave(modulesRef.current, presetRef.current, 300)
+  }
+
+  function updateOverlays(next: SpaceOverlayConfig[]) {
+    overlaysRef.current = next
+    setOverlays(next)
+    scheduleSave(modulesRef.current, presetRef.current, 300)
+  }
+
+  function updateSkin(next: SpaceSkinConfig | null) {
+    skinRef.current = next
+    setSkin(next)
+    scheduleSave(modulesRef.current, presetRef.current, 350)
+  }
+
+  function pushUndoSnapshot() {
+    setUndoStack((prev) => [
+      ...prev.slice(-14),
+      {
+        modules: JSON.parse(JSON.stringify(modulesRef.current)) as PortalModule[],
+        preset: presetRef.current,
+        backdrop: backdropRef.current ? JSON.parse(JSON.stringify(backdropRef.current)) : null,
+        overlays: JSON.parse(JSON.stringify(overlaysRef.current)) as SpaceOverlayConfig[],
+        skin: skinRef.current ? JSON.parse(JSON.stringify(skinRef.current)) : null,
+      },
+    ])
+  }
+
+  function handleUndo() {
+    setUndoStack((prev) => {
+      if (prev.length === 0) return prev
+      const snap = prev[prev.length - 1]
+      modulesRef.current = snap.modules
+      presetRef.current = snap.preset
+      backdropRef.current = snap.backdrop
+      overlaysRef.current = snap.overlays
+      skinRef.current = snap.skin
+      setModules(snap.modules)
+      setPreset(snap.preset)
+      setBackdrop(snap.backdrop)
+      setOverlays(snap.overlays)
+      setSkin(snap.skin)
+      scheduleSave(snap.modules, snap.preset, 100)
+      return prev.slice(0, -1)
+    })
+  }
+
+  function handleAiApplied(payload: SpaceAiAppliedPayload) {
+    pushUndoSnapshot()
+
+    if (Object.keys(payload.runtimes).length > 0) {
+      setLiveRuntimes((prev) => ({ ...prev, ...payload.runtimes }))
+    }
+
+    if (payload.plugins.length > 0) {
+      const incomingManifests: PluginManifest[] = payload.plugins.map((p) => ({
+        id: p.id,
+        name: p.name,
+        version: '0.1.0',
+        author: '',
+        kind: 'community',
+        icon: p.icon,
+        description: p.description,
+        surfaces: p.surfaces as PluginManifest['surfaces'],
+        permissions: p.permissions as PluginManifest['permissions'],
+        storage: { scope: 'community', quotaBytes: 5 * 1024 * 1024 },
+        configSchema: p.configSchema,
+        visibility: { default: 'members', max: 'members' },
+        supportsAnonymous: false,
+        core: false,
+        libs: p.libs as PluginManifest['libs'],
+        embedDomains: p.embedDomains,
+      }))
+      setLiveCustomPlugins((prev) => {
+        const map = new Map(prev.map((x) => [x.id, x] as const))
+        for (const m of incomingManifests) map.set(m.id, m)
+        return [...map.values()]
+      })
+      setLiveCatalog((prev) => {
+        const map = new Map(prev.map((x) => [x.id, x] as const))
+        for (const m of incomingManifests) {
+          if (m.surfaces.some((s) => s.type === 'home-module' || s.type === 'home-widget')) {
+            map.set(m.id, m)
+          }
+        }
+        return [...map.values()]
+      })
+      setInstalled((prev) => new Set([...prev, ...payload.touchedPluginIds]))
+      setEnabled((prev) => new Set([...prev, ...payload.touchedPluginIds]))
+    }
+
+    if (payload.touchedPluginIds.length > 0) {
+      setFocusedPluginId(payload.touchedPluginIds[payload.touchedPluginIds.length - 1])
+    }
+
+    const nextPortal = payload.portal
+    modulesRef.current = nextPortal.modules
+    presetRef.current = nextPortal.preset
+    backdropRef.current = nextPortal.backdrop ?? null
+    overlaysRef.current = nextPortal.overlays ?? []
+    skinRef.current = nextPortal.skin ?? null
+    setModules(nextPortal.modules)
+    setPreset(nextPortal.preset)
+    setBackdrop(nextPortal.backdrop ?? null)
+    setOverlays(nextPortal.overlays ?? [])
+    setSkin(nextPortal.skin ?? null)
+    setMessage('已实时应用')
+  }
+
+  function handleExpertLivePreview(patch: {
+    pluginId: string
+    code: string
+    embedDomains: string[]
+    configSchema: Record<string, unknown>
+  }) {
+    setLiveRuntimes((prev) => {
+      const existing = prev[patch.pluginId]
+      const pluginMeta =
+        liveCustomPlugins.find((p) => p.id === patch.pluginId) ??
+        liveCatalog.find((p) => p.id === patch.pluginId)
+      return {
+        ...prev,
+        [patch.pluginId]: {
+          pluginId: patch.pluginId,
+          name: existing?.name ?? pluginMeta?.name ?? patch.pluginId,
+          code: patch.code,
+          libSources: existing?.libSources ?? [],
+          embedDomains: patch.embedDomains,
+        },
+      }
+    })
+    setLiveCatalog((prev) =>
+      prev.map((p) =>
+        p.id === patch.pluginId
+          ? { ...p, configSchema: patch.configSchema, embedDomains: patch.embedDomains }
+          : p,
+      ),
+    )
+    setLiveCustomPlugins((prev) =>
+      prev.map((p) =>
+        p.id === patch.pluginId
+          ? { ...p, configSchema: patch.configSchema, embedDomains: patch.embedDomains }
+          : p,
+      ),
+    )
+  }
+
+  function handleExpertSaved(saved: {
+    pluginId: string
+    version: string
+    code: string
+    manifest: PluginManifest
+  }) {
+    handleExpertLivePreview({
+      pluginId: saved.pluginId,
+      code: saved.code,
+      embedDomains: saved.manifest.embedDomains ?? [],
+      configSchema: saved.manifest.configSchema,
+    })
+    setMessage(`代码已保存 (v${saved.version})`)
+    router.refresh()
+  }
+
+  function renderExpertEditor(pluginId: string) {
+    const plugin =
+      liveCustomPlugins.find((p) => p.id === pluginId) ?? liveCatalog.find((p) => p.id === pluginId)
+    const rt = liveRuntimes[pluginId]
+    if (!plugin || !rt) return null
+    return (
+      <ExpertPluginEditor
+        spaceId={space.id}
+        plugin={plugin}
+        initialCode={rt.code}
+        onLivePreviewChange={handleExpertLivePreview}
+        onSaved={handleExpertSaved}
+      />
+    )
   }
 
   function commit(nextModules: PortalModule[], nextPreset = presetRef.current, delay = 450) {
@@ -428,6 +670,11 @@ export function PortalLayoutStudio({
       const current = modulesRef.current
       const at = Math.max(0, Math.min(index, current.length))
       const next = [...current]
+      const addedPlugin = catalogById.get(option.pluginId)
+      const initialConfig =
+        addedPlugin && isCommunityPluginId(option.pluginId)
+          ? defaultConfigFromSchema(addedPlugin.configSchema)
+          : undefined
       next.splice(
         at,
         0,
@@ -436,6 +683,7 @@ export function PortalLayoutStudio({
           pluginId: option.pluginId,
           mode: option.mode,
           ...(option.pluginId === 'explore' ? { limit: 20 } : {}),
+          ...(initialConfig ? { config: initialConfig } : {}),
         }),
       )
       commit(next, presetRef.current, 100)
@@ -478,9 +726,28 @@ export function PortalLayoutStudio({
   }
 
   const denseHome = space.kind === 'community' && space.homeStyle === 'hc'
+  const isDragging = dragPlugin !== null || dragIndex !== null
+
+  function resolveDraggedOption(event: React.DragEvent): AddOption | null {
+    const pluginKey =
+      event.dataTransfer.getData('application/x-hicomu-plugin') ||
+      event.dataTransfer.getData('text/plain')
+    return (
+      (pluginKey ? addOptions.find((entry) => entry.key === pluginKey) : null) ??
+      dragPluginRef.current
+    )
+  }
+
   return (
     <div
-      className={denseHome ? 'hc-studio hc-home-dense' : 'hc-studio'}
+      className={[
+        'hc-studio',
+        denseHome ? 'hc-home-dense' : '',
+        isDragging ? 'hc-studio-dragging' : '',
+        'hc-studio-has-aibar',
+      ]
+        .filter(Boolean)
+        .join(' ')}
       data-palette-open={paletteOpen ? 'true' : 'false'}
     >
       <button
@@ -511,7 +778,7 @@ export function PortalLayoutStudio({
             ⠿
           </button>
         </div>
-        <p className="hc-hint">拖到主页任意位置添加；点一下加到末尾。</p>
+        <p className="hc-hint">拖到主页任意位置，或点击添加到末尾。</p>
         <div className="hc-studio-palette">
           {addOptions.map((option) => (
             <button
@@ -555,6 +822,9 @@ export function PortalLayoutStudio({
           </div>
         ) : null}
         <p className="hc-hint">{saving ? '保存中…' : '改动会自动保存'}</p>
+        <Link className="hc-text-button" href="/plugins" style={{ alignSelf: 'flex-start', padding: '2px 0' }}>
+          逛公共插件库 →
+        </Link>
         {message ? (
           <p className="hc-hint" role="status">
             {message}
@@ -567,14 +837,54 @@ export function PortalLayoutStudio({
         ) : null}
       </aside>
 
-      <div
-        className="hc-studio-canvas"
-        onClickCapture={(event) => {
-          // The canvas is the editor, not a navigation surface; links inside modules are
-          // inert so a stray click does not leave with unsaved changes.
-          if ((event.target as Element | null)?.closest('a')) event.preventDefault()
-        }}
+      <SpaceLayerEditor
+        apiBase={apiBase}
+        customPlugins={liveCustomPlugins}
+        backdrop={backdrop}
+        overlays={overlays}
+        skin={skin}
+        expertMode={expertMode}
+        onToggleExpertMode={setExpertMode}
+        onEnsurePlugin={ensurePlugin}
+        onChangeBackdrop={updateBackdrop}
+        onChangeOverlays={updateOverlays}
+        onChangeSkin={updateSkin}
+        onPreviewThemeChange={setPreviewSkinTheme}
+        renderExpertCodeEditor={renderExpertEditor}
+      />
+
+      <SpacePluginLayers
+        spaceId={space.id}
+        spaceKind={space.kind}
+        backdrop={backdrop}
+        overlays={overlays}
+        skin={skin}
+        runtimes={liveRuntimes}
+        isLiveOverride
+        previewUserTheme={previewSkinTheme}
       >
+        <div
+          className="hc-studio-canvas"
+          onDragOver={(event) => {
+            event.preventDefault()
+            event.dataTransfer.dropEffect = dragPluginRef.current ? 'copy' : 'move'
+          }}
+          onDrop={(event) => {
+            event.preventDefault()
+            const option = resolveDraggedOption(event)
+            if (option) {
+              void addAt(option, modulesRef.current.length)
+              dragPluginRef.current = null
+              setDragPlugin(null)
+              setDragOverIndex(null)
+            }
+          }}
+          onClickCapture={(event) => {
+            // The canvas is the editor, not a navigation surface; links inside modules are
+            // inert so a stray click does not leave with unsaved changes.
+            if ((event.target as Element | null)?.closest('a')) event.preventDefault()
+          }}
+        >
         {modules.length === 0 && !dragPlugin ? (
           <p className="hc-empty-line">还没有模块。把左侧的插件拖到这里（或点一下）就能添加。</p>
         ) : null}
@@ -614,14 +924,13 @@ export function PortalLayoutStudio({
                 className={classNames}
                 onDragOver={(event) => {
                   event.preventDefault()
+                  event.stopPropagation()
                   if (dragIndex !== null || dragPluginRef.current) setDragOverIndex(index)
                 }}
                 onDrop={(event) => {
                   event.preventDefault()
-                  const pluginKey = event.dataTransfer.getData('application/x-hicomu-plugin')
-                  const option = pluginKey
-                    ? addOptions.find((entry) => entry.key === pluginKey)
-                    : dragPluginRef.current
+                  event.stopPropagation()
+                  const option = resolveDraggedOption(event)
                   if (option) {
                     void addAt(option, index)
                     dragPluginRef.current = null
@@ -653,7 +962,13 @@ export function PortalLayoutStudio({
                   <button
                     className="hc-text-button"
                     type="button"
-                    onClick={() => setEditingId(editingId === module.id ? null : module.id)}
+                    onClick={() => {
+                      const nextOpen = editingId === module.id ? null : module.id
+                      setEditingId(nextOpen)
+                      if (nextOpen && isCommunityPluginId(module.pluginId)) {
+                        setFocusedPluginId(module.pluginId)
+                      }
+                    }}
                   >
                     {editingId === module.id ? '收起' : '设置'}
                   </button>
@@ -677,6 +992,7 @@ export function PortalLayoutStudio({
                   blogEnabled={blogEnabled}
                   canWrite={false}
                   showEmpty
+                  pluginRuntimes={liveRuntimes}
                 />
 
                 {editingId === module.id ? (
@@ -936,6 +1252,57 @@ export function PortalLayoutStudio({
                       </>
                     ) : null}
 
+                    {isCommunityPluginId(plugin.id) ? (
+                      <div className="hc-studio-custom-settings">
+                        <label className="hc-field">
+                          呈现形态
+                          <select
+                            className="hc-input"
+                            value={module.mode}
+                            onChange={(event) =>
+                              update(index, (current) => ({
+                                ...current,
+                                mode: event.target.value as PortalModuleMode,
+                              }))
+                            }
+                          >
+                            <option value="widget">直接嵌入</option>
+                            <option value="entry">跳转入口</option>
+                          </select>
+                        </label>
+                        {module.mode === 'widget' ? (
+                          <label className="hc-checkbox">
+                            <input
+                              type="checkbox"
+                              checked={module.config.hideTitle === true}
+                              onChange={(event) =>
+                                update(index, (current) => ({
+                                  ...current,
+                                  config: { ...current.config, hideTitle: event.target.checked },
+                                }))
+                              }
+                            />
+                            隐藏外层标题框
+                          </label>
+                        ) : null}
+                        <SchemaForm
+                          schema={plugin.configSchema}
+                          value={module.config}
+                          onChange={(nextConfig) =>
+                            update(index, (current) => ({
+                              ...current,
+                              config: {
+                                ...nextConfig,
+                                ...(current.config.hideTitle ? { hideTitle: true } : {}),
+                              },
+                            }))
+                          }
+                          mediaUploadUrl={`${apiBase}/media`}
+                        />
+                        {expertMode ? renderExpertEditor(plugin.id) : null}
+                      </div>
+                    ) : null}
+
                     {moduleModesFor(plugin.id).includes('stream') ? (
                       <label className="hc-field">
                         呈现
@@ -1088,14 +1455,41 @@ export function PortalLayoutStudio({
         ) : null}
 
         {dragPlugin && (
-          <div className="hc-studio-block hc-studio-block-drop">
+          <div
+            className="hc-studio-block hc-studio-block-drop"
+            onDragOver={(event) => {
+              event.preventDefault()
+              event.stopPropagation()
+            }}
+            onDrop={(event) => {
+              event.preventDefault()
+              event.stopPropagation()
+              const option = resolveDraggedOption(event)
+              if (option) {
+                void addAt(option, modulesRef.current.length)
+                dragPluginRef.current = null
+                setDragPlugin(null)
+                setDragOverIndex(null)
+              }
+            }}
+          >
             <div className="hc-studio-block-tools">
-              <span className="hc-hint">松手添加「{dragPlugin.label}」</span>
+              <span className="hc-hint">松手添加「{dragPlugin.label}」到此处</span>
             </div>
-            <p className="hc-empty-line">拖到你想放的位置。</p>
+            <p className="hc-empty-line">松开鼠标即可放置到底部。</p>
           </div>
         )}
-      </div>
+        </div>
+      </SpacePluginLayers>
+
+      <SpaceAiBar
+        spaceId={space.id}
+        focusedPluginId={focusedPluginId}
+        siteAiDefault={siteAiDefault}
+        canUndo={undoStack.length > 0}
+        onUndo={handleUndo}
+        onApplied={handleAiApplied}
+      />
     </div>
   )
 }

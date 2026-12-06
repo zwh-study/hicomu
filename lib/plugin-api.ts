@@ -14,7 +14,7 @@ import {
   removePluginValue,
   setPluginValue,
 } from './plugin-store'
-import { loadUsers } from './users'
+import { isSiteAdmin, loadUsers } from './users'
 import type {
   ContentVisibility,
   Membership,
@@ -44,7 +44,8 @@ export class PluginCallError extends Error {
 export interface PluginCallContext {
   space: Space
   viewer: User
-  membership: Membership
+  /** Null inside a `kind: 'home'` space (homes have no membership table). */
+  membership: Membership | null
   manifest: PluginManifest
   install: PluginInstall
   method: string
@@ -111,6 +112,15 @@ function errorMessage(error: unknown): string {
   return '操作失败'
 }
 
+function requireSpaceWriter(context: PluginCallContext): void {
+  if (context.space.kind === 'home' && context.space.ownerUsername !== context.viewer.username) {
+    forbidden('只有家的主人可以写入数据')
+  }
+  if (context.space.kind === 'explore' && !isSiteAdmin(context.viewer)) {
+    forbidden('只有站点管理员可以写入探索页数据')
+  }
+}
+
 export async function runPluginCall(context: PluginCallContext): Promise<unknown> {
   const { params, manifest } = context
 
@@ -131,7 +141,13 @@ export async function runPluginCall(context: PluginCallContext): Promise<unknown
         displayName: context.viewer.displayName,
         avatarColor: context.viewer.avatarColor,
         avatarImage: context.viewer.avatarImage ?? null,
-        role: context.membership.role,
+        role:
+          context.membership?.role ??
+          (context.space.kind === 'home' && context.space.ownerUsername === context.viewer.username
+            ? 'owner'
+            : context.space.kind === 'explore' && isSiteAdmin(context.viewer)
+              ? 'admin'
+              : 'visitor'),
       }
 
     case 'config.get':
@@ -139,6 +155,23 @@ export async function runPluginCall(context: PluginCallContext): Promise<unknown
 
     case 'members.list': {
       requirePermission(context, 'members.read')
+      if (context.space.kind === 'home') {
+        const users = await loadUsers()
+        const owner = users.find((u) => u.username === context.space.ownerUsername)
+        return {
+          members: owner
+            ? [
+                {
+                  username: owner.username,
+                  displayName: owner.displayName,
+                  avatarColor: owner.avatarColor,
+                  avatarImage: owner.avatarImage ?? null,
+                  role: 'owner',
+                },
+              ]
+            : [],
+        }
+      }
       const members = await loadMembers(context.space.id)
       const users = new Map((await loadUsers()).map((user) => [user.username, user] as const))
       return {
@@ -166,6 +199,7 @@ export async function runPluginCall(context: PluginCallContext): Promise<unknown
     }
 
     case 'store.set': {
+      requireSpaceWriter(context)
       const key = stringParam(params, 'key', 64)
       const value = params.value
       if (typeof value !== 'string') throw new PluginCallError('参数不对')
@@ -181,6 +215,7 @@ export async function runPluginCall(context: PluginCallContext): Promise<unknown
     }
 
     case 'store.remove': {
+      requireSpaceWriter(context)
       const key = stringParam(params, 'key', 64)
       try {
         return await removePluginValue(context.space.id, manifest.id, key)
@@ -191,6 +226,7 @@ export async function runPluginCall(context: PluginCallContext): Promise<unknown
     }
 
     case 'store.clear':
+      requireSpaceWriter(context)
       return clearPluginStore(context.space.id, manifest.id)
 
     case 'store.usage':
@@ -222,6 +258,7 @@ export async function runPluginCall(context: PluginCallContext): Promise<unknown
 
     case 'content.create': {
       requirePermission(context, 'content.write')
+      requireSpaceWriter(context)
       const body = params.body
       if (typeof body !== 'string') throw new PluginCallError('参数不对')
       const title = optionalString(params, 'title', 120)
@@ -246,6 +283,7 @@ export async function runPluginCall(context: PluginCallContext): Promise<unknown
 
     case 'content.update': {
       requirePermission(context, 'content.write')
+      requireSpaceWriter(context)
       const contentId = stringParam(params, 'id', 64)
       const item = (await loadContent(context.space.id, manifest.id)).find(
         (entry) => entry.id === contentId,
@@ -271,6 +309,7 @@ export async function runPluginCall(context: PluginCallContext): Promise<unknown
 
     case 'content.delete': {
       requirePermission(context, 'content.write')
+      requireSpaceWriter(context)
       const contentId = stringParam(params, 'id', 64)
       const item = (await loadContent(context.space.id, manifest.id)).find(
         (entry) => entry.id === contentId,
