@@ -18,7 +18,16 @@ export function isCommunityPluginId(pluginId: string): boolean {
  * Both homes and communities may additionally host custom (`cp-*`) plugins.
  */
 export const HOME_PLUGIN_IDS = ['space-header', 'blog', 'text-block', 'image-block', 'music'] as const
-export const EXPLORE_PLUGIN_IDS = ['explore', 'text-block', 'image-block', 'music'] as const
+export const EXPLORE_PLUGIN_IDS = [
+  'blog',
+  'qa',
+  'programs',
+  'feed',
+  'explore',
+  'text-block',
+  'image-block',
+  'music',
+] as const
 
 const HOME_SET = new Set<string>(HOME_PLUGIN_IDS)
 const EXPLORE_SET = new Set<string>(EXPLORE_PLUGIN_IDS)

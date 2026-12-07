@@ -8,6 +8,7 @@ import {
   submitProgram,
   type ProgramMeta,
 } from '../../../../../lib/programs'
+import { applyManualOrder, getSpaceContentOrder } from '../../../../../lib/content-order'
 import { PROGRAM_CATEGORIES, PROGRAM_DEFAULT_CATEGORY } from '../../../../../lib/program-categories'
 import { loadUsers } from '../../../../../lib/users'
 import type { User } from '../../../../../lib/types'
@@ -31,15 +32,21 @@ export async function GET(
   const gate = await programsGate(request, id)
   if (!gate.ok) return gate.response
 
-  const metas = await listProgramMetas(id)
+  const [metas, manualOrder] = await Promise.all([
+    listProgramMetas(id),
+    getSpaceContentOrder(id, 'programs'),
+  ])
   const users = new Map((await loadUsers()).map((user) => [user.username, user] as const))
   const mine = metas
     .filter((program) => program.owner === gate.user.username)
     .sort((a, b) => b.updatedAt - a.updatedAt)
-  const visible = metas
-    .filter((program) => program.live && !program.hiddenAt)
-    .map((program) => withAuthor(program, users))
-    .sort((a, b) => (b.live?.ts ?? 0) - (a.live?.ts ?? 0))
+  const visible = applyManualOrder(
+    metas
+      .filter((program) => program.live && !program.hiddenAt)
+      .map((program) => withAuthor(program, users))
+      .sort((a, b) => (b.live?.ts ?? 0) - (a.live?.ts ?? 0)),
+    manualOrder,
+  )
   const moderator = isProgramModerator(gate.membership)
 
   const mineBytes = mine.reduce(
@@ -49,6 +56,7 @@ export async function GET(
 
   return json({
     programs: visible,
+    pinnedIds: manualOrder,
     mine,
     pending: moderator
       ? metas.filter((program) => program.pending).map((program) => withAuthor(program, users))

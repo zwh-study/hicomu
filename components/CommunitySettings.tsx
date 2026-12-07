@@ -127,9 +127,6 @@ export function CommunitySettings({
   siteAdmin: boolean
   pluginLibrary: CommunityPluginRow[]
 }) {
-  const [name, setName] = useState(community.name)
-  const [intro, setIntro] = useState(community.intro)
-  const [visibility, setVisibility] = useState(community.visibility)
   const [invites, setInvites] = useState(inviteCodes)
   const [joinMode, setJoinMode] = useState(joinPluginId)
   const [requests, setRequests] = useState(joinRequests)
@@ -165,15 +162,6 @@ export function CommunitySettings({
       setError('网络异常，请稍后再试')
       return false
     }
-  }
-
-  async function saveInfo() {
-    const ok = await patch(
-      `/api/communities/${community.id}`,
-      { name, intro, visibility },
-      '基本信息已保存',
-    )
-    if (ok) router.refresh()
   }
 
   async function mint() {
@@ -377,51 +365,8 @@ export function CommunitySettings({
       ) : null}
 
       <section className="hc-card">
-        <h2 className="hc-section-title">基本信息</h2>
-        <label className="hc-field">
-          社区名称
-          <input
-            className="hc-input"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="社区名称"
-            maxLength={40}
-          />
-        </label>
-        <label className="hc-field">
-          简介
-          <textarea
-            className="hc-textarea"
-            value={intro}
-            onChange={(event) => setIntro(event.target.value)}
-            placeholder="一两句话介绍这个社区"
-            rows={3}
-            maxLength={300}
-          />
-        </label>
-        <label className="hc-field">
-          可见性
-          <select
-            className="hc-input"
-            value={visibility}
-            onChange={(event) =>
-              setVisibility(event.target.value as 'private' | 'unlisted' | 'public')
-            }
-          >
-            <option value="private">私密（只有成员可见）</option>
-            <option value="unlisted">非公开（知道地址的人可申请）</option>
-            <option value="public">公开（公开内容进入探索）</option>
-          </select>
-        </label>
-        <button className="hc-button" type="button" onClick={saveInfo} disabled={busy !== ''}>
-          保存
-        </button>
-        <p className="hc-hint">地址创建后不可修改。</p>
-      </section>
-
-      <section className="hc-card">
         <h2 className="hc-section-title">主页布局与主题</h2>
-        <p className="hc-hint">拖拽模块、实时预览；社区头像和主题色也在这里。</p>
+        <p className="hc-hint">拖拽模块、实时预览；社区基本信息（名称、简介、可见性）、头像和主题色都在这里设置。</p>
         <Link className="hc-button" href={`/c/${community.slug}/settings/layout`}>
           打开布局与主题 →
         </Link>

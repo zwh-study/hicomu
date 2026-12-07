@@ -18,6 +18,9 @@ export function ProgramPlayer({
   title,
   slot,
   mine,
+  backFallback,
+  backLabel,
+  communityHref,
 }: {
   spaceId: string
   slug: string
@@ -26,6 +29,9 @@ export function ProgramPlayer({
   title: string
   slot: 'live' | 'pending'
   mine: boolean
+  backFallback?: string
+  backLabel?: string
+  communityHref?: string
 }) {
   const [html, setHtml] = useState<string | null>(null)
   const [canExternal, setCanExternal] = useState(false)
@@ -61,7 +67,7 @@ export function ProgramPlayer({
   return (
     <div className="hc-program-run">
       <div className="hc-program-run-head hc-page-head">
-        <BackLink fallback={`/c/${slug}/programs`} label="小程序" />
+        <BackLink fallback={backFallback ?? `/c/${slug}/programs`} label={backLabel ?? '小程序'} />
         <span className="hc-program-run-title">{title}</span>
         {slot === 'pending' ? <span className="hc-program-run-badge">待审预览</span> : null}
         {mine ? (
@@ -69,7 +75,13 @@ export function ProgramPlayer({
             编辑
           </Link>
         ) : null}
-        <span className="hc-program-run-community">{communityName}</span>
+        {communityHref ? (
+          <Link className="hc-program-run-community hc-link" href={communityHref}>
+            {communityName}
+          </Link>
+        ) : (
+          <span className="hc-program-run-community">{communityName}</span>
+        )}
       </div>
 
       {error ? <p className="hc-form-error">{error}</p> : null}

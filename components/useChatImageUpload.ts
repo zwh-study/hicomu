@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useRef, useState, type ClipboardEvent } from 'react'
 import { compressChatImage } from '@/lib/image-compress'
 import { MAX_CHAT_IMAGES } from '@/lib/media-url'
 
@@ -86,5 +86,30 @@ export function useChatImageUpload({
     setError('')
   }, [])
 
-  return { images, busy, error, addFiles, remove, clear }
+  const onPaste = useCallback(
+    (event: ClipboardEvent<HTMLTextAreaElement>) => {
+      const clipboard = event.clipboardData
+      if (!clipboard) return
+      const imageFiles: File[] = []
+      for (const item of Array.from(clipboard.items ?? [])) {
+        if (item.kind === 'file' && item.type.startsWith('image/')) {
+          const file = item.getAsFile()
+          if (file) imageFiles.push(file)
+        }
+      }
+      if (imageFiles.length === 0) {
+        for (const file of Array.from(clipboard.files ?? [])) {
+          if (file.type.startsWith('image/')) imageFiles.push(file)
+        }
+      }
+      if (imageFiles.length === 0) return
+      if (!clipboard.getData('text/plain')) {
+        event.preventDefault()
+      }
+      void addFiles(imageFiles)
+    },
+    [addFiles],
+  )
+
+  return { images, busy, error, addFiles, remove, clear, onPaste }
 }

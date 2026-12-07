@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { Avatar } from './Avatar'
 import { BackLink } from './BackLink'
+import { ContentOrderButton } from './ContentOrderButton'
 import { programIconText, programTileColor } from '@/lib/program-display'
 
 interface VersionMeta {
@@ -33,6 +34,7 @@ interface MineItem extends ProgramListItem {}
 
 interface ListResponse {
   programs: ProgramListItem[]
+  pinnedIds?: string[]
   mine: MineItem[]
   pending: ProgramListItem[]
   hidden: ProgramListItem[]
@@ -171,6 +173,19 @@ export function ProgramsPage({
       <div className="hc-page-head">
         <BackLink fallback={`/c/${slug}`} label={communityName} />
         <div className="hc-programs-head-actions">
+          {moderator && list.programs.length > 1 ? (
+            <ContentOrderButton
+              apiUrl={`/api/communities/${spaceId}/content-order`}
+              pluginId="programs"
+              items={list.programs.map((program) => ({
+                id: program.id,
+                title: program.live?.title ?? '小程序',
+                meta: program.ownerName,
+              }))}
+              pinnedIds={list.pinnedIds ?? []}
+              onSaved={() => void load()}
+            />
+          ) : null}
           <Link className="hc-button" href={`/c/${slug}/programs/new`}>
             上传小程序
           </Link>

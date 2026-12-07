@@ -7,9 +7,11 @@ import { loadCommunityManifest, loadSpacePluginRuntimes } from '@/lib/plugins/ho
 import { spacePluginMap } from '@/lib/community-plugins'
 import { resolvePortalModules, type PortalStream } from '@/lib/portal'
 import { exploreStreamItems, listPublicExplore } from '@/lib/explore'
+import { applyManualOrder, isOrderablePluginId } from '@/lib/content-order'
 import { isSiteAdmin } from '@/lib/users'
 import { PortalModules } from '@/components/PortalModules'
 import type { SerializedPluginRuntime } from '@/components/SpacePluginLayers'
+import type { ExploreKind } from '@/lib/explore'
 
 /**
  * 探索 is a memberless public Space with the same manifest/portal model as communities
@@ -45,7 +47,31 @@ export default async function ExplorePage() {
     spacePluginMap(space.id, user?.username),
   ])
   const modules = resolvePortalModules(manifest, [], 'explore', customPlugins)
-  const items = await listPublicExplore(20)
+
+  const STREAM_KINDS = new Set<ExploreKind>(['blog', 'qa', 'programs', 'feed'])
+  const streamTotals = new Map<ExploreKind, number>()
+  let legacyTotal = 0
+  for (const module of modules) {
+    if (module.mode === 'explore') {
+      legacyTotal = Math.max(legacyTotal, module.limit)
+    } else if (module.mode === 'stream' && STREAM_KINDS.has(module.plugin.id as ExploreKind)) {
+      const kind = module.plugin.id as ExploreKind
+      streamTotals.set(kind, (streamTotals.get(kind) ?? 0) + module.limit)
+    }
+  }
+
+  const [legacyItems, ...kindEntries] = await Promise.all([
+    legacyTotal > 0 ? listPublicExplore(legacyTotal) : Promise.resolve([]),
+    ...[...streamTotals.entries()].map(async ([kind, total]) => {
+      const manualOrder = isOrderablePluginId(kind) ? manifest.contentOrder?.[kind] : undefined
+      const fetched = await listPublicExplore({
+        limit: manualOrder?.length ? Math.max(total, 200) : total,
+        pluginIds: [kind],
+      })
+      return [kind, manualOrder?.length ? applyManualOrder(fetched, manualOrder) : fetched] as const
+    }),
+  ])
+  const itemsByKind = new Map(kindEntries)
 
   const widgetIds = new Set(
     modules.filter((m) => m.mode === 'widget').map((m) => m.plugin.id),
@@ -62,17 +88,33 @@ export default async function ExplorePage() {
       embedDomains: rt.plugin.embedDomains ?? [],
     }
   }
-  // The explore feed renders with the same card/stream components as a community:
-  // one Space model, one visual language. The adapter only bridges the data shapes.
-  const streams: PortalStream[] = modules
-    .filter((module) => module.mode === 'explore')
-    .map((module) => ({
-      moduleId: module.id,
-      pluginId: 'explore',
-      pluginName: module.title ?? '公开内容',
-      route: '',
-      items: exploreStreamItems(items).slice(0, module.limit),
-    }))
+
+  const offsets = new Map<ExploreKind, number>()
+  const streams: PortalStream[] = []
+  for (const module of modules) {
+    if (module.mode === 'explore') {
+      streams.push({
+        moduleId: module.id,
+        pluginId: 'explore',
+        pluginName: module.title ?? '公开内容',
+        route: '',
+        items: exploreStreamItems(legacyItems).slice(0, module.limit),
+      })
+    } else if (module.mode === 'stream' && STREAM_KINDS.has(module.plugin.id as ExploreKind)) {
+      const kind = module.plugin.id as ExploreKind
+      const all = itemsByKind.get(kind) ?? []
+      const start = offsets.get(kind) ?? 0
+      const slice = all.slice(start, start + module.limit)
+      offsets.set(kind, start + slice.length)
+      streams.push({
+        moduleId: module.id,
+        pluginId: kind,
+        pluginName: module.title ?? module.plugin.name,
+        route: kind,
+        items: exploreStreamItems(slice),
+      })
+    }
+  }
   const themeStyle = {
     '--hc-primary': space.theme.primary,
     '--hc-radius': `${space.theme.radius}px`,

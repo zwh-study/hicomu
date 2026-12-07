@@ -159,7 +159,7 @@ describe('explore routes', () => {
       req('/api/explore/plugins', withCookie(cookieFor('admin'), {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ pluginId: 'blog', install: true }),
+        body: JSON.stringify({ pluginId: 'chat', install: true }),
       })),
     )
     expect(badPlugin.status).toBe(400)

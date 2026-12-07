@@ -1,4 +1,5 @@
-import { canModerate, createContent, listContentView, loadContent } from './content'
+import { canModerate, createContent, listContentView, loadContent, projectContent } from './content'
+import { applyManualOrder, getSpaceContentOrder } from './content-order'
 import { isQACategory } from './qa-categories'
 import type { Content, ContentView, Membership, PluginManifest, Space, User } from './types'
 
@@ -42,11 +43,14 @@ export async function listQaQuestions(input: {
   ids?: string[]
 }): Promise<QaQuestionView[]> {
   const sort = input.sort ?? 'newest'
-  // Sorting by answer count / random needs the whole visible set before slicing; the
-  // page is still capped at 30. Newest pagination keeps the cheap kernel path.
+  const manualOrder =
+    sort === 'newest' && !input.before ? await getSpaceContentOrder(input.community.id, 'qa') : []
+  // Sorting by answer count / random / manual order needs the whole visible set before
+  // slicing; the page is still capped at 30. Newest pagination keeps the cheap kernel path.
   const needsAll =
     sort === 'answers' ||
     sort === 'random' ||
+    manualOrder.length > 0 ||
     input.featuredOnly === true ||
     (input.ids !== undefined && input.ids.length > 0)
   const questions = await listContentView({
@@ -88,6 +92,8 @@ export async function listQaQuestions(input: {
   } else if (sort === 'random') {
     const seed = input.randomSeed ?? 1
     views = views.sort((a, b) => randomRank(a.id, seed) - randomRank(b.id, seed))
+  } else if (manualOrder.length > 0) {
+    views = applyManualOrder(views, manualOrder)
   }
   return needsAll ? views.slice(0, input.limit ?? 30) : views
 }
@@ -116,6 +122,42 @@ export async function getQaQuestion(spaceId: string, questionId: string): Promis
   return (
     (await loadContent(spaceId, 'qa')).find((item) => item.id === questionId && !item.parentId) ?? null
   )
+}
+
+export function publicQaReadable(
+  community: Space,
+  membership: Membership | null,
+  question: Pick<Content, 'visibility' | 'anonymous'>,
+): boolean {
+  return (
+    !membership &&
+    community.kind === 'community' &&
+    community.visibility === 'public' &&
+    question.visibility === 'public' &&
+    !question.anonymous
+  )
+}
+
+/** Public answers on a public question for non-members/guests. */
+export async function listPublicQaAnswers(
+  community: Space,
+  questionId: string,
+): Promise<ContentView[]> {
+  const rows = (await loadContent(community.id, 'qa'))
+    .filter(
+      (item) =>
+        item.parentId === questionId &&
+        !item.hiddenAt &&
+        item.visibility === 'public' &&
+        !item.anonymous,
+    )
+    .sort((left, right) => left.createdAt - right.createdAt)
+    .slice(0, 200)
+  const answers: ContentView[] = []
+  for (const item of rows) {
+    answers.push(await projectContent(item, { username: '' }, community, null))
+  }
+  return answers
 }
 
 export async function listQaAnswers(input: {

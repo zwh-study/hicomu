@@ -3,6 +3,7 @@ import { likeInfo } from './blog-social'
 import { listContentView } from './content'
 import { listQaQuestions } from './qa'
 import { listProgramMetas } from './programs'
+import { applyManualOrder, getSpaceContentOrder } from './content-order'
 import { programCategoryLabel } from './program-categories'
 import { blogBoardOfTopic, blogCategoryLabel } from './blog-categories'
 import { blogBoardCover } from './feed-covers'
@@ -232,12 +233,19 @@ export async function loadPortalStreams(input: {
       } else if (pluginId === 'feed') {
         rows.set(pluginId, await listContentView({ ...base, pluginId: 'feed', limit }))
       } else if (pluginId === 'programs') {
-        const metas = await listProgramMetas(input.community.id)
-        programRows.set(
-          pluginId,
+        const [metas, manualOrder] = await Promise.all([
+          listProgramMetas(input.community.id),
+          getSpaceContentOrder(input.community.id, 'programs'),
+        ])
+        const sorted = applyManualOrder(
           metas
             .filter((program) => program.live && !program.hiddenAt)
-            .sort((a, b) => (b.live?.ts ?? 0) - (a.live?.ts ?? 0))
+            .sort((a, b) => (b.live?.ts ?? 0) - (a.live?.ts ?? 0)),
+          manualOrder,
+        )
+        programRows.set(
+          pluginId,
+          sorted
             .slice(0, limit)
             .map((program) => ({
               id: program.id,

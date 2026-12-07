@@ -11,19 +11,26 @@ import {
 } from '@/lib/community-plugins'
 import { BackLink } from '@/components/BackLink'
 import { SiteAdminPanel } from '@/components/SiteAdminPanel'
+import { SiteStatsPanel } from '@/components/SiteStatsPanel'
 import { PluginReviewPanel } from '@/components/PluginReviewPanel'
+import { AnnouncementEditor } from '@/components/AnnouncementEditor'
+import { computeSiteStats } from '@/lib/site-stats'
+import { getAnnouncement } from '@/lib/announcement'
 
 /** Site management: invite codes for every site admin, admin editing for the owner. */
 export default async function SiteSettingsPage() {
   const user = await requireUser()
   if (!isSiteAdmin(user)) notFound()
 
-  const [invites, admins, records, spaces, users] = await Promise.all([
+  const now = Date.now()
+  const [invites, admins, records, spaces, users, stats, announcement] = await Promise.all([
     listSiteInvites(),
     listSiteAdmins(),
     listCommunityPluginRecords(),
     loadSpaces(),
     loadUsers(),
+    computeSiteStats(now),
+    getAnnouncement(),
   ])
   const spaceNames = new Map(spaces.map((space) => [space.id, space.name] as const))
   const userNames = new Map(users.map((entry) => [entry.username, entry.displayName] as const))
@@ -52,12 +59,17 @@ export default async function SiteSettingsPage() {
         <BackLink fallback="/me/settings" label="设置" />
       </div>
       <h1 className="hc-page-title">站点管理</h1>
+      <SiteStatsPanel stats={stats} />
       <section className="hc-card">
         <h2 className="hc-section-title">探索页</h2>
         <p className="hc-hint">编排全站公开内容页的模块、名称、简介与主题色。</p>
         <Link className="hc-button" href="/explore/settings/layout">
           打开探索页设置 →
         </Link>
+      </section>
+      <section className="hc-card" id="site-announcement">
+        <h2 className="hc-section-title">站点公告</h2>
+        <AnnouncementEditor initial={announcement} />
       </section>
       <PluginReviewPanel rows={pluginRows} />
       <SiteAdminPanel
@@ -72,7 +84,7 @@ export default async function SiteSettingsPage() {
           displayName: admin.displayName,
           siteRole: admin.siteRole,
         }))}
-        now={Date.now()}
+        now={now}
       />
     </section>
   )

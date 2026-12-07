@@ -10,6 +10,8 @@ import { QaCompose } from '@/components/QaCompose'
 import { Avatar } from '@/components/Avatar'
 import { BackLink } from '@/components/BackLink'
 import { MarkQaSeen } from '@/components/MarkQaSeen'
+import { ContentOrderButton } from '@/components/ContentOrderButton'
+import { getSpaceContentOrder } from '@/lib/content-order'
 
 /** Anonymous posts have no name for anyone but their author; never fall back to an id. */
 function authorLabel(item: { anonymous: boolean; mine: boolean; authorName: string | null }): string {
@@ -82,6 +84,8 @@ export default async function QaPage({
   })
   const visibleQuestions = questions.filter((question) => !featuredIds.has(question.id))
   const canModerate = membership.role === 'owner' || membership.role === 'admin'
+  const canSort = canModerate && sort === 'newest' && !query && !category && !followedOnly && !beforeTs && questions.length > 1
+  const manualOrder = canSort ? await getSpaceContentOrder(community.id, 'qa') : []
 
   function hrefFor(next: {
     q?: string
@@ -112,6 +116,18 @@ export default async function QaPage({
     <section>
       <div className="hc-page-head">
         <BackLink fallback={`/c/${community.slug}`} label={community.name} />
+        {canSort ? (
+          <ContentOrderButton
+            apiUrl={`/api/communities/${community.id}/content-order`}
+            pluginId="qa"
+            items={questions.map((q) => ({
+              id: q.id,
+              title: q.title ?? '（无标题）',
+              meta: `${authorLabel(q)} · ${q.answerCount} 个回答`,
+            }))}
+            pinnedIds={manualOrder}
+          />
+        ) : null}
       </div>
       <h1 className="hc-page-title">问答</h1>
 

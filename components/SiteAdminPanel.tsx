@@ -221,7 +221,7 @@ export function SiteAdminPanel({
           {owner ? `（${owner.username}）` : ''}。
           {viewer.siteRole === 'owner' ? '你可以任免管理员。' : '只有站长可以任免管理员。'}
         </p>
-        <ul className="hc-plain-list">
+        <ul className="hc-plain-list hc-settings-scroll">
           {admins.map((admin) => (
             <li key={admin.username} className="hc-member-row">
               <span className="hc-member-identity">

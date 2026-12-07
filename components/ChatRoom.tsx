@@ -516,6 +516,7 @@ export function ChatRoom({
             }}
             onKeyDown={onKeyDown}
             onClick={syncMention}
+            onPaste={images.onPaste}
             onBlur={() => window.setTimeout(() => setMention(null), 120)}
             placeholder="发消息…（@ 可提醒成员）"
             aria-label="消息内容"

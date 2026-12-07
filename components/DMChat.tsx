@@ -412,6 +412,7 @@ export function DMChat({
             className="hc-input hc-composer-input"
             value={body}
             onChange={(event) => setBody(event.target.value)}
+            onPaste={images.onPaste}
             onKeyDown={(event) => {
               // Enter sends, Shift+Enter makes a newline. isComposing guards the CJK
               // IME, where Enter confirms a candidate rather than finishing the line.

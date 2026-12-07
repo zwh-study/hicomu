@@ -180,6 +180,8 @@ export interface SpaceManifest {
   joinPluginId?: string
   /** Space home module list; absent means "derive the legacy entry list from layout". */
   portal?: PortalConfig
+  /** Optional manual item ordering per plugin (applied before default chronological sort). */
+  contentOrder?: Partial<Record<'blog' | 'qa' | 'programs', string[]>>
 }
 
 export type Permission = 'members.read' | 'content.read' | 'content.write' | 'media.write' | 'members.admit'

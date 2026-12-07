@@ -5,9 +5,13 @@ import { isCommunityMediaUrl } from './media-url'
 import { getEnabledPlugins } from './plugins/host'
 import { exploredPrograms, loadPrograms, type MiniProgram } from './programs'
 import { PROGRAM_DEFAULT_CATEGORY } from './program-categories'
+import { qaCategoryLabel } from './qa-categories'
+import { blogCategoryLabel } from './blog-categories'
 import { findUser } from './users'
 import type { PortalStreamItem } from './portal'
 import type { Content } from './types'
+
+export type ExploreKind = 'blog' | 'qa' | 'programs' | 'feed'
 
 export interface ExploreItem {
   id: string
@@ -29,13 +33,36 @@ export interface ExploreItem {
   authorName: string
   authorColor: string
   authorImage: string | null
-  /** Where a reader opens this item; a public blog goes straight to its detail page. */
+  /** Where a reader opens this item inside Explore (dual-entry). */
   href: string
+  /** Original community URL for this item or its community home. */
+  communityHref: string
+  /** For Q&A questions: number of public/non-hidden answers. */
+  answerCount?: number
+  /** Content category label (blog topic / QA category). */
+  categoryLabel?: string
   /**
    * A mini program is a sandboxed run page, not a text post: no body/media, and the
    * author is hidden from explore readers (only the community is named).
    */
   program?: { title: string; category: string }
+}
+
+export function exploreItemHref(pluginId: string, spaceSlug: string, itemId: string): string {
+  if (pluginId === 'blog') return `/explore/blog/${spaceSlug}/${itemId}`
+  if (pluginId === 'qa') return `/explore/qa/${spaceSlug}/${itemId}`
+  if (pluginId === 'programs') return `/explore/programs/${spaceSlug}/${itemId}`
+  if (pluginId === 'feed') return `/explore/feed#post-${itemId}`
+  return `/c/${spaceSlug}`
+}
+
+export function communityItemHref(pluginId: string, spaceSlug: string, itemId: string): string {
+  const base = `/c/${spaceSlug}`
+  if (pluginId === 'blog') return `${base}/blog/${itemId}`
+  if (pluginId === 'qa') return `${base}/qa/${itemId}`
+  if (pluginId === 'programs') return `${base}/programs/${itemId}`
+  if (pluginId === 'feed') return `${base}/feed`
+  return base
 }
 
 /**
@@ -48,7 +75,15 @@ export interface ExploreItem {
  * Anonymous content can never be public (createContent forces `members`), but the guard
  * stays: an anonymous body in a public list is the worst possible leak.
  */
-export async function listPublicExplore(limit = 30): Promise<ExploreItem[]> {
+export async function listPublicExplore(
+  limitOrOptions: number | { limit?: number; pluginIds?: ExploreKind[] } = 30,
+): Promise<ExploreItem[]> {
+  const limit = typeof limitOrOptions === 'number' ? limitOrOptions : (limitOrOptions.limit ?? 30)
+  const filterKinds =
+    typeof limitOrOptions === 'object' && limitOrOptions.pluginIds
+      ? new Set<string>(limitOrOptions.pluginIds)
+      : null
+
   const spaces = (await loadSpaces()).filter(
     (space) => space.kind === 'community' && space.visibility === 'public' && !space.hiddenAt,
   )
@@ -62,11 +97,22 @@ export async function listPublicExplore(limit = 30): Promise<ExploreItem[]> {
       continue
     }
     for (const plugin of plugins) {
+      if (plugin.id === 'programs') continue
+      if (filterKinds && !filterKinds.has(plugin.id)) continue
       let content: Content[]
       try {
         content = await loadContent(space.id, plugin.id)
       } catch {
         continue
+      }
+      // Pre-compute public answer counts for Q&A questions.
+      const qaAnswerCounts = new Map<string, number>()
+      if (plugin.id === 'qa') {
+        for (const row of content) {
+          if (row.parentId && !row.hiddenAt && row.visibility === 'public' && !row.anonymous) {
+            qaAnswerCounts.set(row.parentId, (qaAnswerCounts.get(row.parentId) ?? 0) + 1)
+          }
+        }
       }
       for (const item of content) {
         // A Q&A answer is public only because its question is; listing it separately
@@ -76,15 +122,16 @@ export async function listPublicExplore(limit = 30): Promise<ExploreItem[]> {
           continue
         }
         const author = await findUser(item.authorUsername)
-        const spaceBase = `/c/${space.slug}`
         const isBlog = plugin.id === 'blog'
+        const isQa = plugin.id === 'qa'
         // Only this community's own media route; never a foreign URL.
         const media = item.media.filter((url) => isCommunityMediaUrl(url, space.id))
         items.push({
           id: item.id,
           spaceId: space.id,
           spaceSlug: space.slug,
-          href: isBlog ? `${spaceBase}/blog/${item.id}` : spaceBase,
+          href: exploreItemHref(plugin.id, space.slug, item.id),
+          communityHref: communityItemHref(plugin.id, space.slug, item.id),
           spaceName: space.name,
           spaceAvatarColor: space.theme.primary,
           spaceAvatarImage: space.avatarImage ?? null,
@@ -101,6 +148,9 @@ export async function listPublicExplore(limit = 30): Promise<ExploreItem[]> {
           authorName: author?.displayName ?? item.authorUsername,
           authorColor: author?.avatarColor ?? '#64748b',
           authorImage: author?.avatarImage ?? null,
+          ...(isQa ? { answerCount: qaAnswerCounts.get(item.id) ?? 0 } : {}),
+          ...(isBlog && item.category ? { categoryLabel: blogCategoryLabel(item.category) } : {}),
+          ...(isQa && item.category ? { categoryLabel: qaCategoryLabel(item.category) } : {}),
         })
       }
     }
@@ -108,7 +158,7 @@ export async function listPublicExplore(limit = 30): Promise<ExploreItem[]> {
     // Mini programs are not Content rows: the community owner/admin publishes one to
     // explore explicitly, and only a public community with a live, visible program
     // lists it. Read-time filtering keeps a stale flag from leaking after a switch.
-    if (plugins.some((plugin) => plugin.id === 'programs')) {
+    if ((!filterKinds || filterKinds.has('programs')) && plugins.some((plugin) => plugin.id === 'programs')) {
       let published: MiniProgram[]
       try {
         published = exploredPrograms(await loadPrograms(space.id))
@@ -122,7 +172,8 @@ export async function listPublicExplore(limit = 30): Promise<ExploreItem[]> {
           id: program.id,
           spaceId: space.id,
           spaceSlug: space.slug,
-          href: `/c/${space.slug}/programs/${program.id}`,
+          href: exploreItemHref('programs', space.slug, program.id),
+          communityHref: communityItemHref('programs', space.slug, program.id),
           spaceName: space.name,
           spaceAvatarColor: space.theme.primary,
           spaceAvatarImage: space.avatarImage ?? null,
@@ -176,8 +227,9 @@ export function exploreStreamItems(items: ExploreItem[]): PortalStreamItem[] {
     anonymous: false,
     mine: false,
     href: item.href,
+    ...(typeof item.answerCount === 'number' ? { answerCount: item.answerCount } : {}),
     // The card's meta line names the source community for every kind.
-    categoryLabel: item.spaceName,
+    categoryLabel: item.categoryLabel ? `${item.spaceName} · ${item.categoryLabel}` : item.spaceName,
     visibility: 'public' as const,
   }))
 }

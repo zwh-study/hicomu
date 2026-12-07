@@ -4,7 +4,7 @@ import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { compressAvatarImage } from '@/lib/image-compress'
 import { isCommunityMediaUrl } from '@/lib/media-url'
-import type { Space } from '@/lib/types'
+import type { HomeVisibility, Space } from '@/lib/types'
 import { Avatar } from './Avatar'
 
 async function errorText(res: Response, fallback: string): Promise<string> {
@@ -32,6 +32,17 @@ export function SpaceAppearance({
   const kind = space.kind
   const base =
     apiBase ?? (kind === 'community' ? `/api/communities/${space.id}` : `/api/homes/${space.id}`)
+  const [name, setName] = useState(space.name)
+  const [intro, setIntro] = useState(space.intro)
+  const [visibility, setVisibility] = useState<'private' | 'unlisted' | 'public' | HomeVisibility>(
+    kind === 'home'
+      ? space.visibility === 'friends' || space.visibility === 'public'
+        ? space.visibility
+        : 'self'
+      : space.visibility === 'public' || space.visibility === 'unlisted'
+        ? space.visibility
+        : 'private',
+  )
   const [primary, setPrimary] = useState(space.theme.primary)
   const [homeStyle, setHomeStyle] = useState<'standard' | 'hc'>(space.homeStyle === 'hc' ? 'hc' : 'standard')
   const [avatarImage, setAvatarImage] = useState<string | null>(space.avatarImage ?? null)
@@ -67,6 +78,14 @@ export function SpaceAppearance({
       return false
     } finally {
       setBusy('')
+    }
+  }
+
+  async function saveInfo() {
+    if (kind === 'community' || kind === 'home') {
+      await patch({ name, intro, visibility }, '基本信息已保存', 'info')
+    } else if (kind === 'explore') {
+      await patch({ name, intro }, '基本信息已保存', 'info')
     }
   }
 
@@ -115,8 +134,75 @@ export function SpaceAppearance({
   }
 
   return (
-    <div className="hc-settings">
-      {kind === 'community' ? (
+    <div className="hc-settings hc-settings-appearance">
+      <section className="hc-card hc-settings-info-card">
+        <h2 className="hc-section-title">基本信息</h2>
+        <label className="hc-field">
+          {kind === 'explore' ? '页面名称' : kind === 'home' ? '家的名字' : '社区名称'}
+          <input
+            className="hc-input"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder={kind === 'explore' ? '探索名称' : kind === 'home' ? '家的名字' : '社区名称'}
+            maxLength={40}
+          />
+        </label>
+        <label className="hc-field">
+          简介
+          <textarea
+            className="hc-textarea"
+            value={intro}
+            onChange={(event) => setIntro(event.target.value)}
+            placeholder={
+              kind === 'explore'
+                ? '一两句话介绍探索页'
+                : kind === 'home'
+                  ? '一两句话介绍你的家'
+                  : '一两句话介绍这个社区'
+            }
+            rows={3}
+            maxLength={300}
+          />
+        </label>
+        {kind === 'community' ? (
+          <label className="hc-field">
+            可见性
+            <select
+              className="hc-input"
+              value={visibility}
+              onChange={(event) =>
+                setVisibility(event.target.value as 'private' | 'unlisted' | 'public')
+              }
+            >
+              <option value="private">私密（只有成员可见）</option>
+              <option value="unlisted">非公开（知道地址的人可申请）</option>
+              <option value="public">公开（公开内容进入探索）</option>
+            </select>
+          </label>
+        ) : kind === 'home' ? (
+          <label className="hc-field">
+            可见性
+            <select
+              className="hc-input"
+              value={visibility}
+              onChange={(event) => setVisibility(event.target.value as HomeVisibility)}
+            >
+              <option value="self">仅自己（只有你能看）</option>
+              <option value="friends">朋友可见（私友能看，不能写）</option>
+              <option value="public">公开（不限于朋友）</option>
+            </select>
+          </label>
+        ) : null}
+        <button className="hc-button" type="button" onClick={() => void saveInfo()} disabled={busy !== ''}>
+          {busy === 'info' ? '保存中…' : '保存基本信息'}
+        </button>
+        {kind === 'community' ? <p className="hc-hint">地址创建后不可修改。</p> : null}
+        {kind === 'home' ? (
+          <p className="hc-hint">地址是 /h/{space.slug}，跟随 HC号，不可修改。</p>
+        ) : null}
+      </section>
+      <div className="hc-settings-appearance-side">
+        {kind === 'community' ? (
         <section className="hc-card">
           <h2 className="hc-section-title">社区头像</h2>
           <div className="hc-profile-avatar-row">
@@ -196,6 +282,7 @@ export function SpaceAppearance({
           <p className="hc-hint">HC 满版让社区主页撑满宽度，博客流用三列卡片；博客列表和详情页不受影响。</p>
         </section>
       ) : null}
+      </div>
 
       {message ? (
         <p className="hc-hint" role="status">

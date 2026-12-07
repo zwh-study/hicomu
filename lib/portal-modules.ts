@@ -171,7 +171,18 @@ export function starterModules(
     )
   }
   if (kind === 'explore') {
-    add('explore', 'explore', { limit: 20 })
+    const addExplore = (
+      pluginId: string,
+      mode: PortalModuleMode,
+      options: { title?: string; limit?: number; config?: Record<string, unknown> } = {},
+    ) => {
+      if (!officialPlugins[pluginId]) return
+      modules.push(makeModule({ id: makeId(), pluginId, mode, ...options }))
+    }
+    addExplore('blog', 'stream', { config: { layout: 'grid' }, limit: 6, title: '公开博客' })
+    addExplore('qa', 'stream', { limit: 6, title: '公开问答' })
+    addExplore('programs', 'stream', { limit: 6, title: '公开小程序' })
+    addExplore('feed', 'stream', { limit: 5, title: '公开动态' })
     return modules
   }
   if (kind === 'community' && preset !== 'hc') add('chat', 'chat')

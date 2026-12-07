@@ -1,4 +1,5 @@
 import { createContent, listContentView, loadContent, projectContent, updateContent } from './content'
+import { applyManualOrder, getSpaceContentOrder } from './content-order'
 import { isCommunityMediaUrl } from './media-url'
 import { isBlogCategory } from './blog-categories'
 import { canViewContent } from './visibility'
@@ -28,12 +29,14 @@ export async function listBlogPosts(input: {
   /** Only these post ids (the "只看关注" view). */
   ids?: string[]
 }): Promise<ContentView[]> {
-  return listContentView({
+  const manualOrder = !input.before ? await getSpaceContentOrder(input.community.id, 'blog') : []
+  const limit = input.limit ?? 30
+  const items = await listContentView({
     community: input.community,
     pluginId: 'blog',
     viewer: input.viewer,
     membership: input.membership,
-    limit: input.limit,
+    limit: manualOrder.length > 0 ? Math.max(limit, 500) : input.limit,
     before: input.before,
     parentId: null,
     // HC's blog list lived by "last touched", not "first published": an edited post
@@ -46,6 +49,7 @@ export async function listBlogPosts(input: {
     categories: input.categories,
     ids: input.ids,
   })
+  return manualOrder.length > 0 ? applyManualOrder(items, manualOrder).slice(0, limit) : items
 }
 
 export async function getBlogPost(spaceId: string, postId: string): Promise<Content | null> {

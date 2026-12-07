@@ -129,7 +129,7 @@ export function PluginReviewPanel({ rows }: { rows: PluginReviewRow[] }) {
           {message}
         </p>
       ) : null}
-      <ul className="hc-plain-list">
+      <ul className="hc-plain-list hc-settings-scroll">
         {items.map((row) => (
           <li key={row.id} className="hc-plugin-review-row">
             <div className="hc-member-identity">

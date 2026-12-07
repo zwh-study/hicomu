@@ -18,14 +18,7 @@ export default async function SettingsPage() {
       {isSiteAdmin(user) ? (
         <Link className="hc-list-row" href="/me/settings/site">
           <span className="hc-list-main">站点管理</span>
-          <span className="hc-hint">邀请码与管理员</span>
-          <span className="hc-list-arrow" aria-hidden="true">→</span>
-        </Link>
-      ) : null}
-      {isSiteAdmin(user) ? (
-        <Link className="hc-list-row" href="/me/settings/announcement">
-          <span className="hc-list-main">站点公告</span>
-          <span className="hc-hint">全站弹窗</span>
+          <span className="hc-hint">数据、公告、邀请码与管理员</span>
           <span className="hc-list-arrow" aria-hidden="true">→</span>
         </Link>
       ) : null}

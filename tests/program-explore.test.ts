@@ -85,7 +85,8 @@ describe('programs on explore', () => {
     expect(items[0]).toMatchObject({
       id: programId,
       pluginId: 'programs',
-      href: `/c/program-explore/programs/${programId}`,
+      href: `/explore/programs/program-explore/${programId}`,
+      communityHref: `/c/program-explore/programs/${programId}`,
       spaceName: 'Programs',
       program: { title: 'Hello' },
     })

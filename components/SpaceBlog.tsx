@@ -31,6 +31,8 @@ import { BlogCommentActions } from './BlogCommentActions'
 import { Avatar } from './Avatar'
 import { InfiniteScroll } from './InfiniteScroll'
 import { PortalCard } from './PortalCard'
+import { ContentOrderButton } from './ContentOrderButton'
+import { getSpaceContentOrder } from '@/lib/content-order'
 import type { Membership, Space, User } from '@/lib/types'
 
 /**
@@ -190,10 +192,24 @@ export async function SpaceBlogIndex({
   const postIds = posts.map((post) => post.id)
   const likeMap = space.kind === 'community' ? await likeInfo(space.id, postIds, viewer.username) : new Map()
   const commentMap = space.kind === 'community' ? await blogCommentCounts(space.id) : new Map()
+  const canSort = canModerate && scope === 'all' && !query.trim() && !activeTopic && !activeBoard && !before && posts.length > 1
+  const manualOrder = canSort ? await getSpaceContentOrder(space.id, 'blog') : []
   return (
     <section>
       <div className="hc-page-head">
         <BackLink fallback={spaceBase} label={space.name} />
+        {canSort ? (
+          <ContentOrderButton
+            apiUrl={`${ctx.apiBase}/content-order`}
+            pluginId="blog"
+            items={posts.map((post) => ({
+              id: post.id,
+              title: post.title ?? '（无标题）',
+              meta: post.authorName ?? undefined,
+            }))}
+            pinnedIds={manualOrder}
+          />
+        ) : null}
         {canWrite ? <BlogPoolPicker spaceId={space.id} spaceName={space.name} /> : null}
       </div>
       <h1 className="hc-page-title">博客</h1>
@@ -340,10 +356,16 @@ export async function SpaceBlogPost({
   ctx,
   postId,
   fromHome,
+  backFallback,
+  backLabel,
+  sourceCommunityHref,
 }: {
   ctx: SpaceBlogContext
   postId: string
   fromHome: boolean
+  backFallback?: string
+  backLabel?: string
+  sourceCommunityHref?: string
 }) {
   const { space, viewer, membership, canModerate, spaceBase, apiBase } = ctx
   const plugin = await assertPluginEnabled(space.id, 'blog').catch(() => null)
@@ -386,7 +408,15 @@ export async function SpaceBlogPost({
   return (
     <section>
       <div className="hc-page-head">
-        <BackLink fallback={backHref} label={fromHome ? space.name : '博客'} />
+        <BackLink
+          fallback={backFallback ?? backHref}
+          label={backLabel ?? (fromHome ? space.name : '博客')}
+        />
+        {sourceCommunityHref ? (
+          <Link className="hc-text-button" href={sourceCommunityHref}>
+            来自 {space.name} →
+          </Link>
+        ) : null}
       </div>
 
       <div className="hc-blog-article-layout">

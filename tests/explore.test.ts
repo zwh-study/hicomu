@@ -7,6 +7,7 @@ import { createCommunity, getMembership, updateSpace } from '../lib/communities'
 import { createContent, hideContent } from '../lib/content'
 import { listPublicExplore } from '../lib/explore'
 import { createBlogPost } from '../lib/blog'
+import { createQaAnswer, createQaQuestion, listPublicQaAnswers, publicQaReadable } from '../lib/qa'
 import { installPlugin } from '../lib/plugins/host'
 import { officialPlugins } from '../lib/plugins/registry'
 
@@ -97,9 +98,55 @@ describe('explore', () => {
     })
 
     const item = (await listPublicExplore()).find((entry) => entry.id === blog.id)!
-    expect(item.href).toBe(`/c/blog-space/blog/${blog.id}`)
+    expect(item.href).toBe(`/explore/blog/blog-space/${blog.id}`)
+    expect(item.communityHref).toBe(`/c/blog-space/blog/${blog.id}`)
     expect(item.excerpt).toContain('第一段正文')
     expect(item.excerpt).not.toContain('![')
     expect(item.cover).toBe(image)
+  })
+
+  it('routes public Q&A to explore & community detail pages and filters by pluginIds', async () => {
+    const pub = await createCommunity({ owner: 'alice', name: 'QA space', slug: 'qa-space', visibility: 'public' })
+    await installPlugin(pub.id, 'qa')
+    await installPlugin(pub.id, 'blog')
+    const author = (await findUser('alice'))!
+
+    const q = await createQaQuestion({
+      community: pub,
+      plugin: officialPlugins.qa,
+      author,
+      title: '探索里怎么直接点进问答？',
+      body: '希望点击问题能直接打开详情页。',
+      anonymous: false,
+      visibility: 'public',
+    })
+    await createQaAnswer({
+      community: pub,
+      plugin: officialPlugins.qa,
+      author,
+      questionId: q.id,
+      body: '现在支持双入口直接访问了。',
+      anonymous: false,
+    })
+    await createBlogPost({
+      community: pub,
+      plugin: officialPlugins.blog,
+      author,
+      title: '另一篇博客',
+      body: '正文',
+      media: [],
+      visibility: 'public',
+    })
+
+    const qaOnly = await listPublicExplore({ pluginIds: ['qa'] })
+    expect(qaOnly).toHaveLength(1)
+    expect(qaOnly[0].href).toBe(`/explore/qa/qa-space/${q.id}`)
+    expect(qaOnly[0].communityHref).toBe(`/c/qa-space/qa/${q.id}`)
+    expect(qaOnly[0].answerCount).toBe(1)
+
+    expect(publicQaReadable(pub, null, q)).toBe(true)
+    const answers = await listPublicQaAnswers(pub, q.id)
+    expect(answers).toHaveLength(1)
+    expect(answers[0].body).toBe('现在支持双入口直接访问了。')
   })
 })

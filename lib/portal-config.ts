@@ -416,8 +416,15 @@ export function resolvePortalModules(
     const install = manifest.plugins.find((entry) => entry.id === module.pluginId)
     if (install && !install.enabled) return
     // The header predates its plugin install; a legacy page must keep its identity even
-    // before the owner saves once. Other module types require a real install.
-    if (!install && module.pluginId !== 'space-header') return
+    // before the owner saves once. Explore hosts official content/block plugins without
+    // requiring per-plugin install rows in its manifest.
+    if (
+      !install &&
+      module.pluginId !== 'space-header' &&
+      !(kind === 'explore' && officialPlugins[module.pluginId])
+    ) {
+      return
+    }
     const plugin = officialPlugins[module.pluginId] ?? communityPlugins?.get(module.pluginId)
     if (!plugin || !pluginHasModule(plugin)) return
     const modes = moduleModesFor(module.pluginId)
