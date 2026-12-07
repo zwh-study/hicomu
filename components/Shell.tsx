@@ -47,7 +47,7 @@ export function Shell({
   prefs,
   selectedSpaceId,
   exploreSpace = null,
-  unreadDms = 0,
+  unreadMessages = 0,
   children,
 }: {
   user: PublicUser | null
@@ -59,8 +59,8 @@ export function Shell({
   selectedSpaceId?: string | null
   /** The site explore Space; `/explore` wears its colours instead of the last community's. */
   exploreSpace?: Space | null
-  /** Unread DM threads for the bottom-tab badge. */
-  unreadDms?: number
+  /** Unread conversations/messages (excluding muted) for the nav badge. */
+  unreadMessages?: number
   children: React.ReactNode
 }) {
   const pathname = usePathname() || ''
@@ -68,6 +68,10 @@ export function Shell({
   const appRef = useRef<HTMLDivElement>(null)
   // Start light so the server HTML and first client render agree; the effect fixes it.
   const [systemDark, setSystemDark] = useState(false)
+  const [liveUnread, setLiveUnread] = useState(unreadMessages)
+  useEffect(() => {
+    setLiveUnread(unreadMessages)
+  }, [unreadMessages])
   const [toneVeil, setToneVeil] = useState<{
     dir: 'dark-to-light' | 'light-to-dark'
     seq: number
@@ -184,7 +188,7 @@ export function Shell({
       ) : null}
       {/* Global: a message from anywhere slides down over whatever page you are on.
           Lives above the frame so it is not clipped by the scroll container. */}
-      {user ? <MessageBanner currentUserId={user.username} /> : null}
+      {user ? <MessageBanner currentUserId={user.username} onUnreadChange={setLiveUnread} /> : null}
       {user ? <NavCounter /> : null}
       <ImageLightbox />
       <ScrollRestoration />
@@ -197,7 +201,7 @@ export function Shell({
           roles={roles}
           routes={routes}
           showExplore={prefs.explore}
-          unreadDms={unreadDms}
+          unreadMessages={liveUnread}
         />
         <div className="hc-col">
           <header className="hc-topbar">
@@ -229,7 +233,7 @@ export function Shell({
             )}
           </header>
           <main className="hc-main">{children}</main>
-          <BottomTabs showExplore={prefs.explore} unreadDms={unreadDms} />
+          <BottomTabs showExplore={prefs.explore} unreadMessages={liveUnread} />
         </div>
       </div>
     </div>

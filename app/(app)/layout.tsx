@@ -4,7 +4,7 @@ import { listCommunitiesForUser, getMembership, getExploreSpace } from '@/lib/co
 import { getPrefs } from '@/lib/prefs'
 import { getEnabledPlugins } from '@/lib/plugins/host'
 import { publicUser } from '@/lib/users'
-import { listThreads } from '@/lib/dm'
+import { listInbox } from '@/lib/inbox'
 import { Shell } from '@/components/Shell'
 import type { CommunityRole, Prefs } from '@/lib/types'
 
@@ -53,13 +53,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // pathname, so it receives the theme here and switches on `/explore` client-side.
   const exploreSpace = await getExploreSpace()
   const selectedSpaceId = (await cookies()).get('hicomu_current_community')?.value ?? null
-  const unreadDms = user
-    ? (await listThreads(user.username)).filter(
-        (thread) =>
-          Boolean(thread.lastFrom) &&
-          thread.lastMessageAt > (thread.readAt?.[user.username] ?? 0) &&
-          thread.lastFrom !== user.username,
-      ).length
+  const unreadMessages = user
+    ? (await listInbox(user.username)).reduce((sum, c) => (c.muted ? sum : sum + c.unread), 0)
     : 0
 
   return (
@@ -71,7 +66,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       prefs={prefs}
       selectedSpaceId={selectedSpaceId}
       exploreSpace={exploreSpace}
-      unreadDms={unreadDms}
+      unreadMessages={unreadMessages}
     >
       {children}
     </Shell>

@@ -1,6 +1,7 @@
 'use client'
 
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -21,7 +22,12 @@ import { mergeMessagePages } from '@/lib/chat-position'
 import { readChatCache, writeChatCache } from '@/lib/chat-cache'
 import { displayBody } from '@/lib/mentions-display'
 import { isThreadMediaUrl } from '@/lib/media-url'
-import { isGroupedMessage } from '@/lib/chat-grouping'
+import {
+  formatChatDividerTime,
+  formatMessageTime,
+  isGroupedMessage,
+  shouldShowTimeDivider,
+} from '@/lib/chat-grouping'
 import { Avatar } from './Avatar'
 
 const POLL_MS = 3000
@@ -323,18 +329,27 @@ export function DMChat({
     <section className="hc-chat">
       <div className="hc-messages" ref={listRef}>
         {messages.length === 0 ? <p className="hc-empty-line">还没有消息，打个招呼吧。</p> : null}
-        {messages.map((message, index) => (
-          <DMBubble
-            key={message.id}
-            message={message}
-            mine={message.from === currentUser}
-            grouped={isGroupedMessage(messages[index - 1], message)}
-            threadId={threadId}
-            nameOf={nameOf}
-            profileOf={profileOf}
-            onOpenMenu={(point) => setMenu({ message, point })}
-          />
-        ))}
+        {messages.map((message, index) => {
+          const prev = messages[index - 1]
+          return (
+            <Fragment key={message.id}>
+              {shouldShowTimeDivider(prev, message) ? (
+                <div className="hc-chat-time" suppressHydrationWarning>
+                  {formatChatDividerTime(message.ts)}
+                </div>
+              ) : null}
+              <DMBubble
+                message={message}
+                mine={message.from === currentUser}
+                grouped={isGroupedMessage(prev, message)}
+                threadId={threadId}
+                nameOf={nameOf}
+                profileOf={profileOf}
+                onOpenMenu={(point) => setMenu({ message, point })}
+              />
+            </Fragment>
+          )
+        })}
       </div>
       <div className="hc-chat-composer">
         {quoting ? (
@@ -479,7 +494,13 @@ function DMBubble({
   return (
     <div
       data-message-id={message.id}
-      className={mine ? 'hc-message-row hc-message-row-mine' : 'hc-message-row'}
+      className={[
+        'hc-message-row',
+        mine ? 'hc-message-row-mine' : '',
+        grouped ? 'hc-message-row-grouped' : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
     >
       <span className="hc-message-avatar-slot">
         {showAvatar ? (
@@ -495,36 +516,45 @@ function DMBubble({
       </span>
       <div className="hc-message-body">
         {showNick ? <span className="hc-message-nick">{nameOf(message.from)}</span> : null}
-        <div className={mine ? 'hc-message hc-message-mine' : 'hc-message'} {...longPress}>
-          {message.quote ? (
-            <div className="hc-message-quote">
-              <span className="hc-message-quote-author">{nameOf(message.quote.author)}</span>
-              <span className="hc-message-quote-text">{message.quote.excerpt}</span>
-            </div>
-          ) : null}
-          {images.length > 0 ? (
-            <div className={`hc-message-media hc-message-media-${Math.min(images.length, 9)}`}>
-              {images.map((url) => (
-                <button
-                  key={url}
-                  type="button"
-                  className="hc-message-media-link"
-                  aria-label="查看大图"
-                  data-hc-lightbox
-                >
-                  <img
-                    src={url}
-                    alt="聊天图片"
-                    loading="lazy"
-                    className="hc-message-media-img"
+        <div className="hc-message-bubble-wrap">
+          <div className={mine ? 'hc-message hc-message-mine' : 'hc-message'} {...longPress}>
+            {message.quote ? (
+              <div className="hc-message-quote">
+                <span className="hc-message-quote-author">{nameOf(message.quote.author)}</span>
+                <span className="hc-message-quote-text">{message.quote.excerpt}</span>
+              </div>
+            ) : null}
+            {images.length > 0 ? (
+              <div className={`hc-message-media hc-message-media-${Math.min(images.length, 9)}`}>
+                {images.map((url) => (
+                  <button
+                    key={url}
+                    type="button"
+                    className="hc-message-media-link"
+                    aria-label="查看大图"
                     data-hc-lightbox
-                  />
-                </button>
-              ))}
-            </div>
-          ) : null}
-          {/* Image-only messages have no text; do not render an empty paragraph. */}
-          {message.body ? <p>{displayBody(message, nameOf)}</p> : null}
+                  >
+                    <img
+                      src={url}
+                      alt="聊天图片"
+                      loading="lazy"
+                      className="hc-message-media-img"
+                      data-hc-lightbox
+                    />
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            {/* Image-only messages have no text; do not render an empty paragraph. */}
+            {message.body ? <p>{displayBody(message, nameOf)}</p> : null}
+          </div>
+          <time
+            className="hc-message-time"
+            dateTime={new Date(message.ts).toISOString()}
+            suppressHydrationWarning
+          >
+            {formatMessageTime(message.ts)}
+          </time>
         </div>
       </div>
     </div>

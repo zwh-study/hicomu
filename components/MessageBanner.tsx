@@ -21,7 +21,13 @@ const VISIBLE_MS = 5000
  * It shares the SSE stream with the messages page, so both update from the SAME snapshot
  * at the SAME moment — no second polling loop with a different view of the world.
  */
-export function MessageBanner({ currentUserId }: { currentUserId: string }) {
+export function MessageBanner({
+  currentUserId,
+  onUnreadChange,
+}: {
+  currentUserId: string
+  onUnreadChange?: (unread: number) => void
+}) {
   const router = useRouter()
   const pathname = usePathname() || ''
   const [shown, setShown] = useState<Conversation | null>(null)
@@ -31,13 +37,19 @@ export function MessageBanner({ currentUserId }: { currentUserId: string }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pathRef = useRef(pathname)
   pathRef.current = pathname
+  const onUnreadChangeRef = useRef(onUnreadChange)
+  onUnreadChangeRef.current = onUnreadChange
 
   useEffect(() => {
     const source = new EventSource('/api/inbox/stream')
 
     source.addEventListener('inbox', (event) => {
       try {
-        const data = JSON.parse((event as MessageEvent).data) as { conversations?: Conversation[] }
+        const data = JSON.parse((event as MessageEvent).data) as {
+          conversations?: Conversation[]
+          unread?: number
+        }
+        if (typeof data.unread === 'number') onUnreadChangeRef.current?.(data.unread)
         const list = data.conversations ?? []
         const snapshot = new Map(list.map((c) => [c.id, c.unread]))
 

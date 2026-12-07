@@ -78,7 +78,13 @@ export function activeTab(pathname: string): NavTab | null {
  * Three persistent tabs, narrow screens only. They stay mounted for the whole `(app)`
  * lifetime; wide screens hide them via CSS and show the sidebar instead.
  */
-export function BottomTabs({ showExplore = true, unreadDms = 0 }: { showExplore?: boolean; unreadDms?: number }) {
+export function BottomTabs({
+  showExplore = true,
+  unreadMessages = 0,
+}: {
+  showExplore?: boolean
+  unreadMessages?: number
+}) {
   const pathname = usePathname() || ''
   const active = activeTab(pathname)
   const tabs = showExplore ? NAV_TABS : NAV_TABS.filter((tab) => tab.href !== '/explore')
@@ -95,8 +101,8 @@ export function BottomTabs({ showExplore = true, unreadDms = 0 }: { showExplore?
           >
             <NavIcon icon={tab.icon} />
             <span>{tab.label}</span>
-            {tab.href === '/messages' && unreadDms > 0 ? (
-              <span className="hc-tab-badge">{unreadDms > 99 ? '99+' : unreadDms}</span>
+            {tab.href === '/messages' && unreadMessages > 0 ? (
+              <span className="hc-tab-badge">{unreadMessages > 99 ? '99+' : unreadMessages}</span>
             ) : null}
           </Link>
         )
