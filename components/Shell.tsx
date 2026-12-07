@@ -72,6 +72,13 @@ export function Shell({
   useEffect(() => {
     setLiveUnread(unreadMessages)
   }, [unreadMessages])
+  const knownCommunityIdsKey = communities
+    .map((c) => c.id)
+    .sort()
+    .join(',')
+  const knownCommunityIdsRef = useRef(knownCommunityIdsKey)
+  knownCommunityIdsRef.current = knownCommunityIdsKey
+  const lastRefreshKeyRef = useRef('')
   const [toneVeil, setToneVeil] = useState<{
     dir: 'dark-to-light' | 'light-to-dark'
     seq: number
@@ -188,7 +195,19 @@ export function Shell({
       ) : null}
       {/* Global: a message from anywhere slides down over whatever page you are on.
           Lives above the frame so it is not clipped by the scroll container. */}
-      {user ? <MessageBanner currentUserId={user.username} onUnreadChange={setLiveUnread} /> : null}
+      {user ? (
+        <MessageBanner
+          currentUserId={user.username}
+          onUnreadChange={setLiveUnread}
+          onCommunitiesSync={(spaceIds) => {
+            const nextKey = [...spaceIds].sort().join(',')
+            if (nextKey !== knownCommunityIdsRef.current && lastRefreshKeyRef.current !== nextKey) {
+              lastRefreshKeyRef.current = nextKey
+              router.refresh()
+            }
+          }}
+        />
+      ) : null}
       {user ? <NavCounter /> : null}
       <ImageLightbox />
       <ScrollRestoration />

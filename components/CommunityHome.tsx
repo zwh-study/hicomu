@@ -3,6 +3,7 @@ import type { Membership, Prefs, Space } from '@/lib/types'
 import type { PortalStream } from '@/lib/portal'
 import type { ResolvedPortalModule } from '@/lib/portal-config'
 import { CommunityViewSettings } from './CommunityViewSettings'
+import { LeaveCommunityButton } from './LeaveCommunityButton'
 import { PortalModules } from './PortalModules'
 import type { SerializedPluginRuntime } from './SpacePluginLayers'
 
@@ -60,6 +61,13 @@ export function CommunityHome({
           }))}
           initialPrefs={prefs}
         />
+        {membership.role !== 'owner' ? (
+          <LeaveCommunityButton
+            spaceId={community.id}
+            communityName={community.name}
+            className="hc-home-leave"
+          />
+        ) : null}
       </div>
 
       <PortalModules

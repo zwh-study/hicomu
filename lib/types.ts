@@ -65,6 +65,12 @@ export interface Space {
   theme: Theme
   /** Communities only; homes always use the standard blog list. */
   homeStyle?: HomeStyle
+  /** Opt-in flag for public communities to appear in discovery / explore showcases. */
+  discoverable?: boolean
+  /** Site-admin recommendation timestamp; featured communities surface first in discovery. */
+  featuredAt?: number | null
+  /** Site-admin discovery suppression timestamp (keeps community public, hides from discovery). */
+  discoveryBlockedAt?: number | null
   createdAt: number
   hiddenAt: number | null
 }

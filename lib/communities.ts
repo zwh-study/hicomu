@@ -195,6 +195,7 @@ export async function createCommunity(input: {
   slug: string
   intro?: string
   visibility?: CommunityVisibility
+  discoverable?: boolean
   templateId?: string
   /** A validated template; wins over `templateId` when present. */
   template?: Template
@@ -205,6 +206,8 @@ export async function createCommunity(input: {
   const id = randomUUID()
   const now = Date.now()
   const template = input.template ?? officialTemplateAsTemplate(input.templateId)
+  const visibility = input.visibility ?? 'private'
+  const discoverable = visibility === 'public' ? (input.discoverable ?? true) : false
   const community: Space = {
     id,
     kind: 'community',
@@ -214,7 +217,8 @@ export async function createCommunity(input: {
     cover: null,
     avatarImage: null,
     ownerUsername: input.owner,
-    visibility: input.visibility ?? 'private',
+    visibility,
+    ...(discoverable ? { discoverable: true } : {}),
     templateId: template.id,
     theme: template.theme,
     // Homes always use the standard blog list; communities may choose the dense HC form.

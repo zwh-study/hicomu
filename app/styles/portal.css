@@ -250,6 +250,8 @@
   padding: 10px 14px;
 }
 .hc-home-admin { flex: none; margin: 0; padding: 10px 4px; font-size: 13px; }
+.hc-home-leave { flex: none; margin: 0; }
+.hc-home-leave .hc-text-button { padding: 10px 6px; font-size: 13px; line-height: 1.4; }
 
 .hc-view-settings summary { cursor: pointer; font-weight: 600; font-size: 14px; list-style: none; }
 .hc-view-settings summary::-webkit-details-marker { display: none; }
@@ -594,6 +596,63 @@
 .hc-space-stage {
   position: relative;
   min-height: 100%;
+}
+
+/* ---- Discoverable Community Showcase ---- */
+.hc-community-showcase {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+.hc-community-showcase-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  margin: 0;
+  text-decoration: none;
+  color: inherit;
+  transition: transform var(--hc-dur) var(--hc-ease), box-shadow var(--hc-dur) var(--hc-ease);
+}
+.hc-community-showcase-card:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--hc-shadow-sm);
+}
+.hc-community-showcase-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.hc-community-showcase-title-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.hc-community-showcase-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.hc-community-showcase-name {
+  font-size: 15px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hc-community-showcase-intro {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--hc-ink-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 .hc-space-foreground {
   position: relative;

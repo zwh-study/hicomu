@@ -8,6 +8,7 @@ import { spacePluginMap } from '@/lib/community-plugins'
 import { resolvePortalModules, type PortalStream } from '@/lib/portal'
 import { exploreStreamItems, listPublicExplore } from '@/lib/explore'
 import { applyManualOrder, isOrderablePluginId } from '@/lib/content-order'
+import { listDiscoverableCommunities } from '@/lib/community-discovery'
 import { isSiteAdmin } from '@/lib/users'
 import { PortalModules } from '@/components/PortalModules'
 import type { SerializedPluginRuntime } from '@/components/SpacePluginLayers'
@@ -51,16 +52,20 @@ export default async function ExplorePage() {
   const STREAM_KINDS = new Set<ExploreKind>(['blog', 'qa', 'programs', 'feed'])
   const streamTotals = new Map<ExploreKind, number>()
   let legacyTotal = 0
+  let communitiesLimit = 0
   for (const module of modules) {
     if (module.mode === 'explore') {
       legacyTotal = Math.max(legacyTotal, module.limit)
+    } else if (module.mode === 'stream' && module.plugin.id === 'communities') {
+      communitiesLimit = Math.max(communitiesLimit, module.limit)
     } else if (module.mode === 'stream' && STREAM_KINDS.has(module.plugin.id as ExploreKind)) {
       const kind = module.plugin.id as ExploreKind
       streamTotals.set(kind, (streamTotals.get(kind) ?? 0) + module.limit)
     }
   }
 
-  const [legacyItems, ...kindEntries] = await Promise.all([
+  const [discoverableCommunities, legacyItems, ...kindEntries] = await Promise.all([
+    communitiesLimit > 0 ? listDiscoverableCommunities(communitiesLimit) : Promise.resolve([]),
     legacyTotal > 0 ? listPublicExplore(legacyTotal) : Promise.resolve([]),
     ...[...streamTotals.entries()].map(async ([kind, total]) => {
       const manualOrder = isOrderablePluginId(kind) ? manifest.contentOrder?.[kind] : undefined
@@ -151,6 +156,7 @@ export default async function ExplorePage() {
         blogEnabled={false}
         canWrite={false}
         pluginRuntimes={pluginRuntimes}
+        discoverableCommunities={discoverableCommunities}
       />
     </section>
   )

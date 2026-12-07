@@ -43,6 +43,7 @@ export function SpaceAppearance({
         ? space.visibility
         : 'private',
   )
+  const [discoverable, setDiscoverable] = useState(Boolean(space.discoverable))
   const [primary, setPrimary] = useState(space.theme.primary)
   const [homeStyle, setHomeStyle] = useState<'standard' | 'hc'>(space.homeStyle === 'hc' ? 'hc' : 'standard')
   const [avatarImage, setAvatarImage] = useState<string | null>(space.avatarImage ?? null)
@@ -82,7 +83,18 @@ export function SpaceAppearance({
   }
 
   async function saveInfo() {
-    if (kind === 'community' || kind === 'home') {
+    if (kind === 'community') {
+      await patch(
+        {
+          name,
+          intro,
+          visibility,
+          discoverable: visibility === 'public' ? discoverable : false,
+        },
+        '基本信息已保存',
+        'info',
+      )
+    } else if (kind === 'home') {
       await patch({ name, intro, visibility }, '基本信息已保存', 'info')
     } else if (kind === 'explore') {
       await patch({ name, intro }, '基本信息已保存', 'info')
@@ -165,20 +177,38 @@ export function SpaceAppearance({
           />
         </label>
         {kind === 'community' ? (
-          <label className="hc-field">
-            可见性
-            <select
-              className="hc-input"
-              value={visibility}
-              onChange={(event) =>
-                setVisibility(event.target.value as 'private' | 'unlisted' | 'public')
-              }
-            >
-              <option value="private">私密（只有成员可见）</option>
-              <option value="unlisted">非公开（知道地址的人可申请）</option>
-              <option value="public">公开（公开内容进入探索）</option>
-            </select>
-          </label>
+          <>
+            <label className="hc-field">
+              可见性
+              <select
+                className="hc-input"
+                value={visibility}
+                onChange={(event) => {
+                  const next = event.target.value as 'private' | 'unlisted' | 'public'
+                  setVisibility(next)
+                  if (next !== 'public') setDiscoverable(false)
+                }}
+              >
+                <option value="private">私密（只有成员可见）</option>
+                <option value="unlisted">非公开（知道地址的人可申请）</option>
+                <option value="public">公开（公开内容进入探索）</option>
+              </select>
+            </label>
+            {visibility === 'public' ? (
+              <label className="hc-checkbox-row" style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '6px 0 10px', fontSize: 13 }}>
+                <input
+                  type="checkbox"
+                  checked={discoverable}
+                  onChange={(event) => setDiscoverable(event.target.checked)}
+                />
+                <span>允许在社区广场与探索中推荐展示</span>
+              </label>
+            ) : (
+              <p className="hc-hint" style={{ marginBottom: 8 }}>
+                将可见性设为「公开」后，可开启社区广场推荐展示。
+              </p>
+            )}
+          </>
         ) : kind === 'home' ? (
           <label className="hc-field">
             可见性

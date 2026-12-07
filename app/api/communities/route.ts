@@ -32,6 +32,7 @@ export async function POST(request: Request) {
     slug?: string
     intro?: string
     visibility?: string
+    discoverable?: unknown
     templateId?: string
     template?: unknown
   }
@@ -73,6 +74,7 @@ export async function POST(request: Request) {
           : body.visibility === 'unlisted'
             ? 'unlisted'
             : 'private',
+      ...(typeof body.discoverable === 'boolean' ? { discoverable: body.discoverable } : {}),
       templateId: typeof body.templateId === 'string' ? body.templateId : undefined,
       template,
     })

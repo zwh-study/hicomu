@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { LeaveCommunityButton } from './LeaveCommunityButton'
 import type {
   Space,
   CommunityRole,
@@ -371,6 +372,14 @@ export function CommunitySettings({
           打开布局与主题 →
         </Link>
       </section>
+
+      {!isOwner ? (
+        <section className="hc-card">
+          <h2 className="hc-section-title">退出社区</h2>
+          <p className="hc-hint">退出后将不再接收该社区的消息与更新；如果是私密社区，再次进入需要重新受邀。</p>
+          <LeaveCommunityButton spaceId={community.id} communityName={community.name} />
+        </section>
+      ) : null}
 
       <section className="hc-card">
         <h2 className="hc-section-title">社区插件库</h2>

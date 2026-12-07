@@ -3,13 +3,15 @@ import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { optionalUser } from '@/lib/session'
 import { listCommunitiesForUser } from '@/lib/communities'
+import { listDiscoverableCommunities } from '@/lib/community-discovery'
+import { CommunityShowcase } from '@/components/CommunityShowcase'
 
 const CURRENT_COMMUNITY_COOKIE = 'hicomu_current_community'
 
 /**
- * Landing pad for the 社区 tab. Guests see the empty shell (no personal content); the
- * public feed lives in its own 探索 tab. For signed-in users the remembered community is
- * honoured only when they still belong to it.
+ * Landing pad for the 社区 tab. Guests and users with no joined communities see
+ * discoverable public communities so newcomers can immediately explore and join.
+ * Signed-in members jump straight to their remembered or first community.
  */
 export default async function CommunitiesPage({
   searchParams,
@@ -22,25 +24,35 @@ export default async function CommunitiesPage({
 
   const user = await optionalUser()
   if (!user) {
+    const discoverable = await listDiscoverableCommunities(12)
     return (
-      <section className="hc-empty">
-        <h1>还没有社区</h1>
-        <p>
-          登录或注册后可以创建、加入社区；公开内容可以在「探索」里先逛。
-        </p>
-        <p className="hc-auth-actions">
-          <Link className="hc-button" href="/login">
-            登录
-          </Link>
-          <Link className="hc-text-button" href="/register">
-            用邀请码注册
-          </Link>
-        </p>
-        <p className="hc-hint">
-          <Link className="hc-link" href="/explore">
-            先逛逛公开内容
-          </Link>
-        </p>
+      <section>
+        <div className="hc-empty" style={{ marginBottom: 20 }}>
+          <h1>发现社区</h1>
+          <p>
+            不必先找邀请码，点进下面愿意公开展示的社区即可体验；登录后可创建或加入社区。
+          </p>
+          <p className="hc-auth-actions">
+            <Link className="hc-button" href="/login">
+              登录
+            </Link>
+            <Link className="hc-text-button" href="/register">
+              用邀请码注册
+            </Link>
+            <Link className="hc-text-button" href="/explore">
+              逛探索页 →
+            </Link>
+          </p>
+        </div>
+        <div className="hc-portal-section">
+          <header className="hc-portal-section-head">
+            <h2>公开社区推荐</h2>
+            <Link className="hc-text-button" href="/explore/communities">
+              查看全部 →
+            </Link>
+          </header>
+          <CommunityShowcase communities={discoverable} />
+        </div>
       </section>
     )
   }
@@ -54,13 +66,30 @@ export default async function CommunitiesPage({
   if (remembered) redirect(`/c/${remembered.slug}`)
   if (communities.length > 0) redirect(`/c/${communities[0].slug}`)
 
+  const discoverable = await listDiscoverableCommunities(12)
   return (
-    <section className="hc-empty">
-      <h1>还没有社区</h1>
-      <p>创建一个属于自己的地方，或用邀请码加入别人的社区。</p>
-      <Link className="hc-button" href="/communities/new">
-        创建或加入社区
-      </Link>
+    <section>
+      <div className="hc-empty" style={{ marginBottom: 20 }}>
+        <h1>还没有加入社区</h1>
+        <p>创建一个属于自己的地方，或者先逛逛下面推荐的公开社区。</p>
+        <p className="hc-auth-actions">
+          <Link className="hc-button" href="/communities/new">
+            创建或加入社区
+          </Link>
+          <Link className="hc-text-button" href="/explore">
+            逛探索页 →
+          </Link>
+        </p>
+      </div>
+      <div className="hc-portal-section">
+        <header className="hc-portal-section-head">
+          <h2>公开社区推荐</h2>
+          <Link className="hc-text-button" href="/explore/communities">
+            查看全部 →
+          </Link>
+        </header>
+        <CommunityShowcase communities={discoverable} />
+      </div>
     </section>
   )
 }

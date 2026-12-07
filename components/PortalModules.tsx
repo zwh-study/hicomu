@@ -8,8 +8,10 @@ import { ImageBlock } from './ImageBlock'
 import { MusicBlock } from './MusicBlock'
 import { Avatar } from './Avatar'
 import { PortalCard } from './PortalCard'
+import { CommunityShowcase } from './CommunityShowcase'
 import CommunityPluginFrame from './CommunityPluginFrame'
 import type { SerializedPluginRuntime } from './SpacePluginLayers'
+import type { DiscoverableCommunity } from '@/lib/community-discovery'
 import { programIconText, programTileColor } from '@/lib/program-display'
 
 function routeOf(module: ResolvedPortalModule): string {
@@ -219,6 +221,7 @@ export function PortalModuleView({
   showEmpty = false,
   pluginRuntimes,
   safeMode = false,
+  discoverableCommunities = [],
 }: {
   space: Space
   module: ResolvedPortalModule
@@ -232,6 +235,7 @@ export function PortalModuleView({
   showEmpty?: boolean
   pluginRuntimes?: Record<string, SerializedPluginRuntime>
   safeMode?: boolean
+  discoverableCommunities?: DiscoverableCommunity[]
 }) {
   if (module.mode === 'header') {
     return (
@@ -342,6 +346,21 @@ export function PortalModuleView({
     return <EntryLink module={module} basePath={basePath} />
   }
 
+  if (module.plugin.id === 'communities') {
+    const slice = discoverableCommunities.slice(0, module.limit)
+    return (
+      <section className="hc-portal-section">
+        <header className="hc-portal-section-head">
+          <h2>{moduleHeading(module)}</h2>
+          <Link className="hc-text-button" href={`${basePath}/communities`}>
+            查看全部 →
+          </Link>
+        </header>
+        <CommunityShowcase communities={slice} />
+      </section>
+    )
+  }
+
   if (!stream || stream.items.length === 0) {
     // A configured plugin must stay visible even before it has content: hiding the
     // whole section makes the home page look like the plugin is missing/disabled.
@@ -402,6 +421,7 @@ export function PortalModules({
   canWrite,
   pluginRuntimes,
   safeMode = false,
+  discoverableCommunities = [],
 }: {
   space: Space
   modules: ResolvedPortalModule[]
@@ -414,6 +434,7 @@ export function PortalModules({
   canWrite: boolean
   pluginRuntimes?: Record<string, SerializedPluginRuntime>
   safeMode?: boolean
+  discoverableCommunities?: DiscoverableCommunity[]
 }) {
   return (
     <>
@@ -430,6 +451,7 @@ export function PortalModules({
           canWrite={canWrite}
           pluginRuntimes={pluginRuntimes}
           safeMode={safeMode}
+          discoverableCommunities={discoverableCommunities}
         />
       ))}
     </>

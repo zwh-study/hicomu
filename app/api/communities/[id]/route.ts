@@ -58,6 +58,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     intro?: string
     primary?: string
     visibility?: string
+    discoverable?: unknown
     avatarImage?: unknown
     homeStyle?: unknown
   }
@@ -106,6 +107,10 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         body.visibility === 'public'
       ) {
         target.visibility = body.visibility
+        if (target.visibility !== 'public') target.discoverable = false
+      }
+      if (typeof body.discoverable === 'boolean') {
+        target.discoverable = target.visibility === 'public' ? body.discoverable : false
       }
       if (body.avatarImage === null) target.avatarImage = null
       else if (typeof body.avatarImage === 'string') target.avatarImage = body.avatarImage

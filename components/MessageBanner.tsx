@@ -24,9 +24,11 @@ const VISIBLE_MS = 5000
 export function MessageBanner({
   currentUserId,
   onUnreadChange,
+  onCommunitiesSync,
 }: {
   currentUserId: string
   onUnreadChange?: (unread: number) => void
+  onCommunitiesSync?: (spaceIds: string[]) => void
 }) {
   const router = useRouter()
   const pathname = usePathname() || ''
@@ -39,6 +41,8 @@ export function MessageBanner({
   pathRef.current = pathname
   const onUnreadChangeRef = useRef(onUnreadChange)
   onUnreadChangeRef.current = onUnreadChange
+  const onCommunitiesSyncRef = useRef(onCommunitiesSync)
+  onCommunitiesSyncRef.current = onCommunitiesSync
 
   useEffect(() => {
     const source = new EventSource('/api/inbox/stream')
@@ -51,6 +55,9 @@ export function MessageBanner({
         }
         if (typeof data.unread === 'number') onUnreadChangeRef.current?.(data.unread)
         const list = data.conversations ?? []
+        onCommunitiesSyncRef.current?.(
+          list.filter((c) => c.kind === 'group').map((c) => c.spaceId),
+        )
         const snapshot = new Map(list.map((c) => [c.id, c.unread]))
 
         // First push is the baseline: everything already unread is history, not an arrival.

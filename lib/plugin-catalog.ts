@@ -19,6 +19,7 @@ export function isCommunityPluginId(pluginId: string): boolean {
  */
 export const HOME_PLUGIN_IDS = ['space-header', 'blog', 'text-block', 'image-block', 'music'] as const
 export const EXPLORE_PLUGIN_IDS = [
+  'communities',
   'blog',
   'qa',
   'programs',
@@ -86,7 +87,8 @@ export function moduleCatalogFor(
       plugin.kind === 'official' &&
       plugin.surfaces.some((surface) => surface.type === 'home-module') &&
       !plugin.surfaces.some((surface) => surface.type === 'join') &&
-      plugin.id !== 'explore',
+      plugin.id !== 'explore' &&
+      plugin.id !== 'communities',
   )
   const seen = new Set(official.map((plugin) => plugin.id))
   const custom = customPlugins.filter(
