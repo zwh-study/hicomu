@@ -1,7 +1,7 @@
 # HiComu 全面插件化、AI 工坊与 MCP 构建平台设计
 
-> 状态：Phase A（A1–A5）已全部落地并通过自动化测试；Phase B / Phase C 备忘路线图保留于第 6 节。
-> 创建时间：2026-12-06
+> 状态：Phase A（A1–A5）及全局沉浸体验、探索空间插件化、公共插件库（`/plugins`）已全部落地并上线；Phase B / Phase C 备忘路线图保留于第 6 节。
+> 更新时间：2026-12-07
 > 约束前提：**线上已有真实用户**，所有演进必须采用**渐进统一、向后兼容**策略，不破坏现有 `data/` 结构、不中断现有博客/问答/群聊/私聊服务。
 
 ---
@@ -243,3 +243,30 @@ export interface ConfigFieldSchema {
 | **A3 · 专家模式与真·草稿沙箱工坊** | 升级插件工坊支持三态切换中的「专家模式」（源码、`manifest`、`configSchema`、权限/外链/本地库配置、实时 KV 检视与错误日志）+ 隔离草稿存储的实时可交互预览 + 版本快照一键回滚 | 不写死 `allowApi={false}`，插件在预览中可直接测 `hic.store` / `hic.space` / `hic.config`，报错可捕获展示 |
 | **A4 · 站内 AI 极简工坊与模型预设** | 后端流式 AI 代理 `/api/studio/ai/generate`（BYOK Key 仅存 `localStorage`，站点可选配默认模型）、内置常见闭源/开源模型预设、极简对话生成/局部修改/报错一键自修复闭环 | 填入任意预设模型 Key，对话即可生成一个带 `configSchema` 的小部件/Three.js 背景/小游戏彩蛋并一键应用到家或社区 |
 | **A5 · PAT 鉴权、Authoring API 与 MCP Server** | 开发者 PAT 管理、`/api/authoring/*` 完整 API、零依赖 `scripts/mcp-server.mjs` 及接入说明文档 | 在本地 Antigravity 挂入 HiComu MCP Server 后，通过自然语言直接给线上/本地的「家」构建并热部署一个自定义插件 |
+
+---
+
+## 8. 体验重构与公共插件生态落地记录（2026-12-06 ~ 12-07）
+
+在 Phase A 底座之上，结合真实使用反馈完成了以下体验定型与生态闭环（对应提交 `ba60b2a`、`6841784`）：
+
+### 8.1 所见即所得装扮台 & 底部流式 AI 命令栏
+- **取消孤立工坊**：移除独立 `/studio` 页面与旧版「插件开发」表单（`PluginStudio`），`/studio` 与 `/me/plugins` 分别重定向至对应装扮入口与 `/plugins?tab=mine`，避免割裂。
+- **底部极简 AI 输入栏（[SpaceAiBar.tsx](file:///Users/harveyzheng/stuff/hez/hicomu/components/SpaceAiBar.tsx)）**：固定对齐在画布底部，通过 `/api/studio/ai/stream`（SSE）实时流式反馈思考与生成字数、支持随时中止与一键撤销；内置连通性测试 `/api/studio/ai/test`。
+- **跨空间 AI 改写自动派生**：在 [ai-space-agent.ts](file:///Users/harveyzheng/stuff/hez/hicomu/lib/ai-space-agent.ts) 通过 `resolveEditablePluginId` 自动识别非当前空间归属的公共插件，AI 修改时无感在当前空间生成定制副本并原地替换槽位，彻底消除 `wrong_space` 报错且不污染原空间或公共库。
+- **专家模式实时联动画布（[ExpertPluginEditor.tsx](file:///Users/harveyzheng/stuff/hez/hicomu/components/ExpertPluginEditor.tsx)）**：源码修改 300ms 防抖后直接刷新画布上的真实 iframe（FNV-1a 内容指纹强制重建），普通模式 `SchemaForm` 与专家模式自由切换。
+
+### 8.2 「入乡随俗」全局空间沉浸与明暗双主题
+- **空间布局级持久层**：在 [c/[slug]/layout.tsx](file:///Users/harveyzheng/stuff/hez/hicomu/app/(app)/c/[slug]/layout.tsx)、[h/[slug]/layout.tsx](file:///Users/harveyzheng/stuff/hez/hicomu/app/(app)/h/[slug]/layout.tsx)（兼容 `getHomeForUser`）与 [explore/layout.tsx](file:///Users/harveyzheng/stuff/hez/hicomu/app/(app)/explore/layout.tsx) 挂载全局 `SpacePluginLayers`，通过 Portal 将 `z-index: 0/1` 的皮肤与动态背景垫在全站外壳 `.hc-frame` 之下，进入设置、博客、问答、全屏插件页均不断档；并以 `data-space-layer-owner` 防止外层让权时误清内层编辑态属性。
+- **亮暗双皮肤与按模式生效**：[skin-tone.ts](file:///Users/harveyzheng/stuff/hez/hicomu/lib/skin-tone.ts) 根据浅/深色配置与访客主题自动解析对比度与安全底色；`SpaceBackdropConfig.themeMode`（`all | dark | light`）支持星空等夜景仅在深色模式下生效；全站跨色调切换由 [Shell.tsx](file:///Users/harveyzheng/stuff/hez/hicomu/components/Shell.tsx) 统一监听协调柔和过渡幕布。
+- **Chromium 透明沙盒兼容 & 主题同步**：`backdrop` / `widget` / `page` 的 `iframe` 及其 `srcdoc` 保持 `color-scheme: normal` 防止内核强制白底遮挡背景，同时通过 `themeMode`、`hic.theme.get()` 与 `onChange` 订阅即回放机制确保插件首帧立即拿到正确亮暗色调。
+
+### 8.3 探索空间（`explore`）完整开放与站点管理员权限
+- 解除 `lib/plugins/host.ts` 对 `explore` 安装自定义插件的限制，站点管理员可在 `/explore/settings/layout` 自由使用皮肤、动态背景、小部件、AI 装扮与专家模式。
+- 补齐 `/api/explore/plugins/[pluginId]/call`（非管理员只读、站点管理员可写入）与 `/explore/p/[pluginId]` 独立插件页（合并模块级 `config`）。
+
+### 8.4 公共插件库（`/plugins`）与审核隔离
+- **公共广场 + 一体化新建/编辑弹窗（[PublicPluginLibrary.tsx](file:///Users/harveyzheng/stuff/hez/hicomu/components/PublicPluginLibrary.tsx)、[PluginEditModal.tsx](file:///Users/harveyzheng/stuff/hez/hicomu/components/PluginEditModal.tsx)）**：
+  - 公共广场支持分类筛选、搜索、热门/最新排序、全站使用统计、交互式安全沙盒预览（切换小部件/背景/全页与浅/深色，并可实时拖动 `configSchema` 参数试玩）、一键安装/升级到目标空间、以及「复制改写（Fork）」到自有空间再创作。
+  - 统一的新建/编辑弹窗支持修改名称、自定义版本号、描述、支持形态、HTML 源码、外链域名、内置库与 `configSchema`，支持切换历史版本代码或一键回滚。
+- **审核隔离与站点管理升级**：通过 `CommunityPluginVersion.siteApproved` 严格隔离「原空间即时迭代」与「公共库已审稳定版」——已上架插件在原空间继续改写不会泄漏未审代码到其他空间；站点管理后台（[AdminPluginPreview.tsx](file:///Users/harveyzheng/stuff/hez/hicomu/components/AdminPluginPreview.tsx)）过滤未投稿的个人空间插件、待审置顶，并提供多画幅/明暗审核预览。
