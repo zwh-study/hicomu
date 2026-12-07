@@ -23,6 +23,8 @@ export const PLUGIN_MESSAGE_ERROR = 'error'
 export const PLUGIN_MESSAGE_CLOSE = 'close'
 export const PLUGIN_MESSAGE_THEME = 'theme'
 export const PLUGIN_MESSAGE_CONFIG = 'config'
+export const PLUGIN_MESSAGE_ROOM = 'room'
+export const PLUGIN_MESSAGE_BUS = 'bus'
 export const PLUGIN_RPC_TIMEOUT_MS = 15_000
 
 export type PluginRenderMode = 'page' | 'widget' | 'backdrop' | 'overlay'
@@ -123,6 +125,9 @@ function buildSdkScript(options: BuildPluginSrcDocOptions): string {
   var pending = Object.create(null);
   var configListeners = [];
   var themeListeners = [];
+  var roomPresenceListeners = [];
+  var roomEventListeners = [];
+  var busListeners = Object.create(null);
   var localConfig = ${initialConfigJson};
   var currentTheme = { colorScheme: ${JSON.stringify(initialThemeMode)}, vars: ${initialThemeVarsJson} };
   var renderMode = ${JSON.stringify(mode)};
@@ -164,6 +169,29 @@ function buildSdkScript(options: BuildPluginSrcDocOptions): string {
         localConfig = data.config;
         for (var j = 0; j < configListeners.length; j++) {
           try { configListeners[j](localConfig); } catch (e) {}
+        }
+      }
+      return;
+    }
+    if (data.__hez_plugin === '${PLUGIN_MESSAGE_ROOM}') {
+      if (data.type === 'event') {
+        for (var r1 = 0; r1 < roomEventListeners.length; r1++) {
+          try { roomEventListeners[r1](data); } catch (e) {}
+        }
+      } else {
+        var list = Array.isArray(data.participants) ? data.participants : [];
+        for (var r2 = 0; r2 < roomPresenceListeners.length; r2++) {
+          try { roomPresenceListeners[r2](list, data); } catch (e) {}
+        }
+      }
+      return;
+    }
+    if (data.__hez_plugin === '${PLUGIN_MESSAGE_BUS}') {
+      var topic = typeof data.topic === 'string' ? data.topic : '';
+      var arr = topic && busListeners[topic];
+      if (arr) {
+        for (var b = 0; b < arr.length; b++) {
+          try { arr[b](data.payload); } catch (e) {}
         }
       }
     }
@@ -264,7 +292,8 @@ function buildSdkScript(options: BuildPluginSrcDocOptions): string {
     ui: {
       mode: renderMode,
       resize: function (height) { reportHeight(height); },
-      close: function () { post({ __hez_plugin: '${PLUGIN_MESSAGE_CLOSE}' }); }
+      close: function () { post({ __hez_plugin: '${PLUGIN_MESSAGE_CLOSE}' }); },
+      fullscreen: function (enable) { return call('ui.fullscreen', { enable: enable }); }
     },
     store: {
       get: function (key) { return call('store.get', { key: key }); },
@@ -296,6 +325,47 @@ function buildSdkScript(options: BuildPluginSrcDocOptions): string {
     },
     dm: {
       send: function (input) { return call('dm.send', input || {}); }
+    },
+    media: {
+      upload: function (options) { return call('media.upload', options || {}); }
+    },
+    room: {
+      join: function () { return call('room.join'); },
+      leave: function () { return call('room.leave'); },
+      setPresence: function (stateObj) { return call('room.presence', { state: stateObj || {} }); },
+      emit: function (eventType, payload) { return call('room.emit', { eventType: eventType || 'message', payload: payload }); },
+      onPresence: function (fn) {
+        if (typeof fn === 'function') roomPresenceListeners.push(fn);
+        return function () {
+          var idx = roomPresenceListeners.indexOf(fn);
+          if (idx >= 0) roomPresenceListeners.splice(idx, 1);
+        };
+      },
+      onEvent: function (fn) {
+        if (typeof fn === 'function') roomEventListeners.push(fn);
+        return function () {
+          var idx = roomEventListeners.indexOf(fn);
+          if (idx >= 0) roomEventListeners.splice(idx, 1);
+        };
+      }
+    },
+    bus: {
+      emit: function (topic, payload) {
+        if (typeof topic === 'string' && topic) {
+          post({ __hez_plugin: '${PLUGIN_MESSAGE_BUS}', topic: topic, payload: payload });
+        }
+      },
+      on: function (topic, fn) {
+        if (typeof topic !== 'string' || !topic || typeof fn !== 'function') return function () {};
+        if (!busListeners[topic]) busListeners[topic] = [];
+        busListeners[topic].push(fn);
+        return function () {
+          var list = busListeners[topic];
+          if (!list) return;
+          var idx = list.indexOf(fn);
+          if (idx >= 0) list.splice(idx, 1);
+        };
+      }
     }
   };
 

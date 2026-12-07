@@ -95,6 +95,34 @@ export const PLUGIN_LIB_CATALOG: Record<PluginLibId, PluginLibMeta> = {
     globalName: 'THREE',
     description: '3D 场景、粒子背景与 WebGL 渲染库（全局变量 window.THREE）',
   },
+  chart: {
+    id: 'chart',
+    name: 'Chart.js (数据图表)',
+    file: 'chart.umd.min.js',
+    globalName: 'Chart',
+    description: '折线图、柱状图、饼图与雷达图等可视化图表（全局变量 window.Chart）',
+  },
+  marked: {
+    id: 'marked',
+    name: 'Marked (Markdown 解析)',
+    file: 'marked.min.js',
+    globalName: 'marked',
+    description: '将 Markdown 文本渲染为结构化 HTML（全局变量 window.marked）',
+  },
+  matter: {
+    id: 'matter',
+    name: 'Matter.js (2D 物理引擎)',
+    file: 'matter.min.js',
+    globalName: 'Matter',
+    description: '刚体碰撞、重力、弹球与物理互动小游戏引擎（全局变量 window.Matter）',
+  },
+  confetti: {
+    id: 'confetti',
+    name: 'Canvas Confetti (庆祝礼花)',
+    file: 'confetti.browser.min.js',
+    globalName: 'confetti',
+    description: '轻量五彩纸屑礼花粒子特效（全局变量 window.confetti）',
+  },
 }
 
 export const PLUGIN_LIB_IDS = Object.keys(PLUGIN_LIB_CATALOG) as PluginLibId[]

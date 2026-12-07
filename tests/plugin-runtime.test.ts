@@ -31,4 +31,13 @@ describe('community plugin sandbox document', () => {
     expect(doc).toContain('<head>')
     expect(doc.indexOf('Content-Security-Policy')).toBeLessThan(doc.indexOf('<body>'))
   })
+
+  it('exposes hic.room, hic.media.upload, hic.bus, and hic.ui.fullscreen on the sandbox SDK', () => {
+    const doc = buildPluginSrcDoc('<div>rpg</div>')
+    expect(doc).toContain('setPresence')
+    expect(doc).toContain('onPresence')
+    expect(doc).toContain('media:')
+    expect(doc).toContain('bus:')
+    expect(doc).toContain('ui.fullscreen')
+  })
 })

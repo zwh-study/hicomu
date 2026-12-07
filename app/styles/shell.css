@@ -118,6 +118,23 @@
   margin: 0 auto;
 }
 
+@container hc-app (max-width: 520px) {
+  .hc-topbar { padding-left: 12px; padding-right: 12px; gap: 8px; }
+  .hc-topbar-right { gap: 6px; }
+  .hc-topbar-right .hc-user { max-width: 110px; font-size: 12px; padding: 3px 7px 3px 3px; }
+  .hc-creator-toggle { padding: 4px 8px; font-size: 11.5px; }
+}
+
+/* Hide bottom tabs & floating docks when mobile soft keyboard is open */
+@media (max-height: 540px) and (max-width: 760px) {
+  .hc-tabs,
+  .hc-studio-fab,
+  .hc-space-layer-dock,
+  .hc-shell-dock-wrap {
+    display: none !important;
+  }
+}
+
 /* ---- Wide-Screen Left Rail (Container Query so iframes stay honest) ---- */
 .hc-side { display: none; }
 

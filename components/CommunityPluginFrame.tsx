@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  PLUGIN_MESSAGE_BUS,
   PLUGIN_MESSAGE_CALL,
   PLUGIN_MESSAGE_CLOSE,
   PLUGIN_MESSAGE_CONFIG,
   PLUGIN_MESSAGE_ERROR,
   PLUGIN_MESSAGE_RESIZE,
   PLUGIN_MESSAGE_RESULT,
+  PLUGIN_MESSAGE_ROOM,
   PLUGIN_MESSAGE_THEME,
   buildPluginSrcDoc,
   formatThemeVarsCss,
@@ -134,8 +136,12 @@ export default function CommunityPluginFrame({
   onClose?: () => void
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null)
+  const wrapRef = useRef<HTMLDivElement>(null)
   const initialConfigRef = useRef(instanceConfig)
   const [widgetHeight, setWidgetHeight] = useState<number>(defaultHeight)
+  const [isCssFullscreen, setIsCssFullscreen] = useState(false)
+  const [isNativeFullscreen, setIsNativeFullscreen] = useState(false)
+  const isFullscreen = isCssFullscreen || isNativeFullscreen
   const [bridgeReady, setBridgeReady] = useState(false)
   const [runtimeError, setRuntimeError] = useState<PluginRuntimeErrorInfo | null>(null)
   const [pendingGate, setPendingGate] = useState<PendingActionGate | null>(null)
@@ -144,6 +150,7 @@ export default function CommunityPluginFrame({
   const windowRef = useRef({ start: 0, count: 0 })
   const inflightRef = useRef(0)
   const logSeqRef = useRef(0)
+  const roomEsRef = useRef<EventSource | null>(null)
 
   const initialTheme = useMemo(() => readHostTheme(), [])
   const initialThemeModeRef = useRef<'light' | 'dark'>(hostTheme ?? initialTheme.colorScheme)
@@ -278,6 +285,16 @@ export default function CommunityPluginFrame({
         return
       }
 
+      if (data.__hez_plugin === PLUGIN_MESSAGE_BUS) {
+        const topic = typeof data.topic === 'string' ? data.topic : ''
+        if (topic) {
+          window.dispatchEvent(
+            new CustomEvent('hicomu:plugin-bus', { detail: { topic, payload: data.payload } }),
+          )
+        }
+        return
+      }
+
       if (data.__hez_plugin === PLUGIN_MESSAGE_ERROR) {
         const info: PluginRuntimeErrorInfo = {
           message: typeof data.message === 'string' ? data.message : '插件脚本运行出错',
@@ -349,7 +366,13 @@ export default function CommunityPluginFrame({
       // High-risk writes (`chat.send` / `dm.send`) MUST pause for explicit human confirmation
       // in an unforgeable native host modal before minting a single-use Action Gate token.
       if (method === 'chat.send' || method === 'dm.send') {
-        const msgBody = typeof params.body === 'string' ? params.body.trim() : ''
+        const msgBody = (
+          typeof params.body === 'string'
+            ? params.body
+            : typeof params.text === 'string'
+              ? params.text
+              : ''
+        ).trim()
         if (!msgBody) {
           reply(frame, rid, { ok: false, error: '消息内容不能为空' })
           return
@@ -373,6 +396,142 @@ export default function CommunityPluginFrame({
         }
         setGateErr('')
         setPendingGate({ frame, rid, method, params, body: msgBody, recipients })
+        return
+      }
+
+      // Real-time multiplayer room & presence channel (`hic.room`)
+      if (method === 'room.join' || method === 'room.leave' || method === 'room.presence' || method === 'room.emit') {
+        if (method === 'room.join') {
+          if (!roomEsRef.current) {
+            const esUrl = `/api/plugins/room?spaceId=${encodeURIComponent(spaceId)}&pluginId=${encodeURIComponent(pluginId)}`
+            const es = new EventSource(esUrl)
+            const forward = (ev: MessageEvent) => {
+              try {
+                const parsed = JSON.parse(ev.data) as Record<string, unknown>
+                frame.contentWindow?.postMessage({ __hez_plugin: PLUGIN_MESSAGE_ROOM, ...parsed }, '*')
+              } catch {
+                // Ignore malformed SSE event
+              }
+            }
+            es.addEventListener('snapshot', forward as EventListener)
+            es.addEventListener('presence', forward as EventListener)
+            es.addEventListener('leave', forward as EventListener)
+            es.addEventListener('event', forward as EventListener)
+            roomEsRef.current = es
+          }
+          reply(frame, rid, { ok: true, result: { joined: true } })
+          return
+        }
+        if (method === 'room.leave') {
+          roomEsRef.current?.close()
+          roomEsRef.current = null
+          void fetch('/api/plugins/room', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ spaceId, pluginId, action: 'leave' }),
+          }).catch(() => {})
+          reply(frame, rid, { ok: true, result: { left: true } })
+          return
+        }
+        void (async () => {
+          try {
+            const res = await fetch('/api/plugins/room', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({
+                spaceId,
+                pluginId,
+                action: method === 'room.presence' ? 'presence' : 'emit',
+                ...(method === 'room.presence'
+                  ? { state: params.state ?? {} }
+                  : { eventType: params.eventType ?? 'message', payload: params.payload ?? null }),
+              }),
+            })
+            const data = (await res.json().catch(() => null)) as Record<string, unknown> | null
+            if (res.ok && data?.ok) reply(frame, rid, { ok: true, result: data })
+            else reply(frame, rid, { ok: false, error: (data?.message as string) || '房间操作失败' })
+          } catch {
+            reply(frame, rid, { ok: false, error: '网络异常' })
+          }
+        })()
+        return
+      }
+
+      // User-initiated or plugin-triggered fullscreen toggle (`hic.ui.fullscreen`)
+      if (method === 'ui.fullscreen') {
+        const want = typeof params.enable === 'boolean' ? params.enable : !isCssFullscreen && document.fullscreenElement !== wrapRef.current
+        if (!want) {
+          if (document.fullscreenElement === wrapRef.current && document.exitFullscreen) {
+            void document.exitFullscreen().catch(() => {})
+          }
+          setIsCssFullscreen(false)
+          reply(frame, rid, { ok: true, result: { fullscreen: false } })
+          return
+        }
+        const wrap = wrapRef.current
+        if (wrap && typeof wrap.requestFullscreen === 'function') {
+          void wrap
+            .requestFullscreen()
+            .then(() => {
+              reply(frame, rid, { ok: true, result: { fullscreen: true } })
+            })
+            .catch(() => {
+              setIsCssFullscreen(true)
+              reply(frame, rid, { ok: true, result: { fullscreen: true } })
+            })
+        } else {
+          setIsCssFullscreen(true)
+          reply(frame, rid, { ok: true, result: { fullscreen: true } })
+        }
+        return
+      }
+
+      // User-initiated media file picker & upload (`hic.media.upload`)
+      if (method === 'media.upload') {
+        const uploadEndpoint =
+          spaceKind === 'home'
+            ? `/api/homes/${encodeURIComponent(spaceId)}/media`
+            : spaceKind === 'community'
+              ? `/api/communities/${encodeURIComponent(spaceId)}/media`
+              : spaceKind === 'explore'
+                ? '/api/explore/media'
+                : null
+        if (!uploadEndpoint) {
+          reply(frame, rid, { ok: false, error: '当前空间不支持媒体上传' })
+          return
+        }
+        const input = document.createElement('input')
+        input.type = 'file'
+        input.accept = typeof params.accept === 'string' && params.accept.trim() ? params.accept.trim() : 'image/*'
+        let settled = false
+        const finishCancel = () => {
+          if (settled) return
+          settled = true
+          reply(frame, rid, { ok: true, result: null })
+        }
+        input.addEventListener('cancel', finishCancel)
+        input.addEventListener('change', () => {
+          if (settled) return
+          settled = true
+          const file = input.files?.[0]
+          if (!file) {
+            reply(frame, rid, { ok: true, result: null })
+            return
+          }
+          void (async () => {
+            try {
+              const fd = new FormData()
+              fd.set('file', file)
+              const res = await fetch(uploadEndpoint, { method: 'POST', body: fd })
+              const data = (await res.json().catch(() => null)) as Record<string, unknown> | null
+              if (res.ok && data) reply(frame, rid, { ok: true, result: data })
+              else reply(frame, rid, { ok: false, error: (data?.message as string) || '上传失败' })
+            } catch {
+              reply(frame, rid, { ok: false, error: '上传失败' })
+            }
+          })()
+        })
+        input.click()
         return
       }
 
@@ -410,9 +569,30 @@ export default function CommunityPluginFrame({
       })()
     }
 
+    function onBusEvent(ev: Event) {
+      const detail = (ev as CustomEvent<{ topic?: string; payload?: unknown }>).detail
+      const frame = frameRef.current
+      if (!frame?.contentWindow || !detail?.topic) return
+      frame.contentWindow.postMessage(
+        { __hez_plugin: PLUGIN_MESSAGE_BUS, topic: detail.topic, payload: detail.payload },
+        '*',
+      )
+    }
+
     window.addEventListener('message', onMessage)
+    window.addEventListener('hicomu:plugin-bus', onBusEvent)
+    const onFsChange = () => {
+      setIsNativeFullscreen(document.fullscreenElement === wrapRef.current)
+    }
+    document.addEventListener('fullscreenchange', onFsChange)
     setBridgeReady(true)
-    return () => window.removeEventListener('message', onMessage)
+    return () => {
+      window.removeEventListener('message', onMessage)
+      window.removeEventListener('hicomu:plugin-bus', onBusEvent)
+      document.removeEventListener('fullscreenchange', onFsChange)
+      roomEsRef.current?.close()
+      roomEsRef.current = null
+    }
   }, [allowApi, mockHandler, mode, onClose, onRpcLog, onRuntimeError, pluginId, spaceId, spaceKind])
 
   function cancelActionGate() {
@@ -486,8 +666,9 @@ export default function CommunityPluginFrame({
     }
   }
 
-  const iframeStyle: React.CSSProperties | undefined =
-    mode === 'widget'
+  const iframeStyle: React.CSSProperties | undefined = isFullscreen
+    ? { width: '100%', height: '100%', border: 0, display: 'block', colorScheme: 'normal', background: 'transparent' }
+    : mode === 'widget'
       ? { height: `${widgetHeight}px`, minHeight: '64px', width: '100%', border: 0, display: 'block', colorScheme: 'normal' }
       : mode === 'backdrop'
         ? { width: '100%', height: '100%', border: 0, display: 'block', colorScheme: 'normal', background: 'transparent' }
@@ -496,7 +677,25 @@ export default function CommunityPluginFrame({
           : undefined
 
   return (
-    <div className={mode === 'widget' ? 'hc-plugin-widget-wrap' : mode === 'backdrop' ? 'hc-plugin-backdrop-wrap' : undefined}>
+    <div
+      ref={wrapRef}
+      className={[
+        mode === 'widget' ? 'hc-plugin-widget-wrap' : mode === 'backdrop' ? 'hc-plugin-backdrop-wrap' : '',
+        isCssFullscreen ? 'hc-plugin-fullscreen-wrap' : '',
+      ]
+        .filter(Boolean)
+        .join(' ') || undefined}
+    >
+      {isCssFullscreen ? (
+        <button
+          type="button"
+          className="hc-plugin-fullscreen-exit"
+          onClick={() => setIsCssFullscreen(false)}
+          title="退出全屏"
+        >
+          退出全屏 ✕
+        </button>
+      ) : null}
       {runtimeError && mode !== 'backdrop' ? (
         <div className="hc-plugin-error-bar" role="alert">
           <span>插件「{title}」运行出错：{runtimeError.message}</span>
@@ -514,7 +713,8 @@ export default function CommunityPluginFrame({
         srcDoc={bridgeReady ? srcDoc : undefined}
         onLoad={pushTheme}
         // Opaque origin: never add `allow-same-origin`.
-        sandbox="allow-scripts"
+        sandbox="allow-scripts allow-pointer-lock"
+        allowFullScreen
         referrerPolicy="no-referrer"
       />
       {pendingGate && typeof document !== 'undefined'

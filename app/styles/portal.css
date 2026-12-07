@@ -459,6 +459,9 @@
 .hc-portal-module-drop { outline: 2px dashed var(--hc-primary); outline-offset: 1px; }
 
 @container hc-app (max-width: 1280px) {
+  .hc-studio {
+    padding-bottom: 72px;
+  }
   .hc-studio-palette-panel {
     top: auto;
     left: auto;
@@ -490,7 +493,14 @@
   }
 }
 @media (max-width: 700px) {
-  .hc-studio-block-tools { opacity: 1; pointer-events: auto; }
+  .hc-studio-block-tools {
+    position: static;
+    opacity: 1;
+    pointer-events: auto;
+    width: fit-content;
+    margin-left: auto;
+    margin-bottom: 6px;
+  }
 }
 
 .hc-portal-editor { display: flex; flex-direction: column; gap: 10px; }
@@ -989,6 +999,16 @@
 }
 .hc-aibar-anchor > * {
   pointer-events: auto;
+}
+@container hc-app (max-width: 759px) {
+  .hc-aibar-anchor {
+    position: static;
+    margin: 12px 0;
+  }
+}
+.hc-app:has(.hc-studio-fab) .hc-space-layer-dock {
+  right: auto;
+  left: 16px;
 }
 .hc-aibar {
   display: flex;
@@ -1833,6 +1853,42 @@
   justify-content: space-between;
   gap: 8px;
   font-size: 11.5px;
+}
+.hc-plugin-fullscreen-wrap {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100dvh !important;
+  z-index: 95 !important;
+  background: var(--hc-bg, #090d16) !important;
+}
+.hc-plugin-widget-wrap:fullscreen,
+.hc-plugin-backdrop-wrap:fullscreen {
+  width: 100vw !important;
+  height: 100vh !important;
+  background: var(--hc-bg, #090d16) !important;
+}
+.hc-plugin-widget-wrap:fullscreen > iframe,
+.hc-plugin-backdrop-wrap:fullscreen > iframe {
+  width: 100% !important;
+  height: 100% !important;
+}
+.hc-plugin-fullscreen-exit {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  right: 14px;
+  z-index: 96;
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 999px;
+  cursor: pointer;
 }
 .hc-creator-plugin-chip {
   display: inline-flex;

@@ -16,6 +16,9 @@ import { POST as communityCallRoute } from '../app/api/communities/[id]/plugins/
 import { POST as personalMountRoute } from '../app/api/me/personal-plugins/route'
 import { POST as personalCallRoute } from '../app/api/me/personal-plugins/[pluginId]/call/route'
 import { POST as homeCallRoute } from '../app/api/homes/[id]/plugins/[pluginId]/call/route'
+import { POST as roomPostRoute } from '../app/api/plugins/room/route'
+import { loadPluginLibSources } from '../lib/plugin-libs'
+import { getRoomSnapshot } from '../lib/plugin-room'
 
 let dir: string
 
@@ -354,5 +357,48 @@ describe('Phase B: Kernel data access, Action Gate, Personal scope, Shell & Scen
       { params: Promise.resolve({ id: home.id, pluginId: saved.pluginId }) },
     )
     expect(clearRes.status).toBe(403)
+  })
+
+  it('supports isolated per-user room presence, ephemeral events, and all 5 bundled local libs', async () => {
+    const community = await createCommunity({ owner: 'alice', name: 'RPG Room', slug: 'rpg-room-test' })
+    await addMember(community.id, 'bob', 'member')
+
+    const p1 = await roomPostRoute(
+      send(
+        '/api/plugins/room',
+        'POST',
+        { spaceId: community.id, pluginId: 'cp-testrpg12345', action: 'presence', state: { x: 10, y: 20 } },
+        cookieFor('alice'),
+      ),
+    )
+    expect(p1.status).toBe(200)
+
+    const p2 = await roomPostRoute(
+      send(
+        '/api/plugins/room',
+        'POST',
+        { spaceId: community.id, pluginId: 'cp-testrpg12345', action: 'presence', state: { x: 80, y: 50 } },
+        cookieFor('bob'),
+      ),
+    )
+    expect(p2.status).toBe(200)
+
+    const snap = getRoomSnapshot(community.id, 'cp-testrpg12345')
+    expect(snap).toHaveLength(2)
+    expect(snap.find((s) => s.username === 'alice')?.state).toEqual({ x: 10, y: 20 })
+    expect(snap.find((s) => s.username === 'bob')?.state).toEqual({ x: 80, y: 50 })
+
+    const evRes = await roomPostRoute(
+      send(
+        '/api/plugins/room',
+        'POST',
+        { spaceId: community.id, pluginId: 'cp-testrpg12345', action: 'emit', eventType: 'danmaku', payload: { text: 'hello' } },
+        cookieFor('bob'),
+      ),
+    )
+    expect(evRes.status).toBe(200)
+
+    const libs = await loadPluginLibSources(['three', 'chart', 'marked', 'matter', 'confetti'])
+    expect(libs).toHaveLength(5)
   })
 })

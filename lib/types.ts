@@ -208,7 +208,7 @@ export type PluginScope = 'home' | 'community' | 'personal' | 'both'
 
 export type PluginPublishTier = 'private' | 'space' | 'site'
 
-export type PluginLibId = 'three'
+export type PluginLibId = 'three' | 'chart' | 'marked' | 'matter' | 'confetti'
 
 export type ConfigFieldType =
   | 'string'
