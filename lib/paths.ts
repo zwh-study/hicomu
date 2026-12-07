@@ -55,4 +55,6 @@ export const p = {
   dmMedia: (threadId: string) => path.join(dataDir(), 'dm-media', threadId),
   /** Global profile avatars (not tied to a Space). */
   avatars: () => path.join(dataDir(), 'avatars'),
+  /** User feedback & contact submissions visible to site admins. */
+  siteFeedback: () => path.join(dataDir(), 'feedback.json'),
 }

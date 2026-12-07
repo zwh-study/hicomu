@@ -15,9 +15,11 @@ import { SiteStatsPanel } from '@/components/SiteStatsPanel'
 import { SiteDiscoveryPanel } from '@/components/SiteDiscoveryPanel'
 import { PluginReviewPanel } from '@/components/PluginReviewPanel'
 import { AnnouncementEditor } from '@/components/AnnouncementEditor'
+import { SiteFeedbackPanel } from '@/components/SiteFeedbackPanel'
 import { computeSiteStats } from '@/lib/site-stats'
 import { listDiscoveryAdminRows } from '@/lib/community-discovery'
 import { getAnnouncement } from '@/lib/announcement'
+import { listFeedback } from '@/lib/feedback'
 
 /** Site management: invite codes for every site admin, admin editing for the owner. */
 export default async function SiteSettingsPage() {
@@ -25,7 +27,7 @@ export default async function SiteSettingsPage() {
   if (!isSiteAdmin(user)) notFound()
 
   const now = Date.now()
-  const [invites, admins, records, spaces, users, stats, announcement, discoveryRows] = await Promise.all([
+  const [invites, admins, records, spaces, users, stats, announcement, discoveryRows, feedbackItems] = await Promise.all([
     listSiteInvites(),
     listSiteAdmins(),
     listCommunityPluginRecords(),
@@ -34,6 +36,7 @@ export default async function SiteSettingsPage() {
     computeSiteStats(now),
     getAnnouncement(),
     listDiscoveryAdminRows(),
+    listFeedback(),
   ])
   const spaceNames = new Map(spaces.map((space) => [space.id, space.name] as const))
   const userNames = new Map(users.map((entry) => [entry.username, entry.displayName] as const))
@@ -75,6 +78,7 @@ export default async function SiteSettingsPage() {
         <h2 className="hc-section-title">站点公告</h2>
         <AnnouncementEditor initial={announcement} />
       </section>
+      <SiteFeedbackPanel initial={feedbackItems} />
       <PluginReviewPanel rows={pluginRows} />
       <SiteAdminPanel
         viewer={{

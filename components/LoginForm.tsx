@@ -123,6 +123,17 @@ export function LoginForm({
           下载客户端（APK）
         </a>
       </p>
+      <p className="hc-hint" style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+        <Link className="hc-link" href="/terms">
+          用户协议
+        </Link>
+        <Link className="hc-link" href="/privacy">
+          隐私政策
+        </Link>
+        <Link className="hc-link" href="/contact">
+          联系我们
+        </Link>
+      </p>
     </section>
   )
 }

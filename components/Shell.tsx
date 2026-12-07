@@ -109,7 +109,7 @@ export function Shell({
   const [openDockId, setOpenDockId] = useState<string | null>(null)
   const pendingOpenDockPluginRef = useRef<string | null>(null)
   const [creatorMode, setCreatorMode] = useState(false)
-  const [creatorOpen, setCreatorOpen] = useState(true)
+  const [creatorOpen, setCreatorOpen] = useState(false)
   const [creatorBusy, setCreatorBusy] = useState(false)
   const [creatorFocus, setCreatorFocus] = useState<{ id: string; name: string } | null>(null)
   const [toneVeil, setToneVeil] = useState<{

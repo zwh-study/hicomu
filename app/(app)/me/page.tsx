@@ -123,6 +123,41 @@ export default async function MePage() {
         </Link>
       </div>
 
+      <details style={{ marginTop: 20 }}>
+        <summary
+          className="hc-section-title"
+          style={{ margin: 0, cursor: 'pointer', listStyle: 'none', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
+        >
+          <span>关于与协议</span>
+          <span className="hc-hint" style={{ fontSize: 12, fontWeight: 400 }}>
+            展开 ▾
+          </span>
+        </summary>
+        <div className="hc-list" style={{ marginTop: 8 }}>
+          <Link className="hc-list-row" href="/contact">
+            <span className="hc-list-main">联系我们与反馈</span>
+            <span className="hc-hint hc-me-prefs">问题反馈与支持</span>
+            <span className="hc-list-arrow" aria-hidden="true">
+              →
+            </span>
+          </Link>
+          <Link className="hc-list-row" href="/privacy">
+            <span className="hc-list-main">隐私政策</span>
+            <span className="hc-hint hc-me-prefs">数据收集与权限说明</span>
+            <span className="hc-list-arrow" aria-hidden="true">
+              →
+            </span>
+          </Link>
+          <Link className="hc-list-row" href="/terms">
+            <span className="hc-list-main">用户协议</span>
+            <span className="hc-hint hc-me-prefs">使用规范与条款</span>
+            <span className="hc-list-arrow" aria-hidden="true">
+              →
+            </span>
+          </Link>
+        </div>
+      </details>
+
       <div className="hc-me-foot">
         <LogoutButton />
       </div>
