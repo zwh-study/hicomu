@@ -30,6 +30,7 @@ function surfaceKindsOf(surfaces: PluginSurface[]): string[] {
   for (const s of surfaces) {
     if (s.type === 'space-backdrop') out.add('space-backdrop')
     else if (s.type === 'space-overlay') out.add('space-overlay')
+    else if (s.type === 'theme-skin') out.add('theme-skin')
     else if (s.type === 'home-widget' || s.type === 'home-module') out.add('home-widget')
     else if (s.type === 'nav') out.add('page')
   }
@@ -170,8 +171,13 @@ export default async function PublicPluginsPage({
   }
 
   const personalConfig = user ? await loadPersonalPlugins(user.username) : { tabs: [], docks: [] }
+  const resolveName = (id: string) => records.find((r) => r.id === id)?.manifest.name ?? id
   const personalTabIds = personalConfig.tabs.filter((t) => t.enabled).map((t) => t.pluginId)
   const personalDockIds = personalConfig.docks.filter((d) => d.enabled).map((d) => d.pluginId)
+  const personalTabItems = personalTabIds.map((id) => ({ pluginId: id, name: resolveName(id) }))
+  const personalDockItems = personalDockIds.map((id) => ({ pluginId: id, name: resolveName(id) }))
+  const personalSkinId = personalConfig.skin?.pluginId ?? personalConfig.backdrop?.pluginId ?? null
+  const personalSkinName = personalSkinId ? resolveName(personalSkinId) : null
   const initialTab = resolvedSearch.tab === 'mine' && user ? 'mine' : 'public'
 
   return (
@@ -188,6 +194,10 @@ export default async function PublicPluginsPage({
         spaces={manageableSpaces}
         personalTabIds={personalTabIds}
         personalDockIds={personalDockIds}
+        personalTabItems={personalTabItems}
+        personalDockItems={personalDockItems}
+        personalSkinId={personalSkinId}
+        personalSkinName={personalSkinName}
       />
     </section>
   )

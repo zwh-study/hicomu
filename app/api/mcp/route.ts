@@ -21,6 +21,7 @@ import {
   listCommunitiesForUser,
 } from '../../../lib/communities'
 import { loadPersonalPlugins, resolvePersonalPluginRuntime, savePersonalPlugins } from '../../../lib/personal-plugins'
+import { loadEditablePortal, savePortalConfig } from '../../../lib/portal'
 import { sanitizeSpaceSkin } from '../../../lib/portal-config'
 import { deployPluginToSpace } from '../../../lib/plugin-deploy'
 import { loadCommunityManifest } from '../../../lib/plugins/host'
@@ -165,6 +166,51 @@ const MCP_TOOLS = [
         targetVersion: { type: 'string' },
       },
       required: ['pluginId', 'targetVersion'],
+    },
+  },
+  {
+    name: 'hicomu_get_layout',
+    description:
+      'Inspect the current UI layout of a space (modules, backdrop, overlays, skin) or your personal shell mounts (tabs, docks, skin, backdrop) when spaceId is omitted.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        spaceId: { type: 'string', description: 'Target space ID (omit to inspect personal shell mounts)' },
+      },
+    },
+  },
+  {
+    name: 'hicomu_manage_layout',
+    description:
+      'Control and adjust UI layout on a space or personal shell: remove/unmount widgets, reorder modules, update module title/config, toggle/remove backdrop, overlays, skin, or personal tabs/docks.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        spaceId: { type: 'string', description: 'Target space ID (omit for personal shell actions)' },
+        action: {
+          type: 'string',
+          enum: [
+            'remove_module',
+            'reorder_modules',
+            'update_module',
+            'remove_backdrop',
+            'toggle_backdrop',
+            'remove_overlay',
+            'toggle_overlay',
+            'remove_skin',
+            'remove_personal_tab',
+            'remove_personal_dock',
+          ],
+        },
+        moduleId: { type: 'string', description: 'Portal module ID for remove_module / update_module' },
+        moduleIds: { type: 'array', items: { type: 'string' }, description: 'Ordered module IDs for reorder_modules' },
+        pluginId: { type: 'string', description: 'Plugin ID for remove_module / remove_overlay / toggle_overlay / personal mounts' },
+        overlayId: { type: 'string', description: 'Overlay ID for remove_overlay / toggle_overlay' },
+        title: { type: 'string', description: 'New title for update_module' },
+        enabled: { type: 'boolean', description: 'Enable/disable flag for toggle_backdrop / toggle_overlay' },
+        config: { type: 'object', description: 'Partial config patch for update_module' },
+      },
+      required: ['action'],
     },
   },
 ]
@@ -442,6 +488,113 @@ async function handleToolCall(user: User, name: string, args: Record<string, unk
       const targetVersion = typeof args.targetVersion === 'string' ? args.targetVersion.trim() : ''
       if (!pluginId || !targetVersion) throw new Error('缺少 pluginId 或 targetVersion')
       return toolText(await rollbackAuthorPlugin({ pluginId, targetVersion, actor: user.username }))
+    }
+
+    case 'hicomu_get_layout': {
+      const spaceId = typeof args.spaceId === 'string' ? args.spaceId.trim() : ''
+      if (!spaceId) {
+        return toolText({ scope: 'personal', ...(await loadPersonalPlugins(user.username)) })
+      }
+      const auth = await canAuthorInSpace(spaceId, user.username)
+      if (!auth.ok || !auth.space) throw new Error('没有这个空间的管理权限')
+      const portal = await loadEditablePortal(spaceId, auth.space.kind)
+      return toolText({ scope: 'space', spaceId, spaceName: auth.space.name, portal })
+    }
+
+    case 'hicomu_manage_layout': {
+      const spaceId = typeof args.spaceId === 'string' ? args.spaceId.trim() : ''
+      const action = typeof args.action === 'string' ? args.action : ''
+      const pluginId = typeof args.pluginId === 'string' ? args.pluginId.trim() : ''
+      if (!action) throw new Error('缺少 action')
+
+      if (!spaceId) {
+        const current = await loadPersonalPlugins(user.username)
+        if (action === 'remove_skin') {
+          const saved = await savePersonalPlugins(user.username, { ...current, skin: undefined })
+          return toolText({ ok: true, scope: 'personal', ...saved })
+        }
+        if (action === 'remove_backdrop') {
+          const saved = await savePersonalPlugins(user.username, { ...current, backdrop: undefined })
+          return toolText({ ok: true, scope: 'personal', ...saved })
+        }
+        if (action === 'remove_personal_tab' && pluginId) {
+          const saved = await savePersonalPlugins(user.username, {
+            ...current,
+            tabs: current.tabs.filter((t) => t.pluginId !== pluginId),
+          })
+          return toolText({ ok: true, scope: 'personal', ...saved })
+        }
+        if (action === 'remove_personal_dock' && pluginId) {
+          const saved = await savePersonalPlugins(user.username, {
+            ...current,
+            docks: current.docks.filter((d) => d.pluginId !== pluginId),
+          })
+          return toolText({ ok: true, scope: 'personal', ...saved })
+        }
+        throw new Error('个人壳层仅支持 remove_skin / remove_backdrop / remove_personal_tab / remove_personal_dock')
+      }
+
+      const auth = await canAuthorInSpace(spaceId, user.username)
+      if (!auth.ok || !auth.space) throw new Error('没有这个空间的管理权限')
+      const portal = await loadEditablePortal(spaceId, auth.space.kind)
+
+      if (action === 'remove_module') {
+        const moduleId = typeof args.moduleId === 'string' ? args.moduleId.trim() : ''
+        if (!moduleId && !pluginId) throw new Error('remove_module 需要 moduleId 或 pluginId')
+        portal.modules = portal.modules.filter((m) =>
+          moduleId ? m.id !== moduleId : m.pluginId !== pluginId,
+        )
+      } else if (action === 'reorder_modules') {
+        const ids = Array.isArray(args.moduleIds) ? args.moduleIds.filter((x): x is string => typeof x === 'string') : []
+        const byId = new Map(portal.modules.map((m) => [m.id, m] as const))
+        const reordered = ids.map((id) => byId.get(id)).filter((m): m is NonNullable<typeof m> => Boolean(m))
+        const seen = new Set(reordered.map((m) => m.id))
+        for (const m of portal.modules) {
+          if (!seen.has(m.id)) reordered.push(m)
+        }
+        portal.modules = reordered
+      } else if (action === 'update_module') {
+        const moduleId = typeof args.moduleId === 'string' ? args.moduleId.trim() : ''
+        const idx = portal.modules.findIndex((m) => (moduleId ? m.id === moduleId : m.pluginId === pluginId))
+        if (idx < 0) throw new Error('找不到目标模块')
+        const patchCfg =
+          typeof args.config === 'object' && args.config !== null && !Array.isArray(args.config)
+            ? (args.config as Record<string, unknown>)
+            : null
+        portal.modules[idx] = {
+          ...portal.modules[idx],
+          ...(typeof args.title === 'string' && args.title.trim() ? { title: args.title.trim() } : {}),
+          ...(patchCfg ? { config: { ...portal.modules[idx].config, ...patchCfg } } : {}),
+        }
+      } else if (action === 'remove_backdrop') {
+        portal.backdrop = null
+      } else if (action === 'toggle_backdrop') {
+        if (!portal.backdrop) throw new Error('当前空间未配置动态背景')
+        portal.backdrop = {
+          ...portal.backdrop,
+          enabled: typeof args.enabled === 'boolean' ? args.enabled : !portal.backdrop.enabled,
+        }
+      } else if (action === 'remove_overlay') {
+        const overlayId = typeof args.overlayId === 'string' ? args.overlayId.trim() : ''
+        portal.overlays = (portal.overlays ?? []).filter((o) =>
+          overlayId ? o.id !== overlayId : o.pluginId !== pluginId,
+        )
+      } else if (action === 'toggle_overlay') {
+        const overlayId = typeof args.overlayId === 'string' ? args.overlayId.trim() : ''
+        portal.overlays = (portal.overlays ?? []).map((o) => {
+          const match = overlayId ? o.id === overlayId : o.pluginId === pluginId
+          return match
+            ? { ...o, enabled: typeof args.enabled === 'boolean' ? args.enabled : !o.enabled }
+            : o
+        })
+      } else if (action === 'remove_skin') {
+        portal.skin = null
+      } else {
+        throw new Error(`不支持的 action: ${action}`)
+      }
+
+      const saved = await savePortalConfig(spaceId, portal, user.username)
+      return toolText({ ok: true, scope: 'space', spaceId, portal: saved })
     }
 
     default:

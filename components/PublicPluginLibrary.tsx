@@ -76,6 +76,7 @@ const SURFACE_LABELS: Record<string, string> = {
   'home-widget': '小部件',
   'space-backdrop': '动态背景',
   'space-overlay': '浮层彩蛋',
+  'theme-skin': '整页皮肤',
   page: '独立页面',
 }
 
@@ -109,6 +110,10 @@ export function PublicPluginLibrary({
   spaces: initialSpaces,
   personalTabIds: initialPersonalTabIds = [],
   personalDockIds: initialPersonalDockIds = [],
+  personalTabItems: initialPersonalTabItems = [],
+  personalDockItems: initialPersonalDockItems = [],
+  personalSkinId: initialPersonalSkinId = null,
+  personalSkinName: initialPersonalSkinName = null,
 }: {
   signedIn: boolean
   isSiteAdmin: boolean
@@ -118,6 +123,10 @@ export function PublicPluginLibrary({
   spaces: ManageableSpaceItem[]
   personalTabIds?: string[]
   personalDockIds?: string[]
+  personalTabItems?: Array<{ pluginId: string; name: string }>
+  personalDockItems?: Array<{ pluginId: string; name: string }>
+  personalSkinId?: string | null
+  personalSkinName?: string | null
 }) {
   const router = useRouter()
   const [tab, setTab] = useState<'public' | 'mine'>(initialTab)
@@ -131,6 +140,10 @@ export function PublicPluginLibrary({
   const [authored, setAuthored] = useState<AuthoredPluginItem[]>(initialAuthored)
   const [personalTabIds, setPersonalTabIds] = useState<string[]>(initialPersonalTabIds)
   const [personalDockIds, setPersonalDockIds] = useState<string[]>(initialPersonalDockIds)
+  const [personalTabItems, setPersonalTabItems] = useState<Array<{ pluginId: string; name: string }>>(initialPersonalTabItems)
+  const [personalDockItems, setPersonalDockItems] = useState<Array<{ pluginId: string; name: string }>>(initialPersonalDockItems)
+  const [personalSkinId, setPersonalSkinId] = useState<string | null>(initialPersonalSkinId)
+  const [personalSkinName, setPersonalSkinName] = useState<string | null>(initialPersonalSkinName)
   const [expandedCardId, setExpandedCardId] = useState<string | null>(null)
   // `undefined` = closed, `null` = create new plugin, `string` = edit existing pluginId
   const [editingPluginId, setEditingPluginId] = useState<string | null | undefined>(undefined)
@@ -363,14 +376,55 @@ export function PublicPluginLibrary({
       }
       if (kind === 'tab') {
         setPersonalTabIds((prev) => (active ? prev.filter((id) => id !== pluginId) : [...prev, pluginId]))
+        setPersonalTabItems((prev) =>
+          active ? prev.filter((item) => item.pluginId !== pluginId) : [...prev, { pluginId, name }],
+        )
       } else {
         setPersonalDockIds((prev) => (active ? prev.filter((id) => id !== pluginId) : [...prev, pluginId]))
+        setPersonalDockItems((prev) =>
+          active ? prev.filter((item) => item.pluginId !== pluginId) : [...prev, { pluginId, name }],
+        )
       }
       setNotice({
         kind: 'ok',
         text: active
           ? `已取消「${name}」的${kind === 'tab' ? '主导航固定' : '全局常驻挂件'}`
           : `已将「${name}」${kind === 'tab' ? '固定到主导航' : '设为全局常驻挂件（右下/左下悬浮）'}`,
+      })
+      router.refresh()
+    } catch {
+      setNotice({ kind: 'err', text: '网络异常，操作失败' })
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  async function togglePersonalSkin(pluginId: string, name: string) {
+    const active = personalSkinId === pluginId
+    setBusyKey(`personal:skin:${pluginId}`)
+    setNotice(null)
+    try {
+      const res = await fetch('/api/me/personal-plugins', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          action: active ? 'remove' : 'add',
+          kind: 'skin',
+          pluginId,
+        }),
+      })
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string }
+      if (!res.ok || !data.ok) {
+        setNotice({ kind: 'err', text: data.message || '操作失败，请稍后再试' })
+        return
+      }
+      setPersonalSkinId(active ? null : pluginId)
+      setPersonalSkinName(active ? null : name)
+      setNotice({
+        kind: 'ok',
+        text: active
+          ? `已取消个人全站皮肤「${name}」`
+          : `已将「${name}」设为我的个人全站皮肤（不会覆盖他人空间的专属背景与色调）`,
       })
       router.refresh()
     } catch {
@@ -434,6 +488,54 @@ export function PublicPluginLibrary({
         </div>
       ) : null}
 
+      {signedIn && (personalSkinId || personalTabItems.length > 0 || personalDockItems.length > 0) ? (
+        <div
+          className="hc-card hc-plib-notice"
+          style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 14px' }}
+        >
+          <span style={{ fontWeight: 600 }}>已挂载到个人：</span>
+          {personalSkinId ? (
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <span>皮肤 · {personalSkinName || personalSkinId}</span>
+              <button
+                type="button"
+                className="hc-text-button"
+                disabled={Boolean(busyKey)}
+                onClick={() => void togglePersonalSkin(personalSkinId, personalSkinName || personalSkinId)}
+              >
+                卸下
+              </button>
+            </span>
+          ) : null}
+          {personalTabItems.map((item) => (
+            <span key={`tab-${item.pluginId}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <span>侧栏 · {item.name}</span>
+              <button
+                type="button"
+                className="hc-text-button"
+                disabled={Boolean(busyKey)}
+                onClick={() => void togglePersonalMount(item.pluginId, item.name, 'tab')}
+              >
+                卸下
+              </button>
+            </span>
+          ))}
+          {personalDockItems.map((item) => (
+            <span key={`dock-${item.pluginId}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <span>底栏 · {item.name}</span>
+              <button
+                type="button"
+                className="hc-text-button"
+                disabled={Boolean(busyKey)}
+                onClick={() => void togglePersonalMount(item.pluginId, item.name, 'dock')}
+              >
+                卸下
+              </button>
+            </span>
+          ))}
+        </div>
+      ) : null}
+
       {tab === 'public' ? (
         <>
           <div className="hc-card hc-plib-toolbar">
@@ -469,6 +571,7 @@ export function PublicPluginLibrary({
                   { key: 'home-widget', label: '小部件' },
                   { key: 'space-backdrop', label: '动态背景' },
                   { key: 'space-overlay', label: '浮层彩蛋' },
+                  { key: 'theme-skin', label: '整页皮肤' },
                   { key: 'page', label: '独立页面' },
                 ].map((opt) => (
                   <button
@@ -638,6 +741,18 @@ export function PublicPluginLibrary({
                               >
                                 {personalTabIds.includes(plugin.id) ? '取消侧栏固定' : '固定到侧栏'}
                               </button>
+                              {plugin.surfaces.includes('theme-skin') ||
+                              plugin.surfaces.includes('space-backdrop') ||
+                              personalSkinId === plugin.id ? (
+                                <button
+                                  type="button"
+                                  className="hc-text-button"
+                                  disabled={Boolean(busyKey)}
+                                  onClick={() => void togglePersonalSkin(plugin.id, plugin.name)}
+                                >
+                                  {personalSkinId === plugin.id ? '取消个人皮肤' : '设为个人皮肤'}
+                                </button>
+                              ) : null}
                             </div>
                           ) : null}
                         </>
@@ -780,6 +895,34 @@ export function PublicPluginLibrary({
                       <Link className="hc-text-button" href={item.originStudioUrl}>
                         去空间装扮
                       </Link>
+                      <button
+                        type="button"
+                        className="hc-text-button"
+                        disabled={Boolean(busyKey)}
+                        onClick={() => void togglePersonalMount(item.id, item.name, 'dock')}
+                      >
+                        {personalDockIds.includes(item.id) ? '取消底栏常驻' : '设为底栏常驻'}
+                      </button>
+                      <button
+                        type="button"
+                        className="hc-text-button"
+                        disabled={Boolean(busyKey)}
+                        onClick={() => void togglePersonalMount(item.id, item.name, 'tab')}
+                      >
+                        {personalTabIds.includes(item.id) ? '取消侧栏固定' : '固定到侧栏'}
+                      </button>
+                      {item.surfaces.includes('theme-skin') ||
+                      item.surfaces.includes('space-backdrop') ||
+                      personalSkinId === item.id ? (
+                        <button
+                          type="button"
+                          className="hc-text-button"
+                          disabled={Boolean(busyKey)}
+                          onClick={() => void togglePersonalSkin(item.id, item.name)}
+                        >
+                          {personalSkinId === item.id ? '取消个人皮肤' : '设为个人皮肤'}
+                        </button>
+                      ) : null}
                       {canSubmit && (!item.publicVersion || item.hasUnpublishedLocal) ? (
                         isSiteAdmin ? (
                           <button

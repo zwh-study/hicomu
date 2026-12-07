@@ -6,6 +6,8 @@ import {
   resolvePersonalPluginRuntime,
   savePersonalPlugins,
 } from '../../../../lib/personal-plugins'
+import { defaultConfigFromSchema } from '../../../../lib/community-plugins'
+import { sanitizeSpaceSkin } from '../../../../lib/portal-config'
 
 export async function GET(request: Request) {
   let user
@@ -52,7 +54,7 @@ export async function POST(request: Request) {
   }
 
   const pluginId = typeof body.pluginId === 'string' ? body.pluginId.trim() : ''
-  const kind = body.kind === 'tab' || body.kind === 'dock' ? body.kind : null
+  const kind = body.kind === 'tab' || body.kind === 'dock' || body.kind === 'skin' ? body.kind : null
   if (!pluginId || !kind) return apiError('invalid_input', '参数不完整', 400)
 
   const current = await loadPersonalPlugins(user.username)
@@ -61,13 +63,43 @@ export async function POST(request: Request) {
     const next =
       kind === 'tab'
         ? { ...current, tabs: current.tabs.filter((t) => t.pluginId !== pluginId) }
-        : { ...current, docks: current.docks.filter((d) => d.pluginId !== pluginId) }
+        : kind === 'dock'
+          ? { ...current, docks: current.docks.filter((d) => d.pluginId !== pluginId) }
+          : {
+              ...current,
+              ...(pluginId === '*' || current.skin?.pluginId === pluginId ? { skin: undefined } : {}),
+              ...(pluginId === '*' || current.backdrop?.pluginId === pluginId ? { backdrop: undefined } : {}),
+            }
     await savePersonalPlugins(user.username, next)
     return json({ ok: true, ...next })
   }
 
   const rt = await resolvePersonalPluginRuntime(user.username, pluginId)
   if (!rt) return apiError('not_found', '找不到或无权使用这个插件', 404)
+
+  if (kind === 'skin') {
+    const isSkinCapable = rt.manifest.surfaces.some(
+      (s) => s.type === 'theme-skin' || s.type === 'space-backdrop',
+    )
+    if (!isSkinCapable) {
+      return apiError('invalid_surface', '该插件不是整页皮肤或动态背景插件，无法设为个人皮肤', 400)
+    }
+    const defaults = defaultConfigFromSchema(rt.manifest.configSchema)
+    const sanitized = sanitizeSpaceSkin(defaults)
+    const skin = { ...sanitized, pluginId }
+    const hasBackdrop = rt.manifest.surfaces.some((s) => s.type === 'space-backdrop')
+    const backdrop = hasBackdrop
+      ? { pluginId, enabled: true, interactive: false }
+      : current.backdrop?.pluginId === current.skin?.pluginId
+        ? undefined
+        : current.backdrop
+    const saved = await savePersonalPlugins(user.username, {
+      ...current,
+      skin,
+      ...(backdrop ? { backdrop } : { backdrop: undefined }),
+    })
+    return json({ ok: true, ...saved })
+  }
 
   const label =
     typeof body.label === 'string' && body.label.trim()

@@ -682,15 +682,23 @@ export default function CommunityPluginFrame({
       ? { height: `${widgetHeight}px`, minHeight: '64px', width: '100%', border: 0, display: 'block', colorScheme: 'normal' }
       : mode === 'backdrop'
         ? { width: '100%', height: '100%', border: 0, display: 'block', colorScheme: 'normal', background: 'transparent' }
-        : mode === 'page'
-          ? { colorScheme: 'normal', background: 'transparent' }
-          : undefined
+        : mode === 'overlay'
+          ? { flex: 1, width: '100%', height: '100%', minHeight: 0, border: 0, display: 'block', colorScheme: 'normal', background: 'transparent' }
+          : mode === 'page'
+            ? { colorScheme: 'normal', background: 'transparent' }
+            : undefined
 
   return (
     <div
       ref={wrapRef}
       className={[
-        mode === 'widget' ? 'hc-plugin-widget-wrap' : mode === 'backdrop' ? 'hc-plugin-backdrop-wrap' : '',
+        mode === 'widget'
+          ? 'hc-plugin-widget-wrap'
+          : mode === 'backdrop'
+            ? 'hc-plugin-backdrop-wrap'
+            : mode === 'overlay'
+              ? 'hc-plugin-overlay-wrap'
+              : '',
         isCssFullscreen ? 'hc-plugin-fullscreen-wrap' : '',
       ]
         .filter(Boolean)

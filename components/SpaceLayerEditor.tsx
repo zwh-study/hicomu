@@ -236,6 +236,29 @@ export function SpaceLayerEditor({
 
       {panel === 'skin' ? (
         <div className="hc-layer-editor-body">
+          {skin?.pluginId || skin?.customVars || skin?.primary || skin?.chromeLayout || skin?.heroMode ? (
+            <div
+              className="hc-layer-bar-row"
+              style={{
+                padding: '8px 12px',
+                borderRadius: 10,
+                background: 'var(--hc-primary-soft)',
+                marginBottom: 10,
+              }}
+            >
+              <span style={{ fontSize: 12.5 }}>
+                当前已应用整页皮肤
+                {skin?.pluginId ? `（${pluginById.get(skin.pluginId)?.name || skin.pluginId}）` : ''}
+              </span>
+              <button
+                type="button"
+                className="hc-text-button"
+                onClick={() => onChangeSkin(null)}
+              >
+                卸下皮肤并还原默认
+              </button>
+            </div>
+          ) : null}
           <div className="hc-layer-bar-row">
             <div className="hc-mode-switch" role="tablist" aria-label="浅色或深色外观配置">
               <button

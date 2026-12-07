@@ -17,7 +17,9 @@ import {
   saveAuthorPlugin,
 } from './community-plugins'
 import { installPlugin, loadCommunityManifest, loadSpacePluginRuntimes, upgradePlugin } from './plugins/host'
-import { loadPersonalPlugins, savePersonalPlugins } from './personal-plugins'
+import { loadPersonalPlugins, resolvePersonalPluginRuntime, savePersonalPlugins, type PersonalPluginsConfig } from './personal-plugins'
+import { deployPluginToSpace } from './plugin-deploy'
+import { sanitizeSpaceSkin } from './portal-config'
 import { loadEditablePortal, savePortalConfig } from './portal'
 import { makeModule } from './portal-modules'
 import type {
@@ -50,6 +52,14 @@ export interface SpaceAgentContext {
   space: Space
   actor: string
   portal: PortalConfig
+  personalState?: PersonalPluginsConfig
+  availablePlugins?: Array<{
+    id: string
+    name: string
+    description: string
+    surfaces: string[]
+    configKeys: string[]
+  }>
   mode?: 'space' | 'personal'
   currentPath?: string
   focusedPlugin?: {
@@ -122,6 +132,34 @@ export type SpaceAgentAction =
       moduleId: string
     }
   | {
+      type: 'reorder_modules'
+      moduleIds: string[]
+    }
+  | {
+      type: 'remove_overlay'
+      overlayId?: string
+      pluginId?: string
+    }
+  | {
+      type: 'clear_personal_skin'
+    }
+  | {
+      type: 'clear_personal_backdrop'
+    }
+  | {
+      type: 'remove_personal_mount'
+      kind: 'tab' | 'dock' | 'skin' | 'backdrop'
+      pluginId?: string
+    }
+  | {
+      type: 'mount_existing_plugin'
+      pluginId: string
+      surface: 'home-widget' | 'space-backdrop' | 'space-overlay' | 'theme-skin' | 'shell-dock' | 'shell-tab'
+      title?: string
+      label?: string
+      config?: Record<string, unknown>
+    }
+  | {
       type: 'upsert_personal_plugin'
       pluginId?: string
       name: string
@@ -183,6 +221,15 @@ function buildSpaceAgentSystemPrompt(ctx: SpaceAgentContext): string {
 
 ${buildHiComuSdkGuide()}
 
+## 当前个人全局挂载状态
+- 个人全站皮肤 personalSkin: ${JSON.stringify(ctx.personalState?.skin ?? null)}
+- 个人全站背景 personalBackdrop: ${JSON.stringify(ctx.personalState?.backdrop ?? null)}
+- 个人侧栏固定 tabs: ${JSON.stringify(ctx.personalState?.tabs ?? [])}
+- 个人底栏常驻 docks: ${JSON.stringify(ctx.personalState?.docks ?? [])}
+
+## 可直接选用的插件库（公共库 + 你的个人/空间插件）
+${JSON.stringify(ctx.availablePlugins ?? [])}
+
 ## 个人全局插件形态（按需选择最合适的一种）
 - \`shell-dock\`：全局常驻悬浮挂件（所有页面左下角一键呼出，适合番茄钟、灵感便签、音乐播放器、个人待办、快捷计算器等）
 - \`shell-tab\`：全局独立导航页（固定在主导航栏，点击进入完整工作台，适合统计看板、私人工具集、笔记本等）
@@ -204,9 +251,15 @@ ${ctx.focusedPlugin.code.slice(0, 24000)}
 ## 返回格式（严格遵守）
 只返回一个合法 JSON 对象（可包裹在 \`\`\`json ... \`\`\` 中）：
 {
-  "summary": "用 1 句自然、简洁的中文告诉用户你创建或修改了什么全局插件",
+  "summary": "用 1 句自然、简洁的中文告诉用户你创建、修改或调整了什么",
   "nextSteps": ["+ 可选：建议用户下一步扩展的功能1（<=16字）", "+ 可选：建议扩展的功能2"],
   "actions": [
+    // 若插件库中已有合适插件，优先直接选用并配置，无需重新编写代码：
+    // { "type": "mount_existing_plugin", "pluginId": "cp-...", "surface": "shell-dock" | "shell-tab" | "theme-skin" | "space-backdrop", "label": "简短名称", "config": { ... } },
+    // 若用户要求去掉/还原背景或皮肤、恢复默认 HC 界面、或卸下已挂载的侧栏/底栏插件，直接返回下方清理动作，绝对不要生成新插件：
+    // { "type": "clear_personal_backdrop" },
+    // { "type": "clear_personal_skin" },
+    // { "type": "remove_personal_mount", "kind": "tab" | "dock" | "skin" | "backdrop", "pluginId": "cp-..." },
     ${
       ctx.focusedPlugin
         ? `// 若只是修复小 bug 或微调局部样式/逻辑，优先使用 patch_plugin 做局部精确替换，不要重写整份代码：
@@ -264,6 +317,12 @@ ${buildHiComuSdkGuide()}
 - 当前动态背景 backdrop: ${JSON.stringify(ctx.portal.backdrop ?? null)}
 - 当前浮层/彩蛋 overlays: ${JSON.stringify(ctx.portal.overlays ?? [])}
 - 当前主页模块列表 modules: ${JSON.stringify(modulesSummary)}
+- 个人全站兜底皮肤/背景: ${JSON.stringify({ skin: ctx.personalState?.skin ?? null, backdrop: ctx.personalState?.backdrop ?? null })}
+- 可直接选用的插件库（公共库 + 本空间/个人插件）: ${JSON.stringify(ctx.availablePlugins ?? [])}
+
+重要规则：
+1. 如果用户要求去掉/还原背景或皮肤、恢复默认 HC 界面、或下架/隐藏模块与浮层，必须优先返回 \`clear_backdrop\`、\`update_skin\` (\`skin: null\`)、\`clear_personal_backdrop\`、\`clear_personal_skin\`、\`remove_module\`、\`remove_overlay\`，**绝对不要为此新建插件**！
+2. 如果插件库中已有满足需求的插件，优先用 \`{ "type": "mount_existing_plugin", "pluginId": "cp-...", "surface": "home-widget" | "space-backdrop" | "space-overlay" | "theme-skin", "title": "...", "config": { ... } }\` 直接选用并配置！
 ${
   ctx.focusedPlugin
     ? `- 用户当前聚焦/最近编辑的自定义插件：id=${ctx.focusedPlugin.id}, name=${ctx.focusedPlugin.name}
@@ -458,8 +517,52 @@ export function parseSpaceAgentPlan(
       })
     } else if (raw.type === 'clear_backdrop') {
       actions.push({ type: 'clear_backdrop' })
+    } else if (raw.type === 'clear_personal_skin') {
+      actions.push({ type: 'clear_personal_skin' })
+    } else if (raw.type === 'clear_personal_backdrop') {
+      actions.push({ type: 'clear_personal_backdrop' })
+    } else if (
+      raw.type === 'remove_personal_mount' &&
+      (raw.kind === 'tab' || raw.kind === 'dock' || raw.kind === 'skin' || raw.kind === 'backdrop')
+    ) {
+      actions.push({
+        type: 'remove_personal_mount',
+        kind: raw.kind,
+        ...(typeof raw.pluginId === 'string' && raw.pluginId ? { pluginId: raw.pluginId } : {}),
+      })
+    } else if (
+      raw.type === 'mount_existing_plugin' &&
+      typeof raw.pluginId === 'string' &&
+      raw.pluginId.trim()
+    ) {
+      const surface =
+        raw.surface === 'home-widget' ||
+        raw.surface === 'space-backdrop' ||
+        raw.surface === 'space-overlay' ||
+        raw.surface === 'theme-skin' ||
+        raw.surface === 'shell-dock' ||
+        raw.surface === 'shell-tab'
+          ? raw.surface
+          : 'home-widget'
+      actions.push({
+        type: 'mount_existing_plugin',
+        pluginId: raw.pluginId.trim(),
+        surface,
+        ...(typeof raw.title === 'string' && raw.title.trim() ? { title: raw.title.trim() } : {}),
+        ...(typeof raw.label === 'string' && raw.label.trim() ? { label: raw.label.trim() } : {}),
+        ...(isRecord(raw.config) ? { config: raw.config } : {}),
+      })
     } else if (raw.type === 'remove_module' && typeof raw.moduleId === 'string') {
       actions.push({ type: 'remove_module', moduleId: raw.moduleId })
+    } else if (raw.type === 'reorder_modules' && Array.isArray(raw.moduleIds)) {
+      const moduleIds = raw.moduleIds.filter((x): x is string => typeof x === 'string')
+      if (moduleIds.length > 0) actions.push({ type: 'reorder_modules', moduleIds })
+    } else if (raw.type === 'remove_overlay') {
+      actions.push({
+        type: 'remove_overlay',
+        ...(typeof raw.overlayId === 'string' && raw.overlayId ? { overlayId: raw.overlayId } : {}),
+        ...(typeof raw.pluginId === 'string' && raw.pluginId ? { pluginId: raw.pluginId } : {}),
+      })
     } else if (raw.type === 'update_module' && typeof raw.moduleId === 'string') {
       actions.push({
         type: 'update_module',
@@ -850,9 +953,84 @@ export async function applySpaceAgentPlan(
     } else if (action.type === 'clear_backdrop') {
       portalDirty = true
       portal.backdrop = null
+    } else if (action.type === 'clear_personal_skin') {
+      const cur = await loadPersonalPlugins(ctx.actor)
+      await savePersonalPlugins(ctx.actor, { ...cur, skin: undefined })
+    } else if (action.type === 'clear_personal_backdrop') {
+      const cur = await loadPersonalPlugins(ctx.actor)
+      await savePersonalPlugins(ctx.actor, { ...cur, backdrop: undefined })
+    } else if (action.type === 'remove_personal_mount') {
+      const cur = await loadPersonalPlugins(ctx.actor)
+      const next =
+        action.kind === 'tab'
+          ? { ...cur, tabs: action.pluginId ? cur.tabs.filter((t) => t.pluginId !== action.pluginId) : [] }
+          : action.kind === 'dock'
+            ? { ...cur, docks: action.pluginId ? cur.docks.filter((d) => d.pluginId !== action.pluginId) : [] }
+            : action.kind === 'skin'
+              ? { ...cur, skin: undefined }
+              : { ...cur, backdrop: undefined }
+      await savePersonalPlugins(ctx.actor, next)
+    } else if (action.type === 'mount_existing_plugin') {
+      const isPersonalSurface =
+        action.surface === 'shell-dock' ||
+        action.surface === 'shell-tab' ||
+        (ctx.mode === 'personal' && (action.surface === 'theme-skin' || action.surface === 'space-backdrop'))
+      if (isPersonalSurface) {
+        const rt = await resolvePersonalPluginRuntime(ctx.actor, action.pluginId)
+        if (!rt) throw new Error('unknown_plugin')
+        const cur = await loadPersonalPlugins(ctx.actor)
+        const label = (action.label || action.title || rt.manifest.name).slice(0, 16)
+        if (action.surface === 'shell-tab') {
+          const exists = cur.tabs.some((t) => t.pluginId === action.pluginId)
+          const tabs = exists
+            ? cur.tabs.map((t) => (t.pluginId === action.pluginId ? { ...t, label, enabled: true } : t))
+            : [...cur.tabs, { id: randomUUID(), pluginId: action.pluginId, label, enabled: true }]
+          await savePersonalPlugins(ctx.actor, { ...cur, tabs })
+        } else if (action.surface === 'shell-dock') {
+          const exists = cur.docks.some((d) => d.pluginId === action.pluginId)
+          const docks = exists
+            ? cur.docks.map((d) => (d.pluginId === action.pluginId ? { ...d, label, enabled: true } : d))
+            : [...cur.docks, { id: randomUUID(), pluginId: action.pluginId, label, enabled: true, defaultHeight: 260 }]
+          await savePersonalPlugins(ctx.actor, { ...cur, docks })
+        } else if (action.surface === 'theme-skin') {
+          const cfg = { ...defaultConfigFromSchema(rt.manifest.configSchema), ...(action.config ?? {}) }
+          await savePersonalPlugins(ctx.actor, { ...cur, skin: { ...sanitizeSpaceSkin(cfg), pluginId: action.pluginId } })
+        } else {
+          await savePersonalPlugins(ctx.actor, {
+            ...cur,
+            backdrop: { pluginId: action.pluginId, enabled: true, interactive: false, ...(action.config ? { config: action.config } : {}) },
+          })
+        }
+        touchedPluginIds.push(action.pluginId)
+      } else {
+        await deployPluginToSpace({
+          actor: ctx.actor,
+          spaceId: ctx.space.id,
+          pluginId: action.pluginId,
+          surface: action.surface,
+          title: action.title,
+          label: action.label,
+          config: action.config,
+        })
+        touchedPluginIds.push(action.pluginId)
+      }
     } else if (action.type === 'remove_module') {
       portalDirty = true
       portal.modules = portal.modules.filter((m) => m.id !== action.moduleId)
+    } else if (action.type === 'reorder_modules') {
+      portalDirty = true
+      const byId = new Map(portal.modules.map((m) => [m.id, m] as const))
+      const reordered = action.moduleIds.map((id) => byId.get(id)).filter((m): m is NonNullable<typeof m> => Boolean(m))
+      const seen = new Set(reordered.map((m) => m.id))
+      for (const m of portal.modules) {
+        if (!seen.has(m.id)) reordered.push(m)
+      }
+      portal.modules = reordered
+    } else if (action.type === 'remove_overlay') {
+      portalDirty = true
+      portal.overlays = (portal.overlays ?? []).filter((o) =>
+        action.overlayId ? o.id !== action.overlayId : action.pluginId ? o.pluginId !== action.pluginId : false,
+      )
     } else if (action.type === 'update_module') {
       portalDirty = true
       portal.modules = portal.modules.map((m) =>

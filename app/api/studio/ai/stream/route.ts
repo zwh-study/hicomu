@@ -3,11 +3,16 @@ import { requireUserFromRequest } from '../../../../../lib/session'
 import { ensureHomeForUser } from '../../../../../lib/communities'
 import {
   canAuthorInSpace,
+  currentApprovedVersion,
+  currentSiteApprovedVersion,
+  effectivePublishTier,
   getCommunityPluginCode,
   getCommunityPluginRecord,
   latestSubmittedVersion,
+  listCommunityPluginRecords,
 } from '../../../../../lib/community-plugins'
 import { loadEditablePortal } from '../../../../../lib/portal'
+import { loadPersonalPlugins } from '../../../../../lib/personal-plugins'
 import {
   applySpaceAgentPlan,
   parseSpaceAgentPlan,
@@ -101,10 +106,33 @@ export async function POST(request: Request) {
     }
   }
 
+  const personalState = await loadPersonalPlugins(user.username)
+  const allRecords = await listCommunityPluginRecords()
+  const availablePlugins = allRecords
+    .filter((rec) => {
+      if (rec.delistedAt) return false
+      const tier = effectivePublishTier(rec)
+      if (tier === 'site') return Boolean(currentSiteApprovedVersion(rec))
+      if (rec.originSpaceId === targetSpace.id || rec.authorUsername === user.username) {
+        return Boolean(currentApprovedVersion(rec))
+      }
+      return false
+    })
+    .slice(0, 40)
+    .map((rec) => ({
+      id: rec.id,
+      name: rec.manifest.name,
+      description: rec.manifest.description.slice(0, 80),
+      surfaces: rec.manifest.surfaces.map((s) => s.type),
+      configKeys: Object.keys(rec.manifest.configSchema?.properties ?? {}),
+    }))
+
   const ctx = {
     space: targetSpace,
     actor: user.username,
     portal,
+    personalState,
+    availablePlugins,
     mode: mode as 'space' | 'personal',
     currentPath,
     focusedPlugin,
