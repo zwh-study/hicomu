@@ -8,3 +8,11 @@ next-env.d.ts
 
 # HC migration reports contain usernames; never commit them
 hc-migration-report-*.json
+
+# Android local config, build artifacts, and compiled APK (contains server URL)
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+public/hicomu.apk
+.DS_Store

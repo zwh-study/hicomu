@@ -197,6 +197,8 @@
   background: var(--hc-surface);
   border-top: 1px solid var(--hc-border);
   padding-bottom: env(safe-area-inset-bottom, 0px);
+  transition: background-color 180ms var(--hc-ease);
+  contain: layout style;
 }
 .hc-tab {
   position: relative;
@@ -212,10 +214,18 @@
   font-size: 11px;
   font-weight: 500;
   color: var(--hc-ink-3);
+  background: transparent;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  user-select: none;
   transition: color var(--hc-dur) var(--hc-ease);
 }
-.hc-tab:hover { color: var(--hc-ink-2); }
-.hc-tab-active { color: var(--hc-primary-ink); font-weight: 650; }
+@media (hover: hover) {
+  .hc-tab:hover { color: var(--hc-ink-2); }
+}
+.hc-tab-active,
+.hc-tab-active:hover { color: var(--hc-primary-ink); font-weight: 650; }
+.hc-tab:focus { outline: none; }
 .hc-tab:focus-visible { outline: 2px solid var(--hc-primary); outline-offset: -2px; }
 
 .hc-tab-badge {

@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">HiComu</string>
+    <string name="error_title">无法连接到 HiComu</string>
+    <string name="error_subtitle">请检查网络或确认服务器是否正在运行</string>
+    <string name="retry">重新加载</string>
+    <string name="notif_channel_service">后台消息服务</string>
+    <string name="notif_channel_messages">新消息通知</string>
+    <string name="notif_service_title">HiComu</string>
+    <string name="notif_service_text">正在后台接收新消息</string>
+</resources>

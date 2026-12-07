@@ -117,6 +117,12 @@ export function LoginForm({
           逛逛公开内容
         </Link>
       </p>
+      <p className="hc-hint">
+        Android 用户？
+        <a className="hc-link" href="/hicomu.apk" download="HiComu.apk">
+          下载客户端（APK）
+        </a>
+      </p>
     </section>
   )
 }

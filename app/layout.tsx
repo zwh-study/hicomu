@@ -1,7 +1,15 @@
 import type { Metadata, Viewport } from 'next'
 import './globals.css'
 
-export const metadata: Metadata = { title: 'HiComu', description: 'say Hi to the Space yourself.' }
+export const metadata: Metadata = {
+  title: 'HiComu',
+  description: 'say Hi to the Space yourself.',
+  appleWebApp: {
+    capable: true,
+    title: 'HiComu',
+    statusBarStyle: 'black-translucent',
+  },
+}
 
 export const viewport: Viewport = {
   width: 'device-width',
