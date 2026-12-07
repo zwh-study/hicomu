@@ -49,7 +49,28 @@ export const COMMUNITY_PLUGIN_PERMISSIONS: Permission[] = [
   'content.read',
   'content.write',
   'media.write',
+  'blog.read',
+  'qa.read',
+  'chat.read',
+  'friends.read',
+  'chat.send',
+  'dm.send',
+  'visitor.write',
 ]
+
+export const PLUGIN_PERMISSION_LABELS: Record<string, string> = {
+  'members.read': '读取成员目录',
+  'content.read': '读取本插件内容',
+  'content.write': '写入本插件内容',
+  'media.write': '上传媒体',
+  'blog.read': '读取空间博客',
+  'qa.read': '读取空间问答',
+  'chat.read': '读取社区群聊',
+  'friends.read': '读取我的私友列表',
+  'chat.send': '在群聊发送消息（需确认）',
+  'dm.send': '向私友/成员发私信（需确认）',
+  'visitor.write': '允许家访客写入互动/留言',
+}
 
 export const PLUGIN_SCOPES: PluginScope[] = ['home', 'community', 'personal', 'both']
 export const PLUGIN_PUBLISH_TIERS: PluginPublishTier[] = ['private', 'space', 'site']
@@ -254,6 +275,10 @@ export type PluginSurfaceKind =
   | 'space-backdrop'
   | 'space-overlay'
   | 'theme-skin'
+  | 'shell-dock'
+  | 'shell-tab'
+  | 'chat-tool'
+  | 'content-addon'
 
 /** Build normalized PluginSurface entries from high-level surface kinds or raw manifest surfaces. */
 export function buildCustomPluginSurfaces(input: {
@@ -296,6 +321,28 @@ export function buildCustomPluginSurfaces(input: {
         })
       } else if (raw.type === 'theme-skin' && !hasType('theme-skin')) {
         out.push({ type: 'theme-skin' })
+      } else if (raw.type === 'shell-dock' && !hasType('shell-dock')) {
+        const label = typeof raw.label === 'string' ? raw.label.trim().slice(0, 16) : undefined
+        const defaultHeight =
+          typeof raw.defaultHeight === 'number' && Number.isFinite(raw.defaultHeight)
+            ? Math.max(100, Math.min(480, Math.round(raw.defaultHeight)))
+            : 240
+        out.push({ type: 'shell-dock', ...(label ? { label } : {}), defaultHeight })
+      } else if (raw.type === 'shell-tab' && !hasType('shell-tab')) {
+        const label =
+          typeof raw.label === 'string' && raw.label.trim()
+            ? raw.label.trim().slice(0, 16)
+            : input.name.slice(0, 16)
+        out.push({ type: 'shell-tab', label })
+      } else if (raw.type === 'chat-tool' && !hasType('chat-tool')) {
+        const label =
+          typeof raw.label === 'string' && raw.label.trim()
+            ? raw.label.trim().slice(0, 16)
+            : input.name.slice(0, 16)
+        out.push({ type: 'chat-tool', label })
+      } else if (raw.type === 'content-addon' && !hasType('content-addon')) {
+        const target = raw.target === 'blog' || raw.target === 'qa' || raw.target === 'both' ? raw.target : 'both'
+        out.push({ type: 'content-addon', target })
       }
     }
   } else if (Array.isArray(input.surfaceKinds) && input.surfaceKinds.length > 0) {
@@ -312,6 +359,14 @@ export function buildCustomPluginSurfaces(input: {
         out.push({ type: 'space-overlay', trigger: 'button', label: input.name.slice(0, 12) })
       } else if (kind === 'theme-skin' && !hasType('theme-skin')) {
         out.push({ type: 'theme-skin' })
+      } else if (kind === 'shell-dock' && !hasType('shell-dock')) {
+        out.push({ type: 'shell-dock', label: input.name.slice(0, 16), defaultHeight: 240 })
+      } else if (kind === 'shell-tab' && !hasType('shell-tab')) {
+        out.push({ type: 'shell-tab', label: input.name.slice(0, 16) })
+      } else if (kind === 'chat-tool' && !hasType('chat-tool')) {
+        out.push({ type: 'chat-tool', label: input.name.slice(0, 16) })
+      } else if (kind === 'content-addon' && !hasType('content-addon')) {
+        out.push({ type: 'content-addon', target: 'both' })
       }
     }
   }

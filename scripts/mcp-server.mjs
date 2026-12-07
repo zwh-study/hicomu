@@ -78,7 +78,17 @@ const TOOLS = [
           type: 'array',
           items: {
             type: 'string',
-            enum: ['home-widget', 'space-backdrop', 'space-overlay', 'page', 'theme-skin'],
+            enum: [
+              'home-widget',
+              'space-backdrop',
+              'space-overlay',
+              'page',
+              'theme-skin',
+              'shell-dock',
+              'shell-tab',
+              'chat-tool',
+              'content-addon',
+            ],
           },
           description: 'Where this plugin can be mounted',
         },

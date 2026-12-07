@@ -73,8 +73,8 @@ export const officialTemplates: CommunityTemplate[] = [
     // Template #0 for the HC migration: today's HC home page, structural only.
     // Blogs first, then a Q&A shelf, then the mini-program shelf and the group chat.
     id: 'hc',
-    name: 'HC 社区',
-    description: '今日 HC 的首页结构：博客流 + 问答货架 + 小程序 + 群聊',
+    name: '综合门户',
+    description: '博客流 + 问答专区 + 小程序 + 群聊',
     pluginIds: ['invite-code', 'chat', 'blog', 'qa', 'programs', 'space-header'],
     layout: ['blog', 'qa', 'programs', 'chat'],
     homeStyle: 'hc',

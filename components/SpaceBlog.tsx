@@ -23,6 +23,7 @@ import { BackLink } from './BackLink'
 import { MarkdownBody } from './MarkdownBody'
 import { BlogOutline } from './BlogOutline'
 import { BlogEditor } from './BlogEditor'
+import { ContentAddonList } from './ContentAddonList'
 import { BlogPoolPicker } from './BlogPoolPicker'
 import { BlogPostActions } from './BlogPostActions'
 import { BlogSocialBar } from './BlogSocialBar'
@@ -496,6 +497,14 @@ export async function SpaceBlogPost({
         </footer>
       </article>
       </div>
+
+      <ContentAddonList
+        spaceId={space.id}
+        spaceKind={space.kind}
+        target="blog"
+        contentId={view.id}
+        title={view.title}
+      />
 
       {isCommunity ? (
         <section className="hc-blog-comments">

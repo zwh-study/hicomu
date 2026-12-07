@@ -4,7 +4,8 @@ import { requireUser } from '@/lib/session'
 import { getCommunityBySlug, getMembership, loadMembers } from '@/lib/communities'
 import { loadUsers } from '@/lib/users'
 import { chatReadAt, listChatMessagesPage } from '@/lib/chat'
-import { ChatRoom } from '@/components/ChatRoom'
+import { getEnabledPlugins, loadSpacePluginRuntimes } from '@/lib/plugins/host'
+import { ChatRoom, type ChatToolPlugin } from '@/components/ChatRoom'
 import { BackLink } from '@/components/BackLink'
 
 // `resizes-content` shrinks the layout viewport when the phone soft keyboard opens, so a
@@ -27,13 +28,39 @@ export default async function ChatPage({ params }: { params: Promise<{ slug: str
   const membership = await getMembership(community.id, user.username)
   if (!membership) notFound()
 
-  const [page, members, readAt] = await Promise.all([
+  const [page, members, readAt, enabledPlugins] = await Promise.all([
     // First screenful only: older pages are loaded on demand when the reader reaches
     // the top. `hasMore` is what drives that trigger on the client.
     listChatMessagesPage({ spaceId: community.id, username: user.username }),
     loadMembers(community.id),
     chatReadAt({ spaceId: community.id, username: user.username }),
+    getEnabledPlugins(community.id),
   ])
+  const toolPlugins = enabledPlugins.filter((plugin) =>
+    plugin.surfaces.some((s) => s.type === 'chat-tool'),
+  )
+  const toolRuntimes =
+    toolPlugins.length > 0
+      ? await loadSpacePluginRuntimes(
+          community.id,
+          toolPlugins.map((p) => p.id),
+        )
+      : new Map()
+  const chatTools: ChatToolPlugin[] = []
+  for (const plugin of toolPlugins) {
+    const rt = toolRuntimes.get(plugin.id)
+    if (!rt) continue
+    const surface = plugin.surfaces.find((s) => s.type === 'chat-tool')
+    chatTools.push({
+      pluginId: plugin.id,
+      label: surface && surface.type === 'chat-tool' ? surface.label : plugin.name,
+      name: plugin.name,
+      code: rt.code,
+      libSources: rt.libSources,
+      embedDomains: plugin.embedDomains ?? [],
+      config: rt.install.config,
+    })
+  }
   // Display names and avatars for the @ picker and message attribution.
   const users = new Map((await loadUsers()).map((user) => [user.username, user] as const))
   const nameOf = new Map<string, string>()
@@ -52,10 +79,12 @@ export default async function ChatPage({ params }: { params: Promise<{ slug: str
       <ChatRoom
         key={community.id}
         spaceId={community.id}
+        communitySlug={community.slug}
         initial={page.messages}
         initialHasMore={page.hasMore}
         initialReadAt={readAt}
         currentUser={user.username}
+        chatTools={chatTools}
         members={members.map((member) => {
           const profile = users.get(member.username)
           return {

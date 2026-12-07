@@ -32,9 +32,6 @@ export default async function MessagesPage() {
         {candidates.length > 0 ? <NewDMButton contacts={candidates} /> : null}
       </div>
       <InboxList initial={conversations} initialUnread={unread} />
-      {candidates.length === 0 ? (
-        <p className="hc-hint">加入一个社区后，就能和社区里的成员私聊了。</p>
-      ) : null}
     </section>
   )
 }

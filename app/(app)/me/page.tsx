@@ -48,25 +48,36 @@ export default async function MePage() {
         </span>
       </header>
 
+      <h2 className="hc-section-title" style={{ marginTop: 20 }}>
+        我的空间
+      </h2>
       <div className="hc-list">
-        <Link className="hc-list-row" href="/me/profile">
-          <span className="hc-list-main">编辑资料</span>
-          <span className="hc-hint hc-me-prefs">用户名和头像</span>
+        {home ? (
+          <Link className="hc-list-row" href={`/h/${home.slug}`}>
+            <span className="hc-list-main">我的家</span>
+            <span className="hc-hint hc-me-prefs">
+              个人主页 · {HOME_VISIBILITY_LABEL[home.visibility] ?? home.visibility}
+            </span>
+            <span className="hc-list-arrow" aria-hidden="true">
+              →
+            </span>
+          </Link>
+        ) : null}
+        <Link className="hc-list-row" href="/communities/new">
+          <span className="hc-list-main">创建或加入社区</span>
+          <span className="hc-hint hc-me-prefs">建站或输入邀请码</span>
           <span className="hc-list-arrow" aria-hidden="true">
             →
           </span>
         </Link>
-        <Link className="hc-list-row" href="/me/settings">
-          <span className="hc-list-main">设置</span>
-          <span className="hc-hint hc-me-prefs">
-            {THEME_LABEL[prefs.theme] ?? prefs.theme} · 探索{prefs.explore ? '开' : '关'}
-          </span>
-          <span className="hc-list-arrow" aria-hidden="true">
-            →
-          </span>
-        </Link>
+      </div>
+
+      <h2 className="hc-section-title" style={{ marginTop: 20 }}>
+        社交与工具
+      </h2>
+      <div className="hc-list">
         <Link className="hc-list-row" href="/me/friends">
-          <span className="hc-list-main">私友</span>
+          <span className="hc-list-main">好友（私信）</span>
           <span className="hc-hint hc-me-prefs">{friends.length} 位</span>
           <span className="hc-list-arrow" aria-hidden="true">
             →
@@ -88,19 +99,24 @@ export default async function MePage() {
             →
           </span>
         </Link>
-        {home ? (
-          <Link className="hc-list-row" href={`/h/${home.slug}`}>
-            <span className="hc-list-main">我的家</span>
-            <span className="hc-hint hc-me-prefs">
-              {home.name} · {HOME_VISIBILITY_LABEL[home.visibility] ?? home.visibility}
-            </span>
-            <span className="hc-list-arrow" aria-hidden="true">
-              →
-            </span>
-          </Link>
-        ) : null}
-        <Link className="hc-list-row" href="/communities/new">
-          <span className="hc-list-main">创建或加入社区</span>
+      </div>
+
+      <h2 className="hc-section-title" style={{ marginTop: 20 }}>
+        账号与偏好
+      </h2>
+      <div className="hc-list">
+        <Link className="hc-list-row" href="/me/profile">
+          <span className="hc-list-main">编辑资料</span>
+          <span className="hc-hint hc-me-prefs">昵称和头像</span>
+          <span className="hc-list-arrow" aria-hidden="true">
+            →
+          </span>
+        </Link>
+        <Link className="hc-list-row" href="/me/settings">
+          <span className="hc-list-main">设置</span>
+          <span className="hc-hint hc-me-prefs">
+            {THEME_LABEL[prefs.theme] ?? prefs.theme} · 探索{prefs.explore ? '开' : '关'}
+          </span>
           <span className="hc-list-arrow" aria-hidden="true">
             →
           </span>

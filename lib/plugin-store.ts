@@ -16,6 +16,7 @@ export const PLUGIN_STORE_KEYS_MAX = 1000
 export const PLUGIN_STORE_KEY_MAX = 64
 
 const SPACE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const USERNAME_RE = /^[a-z0-9_]{3,24}$/
 const PLUGIN_ID_RE = /^cp-[a-f0-9]{12}$/
 
 type StoreFile = { version: 1; values: Record<string, string> }
@@ -28,6 +29,12 @@ function assertIds(spaceId: string, pluginId: string): string {
   if (!SPACE_ID_RE.test(spaceId)) throw new Error('invalid_space_id')
   if (!PLUGIN_ID_RE.test(pluginId)) throw new Error('invalid_plugin_id')
   return p.spacePluginStore(spaceId, pluginId)
+}
+
+function assertPersonalIds(username: string, pluginId: string): string {
+  if (!USERNAME_RE.test(username)) throw new Error('invalid_username')
+  if (!PLUGIN_ID_RE.test(pluginId)) throw new Error('invalid_plugin_id')
+  return p.personalPluginStore(username, pluginId)
 }
 
 export function validStoreKey(key: unknown): key is string {
@@ -66,6 +73,83 @@ function bytesOf(values: Record<string, string>): number {
     total += Buffer.byteLength(key, 'utf8') + Buffer.byteLength(value, 'utf8')
   }
   return total
+}
+
+export async function getPersonalPluginValue(
+  username: string,
+  pluginId: string,
+  key: string,
+): Promise<string | null> {
+  if (!validStoreKey(key)) throw new Error('invalid_key')
+  const file = assertPersonalIds(username, pluginId)
+  const store = await load(file)
+  return Object.prototype.hasOwnProperty.call(store.values, key) ? store.values[key] : null
+}
+
+export async function setPersonalPluginValue(input: {
+  username: string
+  pluginId: string
+  key: string
+  value: string
+}): Promise<{ used: number; max: number }> {
+  const file = assertPersonalIds(input.username, input.pluginId)
+  if (!validStoreKey(input.key)) throw new Error('invalid_key')
+  if (typeof input.value !== 'string') throw new Error('invalid_value')
+  if (Buffer.byteLength(input.value, 'utf8') > PLUGIN_STORE_VALUE_MAX_BYTES) {
+    throw new Error('value_too_large')
+  }
+  return withLock(file, async () => {
+    const store = await load(file)
+    const previous = Object.prototype.hasOwnProperty.call(store.values, input.key)
+      ? Buffer.byteLength(input.key, 'utf8') + Buffer.byteLength(store.values[input.key], 'utf8')
+      : 0
+    const next = bytesOf({ [input.key]: input.value })
+    const used = bytesOf(store.values) - previous + next
+    if (used > PLUGIN_STORE_MAX_BYTES) throw new Error('store_quota')
+    const keyCount =
+      Object.keys(store.values).length +
+      (Object.prototype.hasOwnProperty.call(store.values, input.key) ? 0 : 1)
+    if (keyCount > PLUGIN_STORE_KEYS_MAX) throw new Error('store_quota')
+    store.values[input.key] = input.value
+    await save(file, store)
+    return { used, max: PLUGIN_STORE_MAX_BYTES }
+  })
+}
+
+export async function removePersonalPluginValue(
+  username: string,
+  pluginId: string,
+  key: string,
+): Promise<{ ok: true }> {
+  if (!validStoreKey(key)) throw new Error('invalid_key')
+  const file = assertPersonalIds(username, pluginId)
+  await withLock(file, async () => {
+    const store = await load(file)
+    if (!Object.prototype.hasOwnProperty.call(store.values, key)) return
+    delete store.values[key]
+    await save(file, store)
+  })
+  return { ok: true }
+}
+
+export async function clearPersonalPluginStore(
+  username: string,
+  pluginId: string,
+): Promise<{ ok: true }> {
+  const file = assertPersonalIds(username, pluginId)
+  await withLock(file, async () => {
+    await save(file, { version: 1, values: nullValues() })
+  })
+  return { ok: true }
+}
+
+export async function personalPluginStoreUsage(
+  username: string,
+  pluginId: string,
+): Promise<{ used: number; max: number; keys: number }> {
+  const file = assertPersonalIds(username, pluginId)
+  const store = await load(file)
+  return { used: bytesOf(store.values), max: PLUGIN_STORE_MAX_BYTES, keys: Object.keys(store.values).length }
 }
 
 export async function getPluginValue(

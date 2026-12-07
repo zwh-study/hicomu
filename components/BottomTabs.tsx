@@ -2,11 +2,12 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import type { ResolvedPersonalTab } from '@/lib/personal-plugins'
 
 export type NavTab = {
   href: string
   label: string
-  icon: 'community' | 'messages' | 'explore' | 'me'
+  icon: 'community' | 'messages' | 'explore' | 'me' | 'plugin'
   match: (pathname: string) => boolean
 }
 
@@ -31,6 +32,8 @@ export function NavIcon({ icon }: { icon: NavTab['icon'] }) {
       return <svg {...p}><circle cx="12" cy="12" r="8.5" /><path d="m15.5 8.5-2 5-5 2 2-5z" /></svg>
     case 'me':
       return <svg {...p}><circle cx="12" cy="8" r="3.5" /><path d="M5 20c.8-3.6 3.5-5.5 7-5.5s6.2 1.9 7 5.5" /></svg>
+    case 'plugin':
+      return <svg {...p}><rect x="4" y="4" width="7" height="7" rx="1.5" /><rect x="13" y="4" width="7" height="7" rx="1.5" /><rect x="4" y="13" width="7" height="7" rx="1.5" /><rect x="13" y="13" width="7" height="7" rx="1.5" /></svg>
   }
 }
 
@@ -66,7 +69,8 @@ export const NAV_TABS: NavTab[] = [
     href: '/me',
     label: '我的',
     icon: 'me',
-    match: (pathname) => pathname === '/me' || pathname.startsWith('/me/'),
+    match: (pathname) =>
+      pathname === '/me' || (pathname.startsWith('/me/') && !pathname.startsWith('/me/p/')),
   },
 ]
 
@@ -79,15 +83,23 @@ export function activeTab(pathname: string): NavTab | null {
  * lifetime; wide screens hide them via CSS and show the sidebar instead.
  */
 export function BottomTabs({
+  signedIn = true,
   showExplore = true,
   unreadMessages = 0,
+  personalTabs = [],
 }: {
+  signedIn?: boolean
   showExplore?: boolean
   unreadMessages?: number
+  personalTabs?: ResolvedPersonalTab[]
 }) {
   const pathname = usePathname() || ''
   const active = activeTab(pathname)
-  const tabs = showExplore ? NAV_TABS : NAV_TABS.filter((tab) => tab.href !== '/explore')
+  const tabs = NAV_TABS.filter((tab) => {
+    if (!showExplore && tab.href === '/explore') return false
+    if (!signedIn && (tab.href === '/messages' || tab.href === '/me')) return false
+    return true
+  })
   return (
     <nav className="hc-tabs" aria-label="主导航">
       {tabs.map((tab) => {
@@ -104,6 +116,20 @@ export function BottomTabs({
             {tab.href === '/messages' && unreadMessages > 0 ? (
               <span className="hc-tab-badge">{unreadMessages > 99 ? '99+' : unreadMessages}</span>
             ) : null}
+          </Link>
+        )
+      })}
+      {personalTabs.slice(0, 2).map((pt) => {
+        const on = pathname === pt.href || pathname.startsWith(`${pt.href}/`)
+        return (
+          <Link
+            key={pt.id}
+            href={pt.href}
+            className={on ? 'hc-tab hc-tab-active' : 'hc-tab'}
+            aria-current={on ? 'page' : undefined}
+          >
+            <NavIcon icon="plugin" />
+            <span>{pt.label}</span>
           </Link>
         )
       })}

@@ -81,8 +81,8 @@ export function LoginForm({
           className="hc-input"
           name="username"
           defaultValue={initialUsername}
-          placeholder="HC号或用户名"
-          aria-label="HC号或用户名"
+          placeholder="账号 ID（HC号）或昵称"
+          aria-label="账号 ID（HC号）或昵称"
           autoComplete="username"
           autoCapitalize="none"
           spellCheck={false}
@@ -104,7 +104,7 @@ export function LoginForm({
           {busy ? '登录中…' : '登录'}
         </button>
       </form>
-      <p className="hc-hint">HC号和用户名都可以登录。</p>
+      <p className="hc-hint">支持使用账号 ID（HC号）或昵称登录。</p>
       <p className="hc-hint">
         还没有账号？
         <Link className="hc-link" href="/register">

@@ -5,7 +5,7 @@ import { appendJsonl, readJson, readJsonl, withLock, writeJsonAtomic } from './s
 import { getMembership, loadMembers } from './communities'
 import { quoteExcerpt, QUOTE_EXCERPT_MAX } from './dm'
 import { isCommunityMediaUrl, MAX_CHAT_IMAGES, normaliseChatMedia } from './media-url'
-import type { DMMessage, MessageRef } from './types'
+import type { ChatPluginCard, DMMessage, MessageRef } from './types'
 
 type ChatMessage = DMMessage
 
@@ -64,6 +64,7 @@ export async function sendChatMessage(input: {
   /** Wire form: unknown, because it comes straight from JSON. Validated below. */
   media?: unknown
   quote?: MessageRef
+  card?: ChatPluginCard
 }): Promise<ChatMessage> {
   const body = input.body.trim()
   const media = normaliseChatMedia(input.media)
@@ -74,7 +75,7 @@ export async function sendChatMessage(input: {
   if (media.some((url) => !isCommunityMediaUrl(url, input.spaceId))) {
     throw new Error('invalid_media')
   }
-  if (!body && media.length === 0) throw new Error('empty_message')
+  if (!body && media.length === 0 && !input.card) throw new Error('empty_message')
   if (body.length > MAX_BODY) throw new Error('message_too_long')
   if (input.quote && input.quote.excerpt.length > QUOTE_EXCERPT_MAX) throw new Error('quote_too_long')
 
@@ -87,6 +88,13 @@ export async function sendChatMessage(input: {
   const message: ChatMessage = { id: id(), from: input.username, body, ts: Date.now() }
   if (media.length > 0) message.media = media
   if (input.quote) message.quote = input.quote
+  if (input.card && input.card.title.trim()) {
+    message.card = {
+      pluginId: input.card.pluginId,
+      title: input.card.title.trim().slice(0, 80),
+      summary: input.card.summary.trim().slice(0, 300),
+    }
+  }
   if (mentions.length > 0) message.mentions = mentions
 
   await appendJsonl(p.chatMessages(input.spaceId), message)

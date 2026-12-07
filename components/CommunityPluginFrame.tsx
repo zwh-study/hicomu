@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   PLUGIN_MESSAGE_CALL,
   PLUGIN_MESSAGE_CLOSE,
@@ -72,6 +73,15 @@ export interface PluginRuntimeErrorInfo {
   ts: number
 }
 
+interface PendingActionGate {
+  frame: HTMLIFrameElement
+  rid: number
+  method: 'chat.send' | 'dm.send'
+  params: Record<string, unknown>
+  body: string
+  recipients: string[]
+}
+
 /**
  * Runs one custom plugin in an opaque-origin iframe (`allow-scripts`, never `allow-same-origin`).
  *
@@ -107,7 +117,7 @@ export default function CommunityPluginFrame({
   title: string
   className?: string
   spaceId?: string
-  spaceKind?: SpaceKind
+  spaceKind?: SpaceKind | 'personal'
   pluginId?: string
   allowApi?: boolean
   mode?: PluginRenderMode
@@ -126,7 +136,11 @@ export default function CommunityPluginFrame({
   const frameRef = useRef<HTMLIFrameElement>(null)
   const initialConfigRef = useRef(instanceConfig)
   const [widgetHeight, setWidgetHeight] = useState<number>(defaultHeight)
+  const [bridgeReady, setBridgeReady] = useState(false)
   const [runtimeError, setRuntimeError] = useState<PluginRuntimeErrorInfo | null>(null)
+  const [pendingGate, setPendingGate] = useState<PendingActionGate | null>(null)
+  const [gateBusy, setGateBusy] = useState(false)
+  const [gateErr, setGateErr] = useState('')
   const windowRef = useRef({ start: 0, count: 0 })
   const inflightRef = useRef(0)
   const logSeqRef = useRef(0)
@@ -332,10 +346,42 @@ export default function CommunityPluginFrame({
         return
       }
 
+      // High-risk writes (`chat.send` / `dm.send`) MUST pause for explicit human confirmation
+      // in an unforgeable native host modal before minting a single-use Action Gate token.
+      if (method === 'chat.send' || method === 'dm.send') {
+        const msgBody = typeof params.body === 'string' ? params.body.trim() : ''
+        if (!msgBody) {
+          reply(frame, rid, { ok: false, error: '消息内容不能为空' })
+          return
+        }
+        const recipients =
+          method === 'dm.send'
+            ? [
+                ...new Set(
+                  (Array.isArray(params.to)
+                    ? params.to.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+                    : typeof params.to === 'string' && params.to.trim()
+                      ? [params.to.trim()]
+                      : []
+                  ).map((u) => u.trim()),
+                ),
+              ]
+            : []
+        if (method === 'dm.send' && recipients.length === 0) {
+          reply(frame, rid, { ok: false, error: '请至少指定一位接收人' })
+          return
+        }
+        setGateErr('')
+        setPendingGate({ frame, rid, method, params, body: msgBody, recipients })
+        return
+      }
+
       const callUrl =
-        spaceKind === 'explore'
-          ? `/api/explore/plugins/${encodeURIComponent(pluginId)}/call`
-          : `${spaceKind === 'home' ? '/api/homes' : '/api/communities'}/${encodeURIComponent(spaceId)}/plugins/${encodeURIComponent(pluginId)}/call`
+        spaceKind === 'personal'
+          ? `/api/me/personal-plugins/${encodeURIComponent(pluginId)}/call`
+          : spaceKind === 'explore'
+            ? `/api/explore/plugins/${encodeURIComponent(pluginId)}/call`
+            : `${spaceKind === 'home' ? '/api/homes' : '/api/communities'}/${encodeURIComponent(spaceId)}/plugins/${encodeURIComponent(pluginId)}/call`
       inflightRef.current += 1
       void (async () => {
         const logId = ++logSeqRef.current
@@ -365,8 +411,80 @@ export default function CommunityPluginFrame({
     }
 
     window.addEventListener('message', onMessage)
+    setBridgeReady(true)
     return () => window.removeEventListener('message', onMessage)
   }, [allowApi, mockHandler, mode, onClose, onRpcLog, onRuntimeError, pluginId, spaceId, spaceKind])
+
+  function cancelActionGate() {
+    if (!pendingGate || gateBusy) return
+    pendingGate.frame.contentWindow?.postMessage(
+      { __hez_plugin: PLUGIN_MESSAGE_RESULT, rid: pendingGate.rid, ok: false, error: '你取消了这次发送' },
+      '*',
+    )
+    setPendingGate(null)
+    setGateErr('')
+  }
+
+  async function confirmActionGate() {
+    if (!pendingGate || gateBusy || !spaceId || !pluginId) return
+    setGateBusy(true)
+    setGateErr('')
+    const { frame, rid, method, params } = pendingGate
+    try {
+      const gateRes = await fetch('/api/plugins/action-gate', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ spaceId, pluginId, method, params }),
+      })
+      const gateData = (await gateRes.json().catch(() => null)) as {
+        ok?: boolean
+        token?: string
+        message?: string
+      } | null
+      if (!gateRes.ok || !gateData?.ok || !gateData.token) {
+        setGateErr(gateData?.message || '确认令牌获取失败')
+        return
+      }
+
+      const callUrl =
+        spaceKind === 'personal'
+          ? `/api/me/personal-plugins/${encodeURIComponent(pluginId)}/call`
+          : spaceKind === 'explore'
+            ? `/api/explore/plugins/${encodeURIComponent(pluginId)}/call`
+            : `${spaceKind === 'home' ? '/api/homes' : '/api/communities'}/${encodeURIComponent(spaceId)}/plugins/${encodeURIComponent(pluginId)}/call`
+
+      const logId = ++logSeqRef.current
+      const res = await fetch(callUrl, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          method,
+          params: { ...params, _actionToken: gateData.token },
+        }),
+      })
+      const body = (await res.json().catch(() => null)) as Record<string, unknown> | null
+      if (res.ok && body?.ok === true) {
+        frame.contentWindow?.postMessage(
+          { __hez_plugin: PLUGIN_MESSAGE_RESULT, rid, ok: true, result: body.result },
+          '*',
+        )
+        onRpcLog?.({ id: logId, ts: Date.now(), method, params, ok: true, result: body.result })
+        setPendingGate(null)
+      } else {
+        const errMsg = typeof body?.error === 'string' ? body.error : '发送失败'
+        frame.contentWindow?.postMessage(
+          { __hez_plugin: PLUGIN_MESSAGE_RESULT, rid, ok: false, error: errMsg },
+          '*',
+        )
+        onRpcLog?.({ id: logId, ts: Date.now(), method, params, ok: false, error: errMsg })
+        setPendingGate(null)
+      }
+    } catch {
+      setGateErr('网络异常，请稍后再试')
+    } finally {
+      setGateBusy(false)
+    }
+  }
 
   const iframeStyle: React.CSSProperties | undefined =
     mode === 'widget'
@@ -393,12 +511,71 @@ export default function CommunityPluginFrame({
         className={className}
         style={iframeStyle}
         title={title}
-        srcDoc={srcDoc}
+        srcDoc={bridgeReady ? srcDoc : undefined}
         onLoad={pushTheme}
         // Opaque origin: never add `allow-same-origin`.
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"
       />
+      {pendingGate && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              className="hc-plib-modal-mask"
+              role="dialog"
+              aria-modal="true"
+              aria-label="确认插件敏感操作"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) cancelActionGate()
+              }}
+            >
+              <div className="hc-card hc-action-gate-card">
+                <div className="hc-action-gate-head">
+                  <strong>确认代表你发送消息</strong>
+                  <span className="hc-plib-ver">{title}</span>
+                </div>
+                <p className="hc-hint" style={{ margin: 0 }}>
+                  {pendingGate.method === 'chat.send'
+                    ? '该插件请求以你的身份在当前社区群聊发送以下内容：'
+                    : `该插件请求以你的身份向 ${pendingGate.recipients.length} 位用户发送以下私信：`}
+                </p>
+                {pendingGate.recipients.length > 0 ? (
+                  <div className="hc-action-gate-targets">
+                    {pendingGate.recipients.map((u) => (
+                      <span key={u} className="hc-plib-tag">
+                        @{u}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+                <pre className="hc-action-gate-body">{pendingGate.body}</pre>
+                {gateErr ? (
+                  <p className="hc-form-error" role="alert" style={{ margin: 0 }}>
+                    {gateErr}
+                  </p>
+                ) : null}
+                <div className="hc-plib-actions" style={{ justifyContent: 'flex-end', borderTop: 0, paddingTop: 0 }}>
+                  <button
+                    type="button"
+                    className="hc-text-button"
+                    disabled={gateBusy}
+                    onClick={cancelActionGate}
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    className="hc-button"
+                    disabled={gateBusy}
+                    onClick={() => void confirmActionGate()}
+                  >
+                    {gateBusy ? '发送中…' : '确认发送'}
+                  </button>
+                </div>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   )
 }

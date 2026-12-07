@@ -190,7 +190,19 @@ export interface SpaceManifest {
   contentOrder?: Partial<Record<'blog' | 'qa' | 'programs', string[]>>
 }
 
-export type Permission = 'members.read' | 'content.read' | 'content.write' | 'media.write' | 'members.admit'
+export type Permission =
+  | 'members.read'
+  | 'content.read'
+  | 'content.write'
+  | 'media.write'
+  | 'members.admit'
+  | 'blog.read'
+  | 'qa.read'
+  | 'chat.read'
+  | 'friends.read'
+  | 'chat.send'
+  | 'dm.send'
+  | 'visitor.write'
 
 export type PluginScope = 'home' | 'community' | 'personal' | 'both'
 
@@ -233,6 +245,11 @@ export type PluginSurface =
   | { type: 'space-backdrop'; interactive?: boolean }
   | { type: 'space-overlay'; trigger?: 'always' | 'hotkey' | 'button'; hotkey?: string; label?: string }
   | { type: 'theme-skin' }
+  | { type: 'shell-tab'; label: string }
+  | { type: 'shell-dock'; label?: string; defaultHeight?: number }
+  | { type: 'chat-tool'; label: string }
+  | { type: 'chat-card' }
+  | { type: 'content-addon'; target?: 'blog' | 'qa' | 'both' }
   | { type: 'join' }
   | { type: 'settings' }
 
@@ -421,6 +438,12 @@ export interface MessageRef {
   excerpt: string
 }
 
+export interface ChatPluginCard {
+  pluginId: string
+  title: string
+  summary: string
+}
+
 export interface DMMessage {
   id: string
   from: string
@@ -436,6 +459,8 @@ export interface DMMessage {
   forward?: { from: string }
   /** Usernames mentioned with @ (group chat only; DMs never set this). */
   mentions?: string[]
+  /** Optional structured plugin card (`chat-card`) attached by a plugin via Action Gate. */
+  card?: ChatPluginCard
 }
 
 export interface DMThread {

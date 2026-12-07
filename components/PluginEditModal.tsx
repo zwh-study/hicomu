@@ -57,6 +57,10 @@ const SURFACE_OPTIONS: Array<{ key: PluginSurfaceKind; label: string }> = [
   { key: 'space-backdrop', label: '动态背景' },
   { key: 'space-overlay', label: '浮层彩蛋' },
   { key: 'page', label: '独立页面' },
+  { key: 'shell-dock', label: '全局挂件' },
+  { key: 'shell-tab', label: '全局导航' },
+  { key: 'chat-tool', label: '聊天工具' },
+  { key: 'content-addon', label: '内容附加' },
 ]
 
 const SPACE_KIND_LABELS: Record<string, string> = {
@@ -122,6 +126,10 @@ function extractSurfaceKinds(surfaces: Array<{ type: string }>): PluginSurfaceKi
     else if (s.type === 'space-overlay') out.add('space-overlay')
     else if (s.type === 'home-widget' || s.type === 'home-module') out.add('home-widget')
     else if (s.type === 'nav') out.add('page')
+    else if (s.type === 'shell-dock') out.add('shell-dock')
+    else if (s.type === 'shell-tab') out.add('shell-tab')
+    else if (s.type === 'chat-tool') out.add('chat-tool')
+    else if (s.type === 'content-addon') out.add('content-addon')
   }
   if (out.size === 0) out.add('home-widget')
   return [...out]
@@ -552,6 +560,22 @@ export function PluginEditModal({
                   实时预览
                 </button>
               </div>
+            ) : null}
+            {ready && !isCreate && data ? (
+              <button
+                type="button"
+                className="hc-text-button"
+                onClick={() => {
+                  onClose()
+                  window.dispatchEvent(
+                    new CustomEvent('hicomu:open-creator', {
+                      detail: { pluginId: data.pluginId, pluginName: data.name },
+                    }),
+                  )
+                }}
+              >
+                ✦ AI 协助修改
+              </button>
             ) : null}
             <button type="button" className="hc-text-button" disabled={busy} onClick={onClose}>
               关闭 ✕

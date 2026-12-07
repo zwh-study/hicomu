@@ -4,7 +4,10 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import type { Space, CommunityRole, Prefs, PublicUser } from '@/lib/types'
+import type { ResolvedPersonalDock, ResolvedPersonalTab } from '@/lib/personal-plugins'
 import { installImageRescue } from '@/lib/image-rescue'
+import CommunityPluginFrame from './CommunityPluginFrame'
+import { GlobalCreatorDialog, type CreatorEditableSpace } from './GlobalCreatorDialog'
 import { Avatar } from './Avatar'
 import { BottomTabs } from './BottomTabs'
 import { SideNav } from './SideNav'
@@ -47,7 +50,12 @@ export function Shell({
   prefs,
   selectedSpaceId,
   exploreSpace = null,
+  homeSpace = null,
+  isSiteAdmin = false,
+  siteAiDefault = { configured: false },
   unreadMessages = 0,
+  personalTabs = [],
+  personalDocks = [],
   children,
 }: {
   user: PublicUser | null
@@ -59,8 +67,18 @@ export function Shell({
   selectedSpaceId?: string | null
   /** The site explore Space; `/explore` wears its colours instead of the last community's. */
   exploreSpace?: Space | null
+  /** User's personal home Space when created. */
+  homeSpace?: Space | null
+  /** Whether the signed-in user is a site admin (can edit `/explore`). */
+  isSiteAdmin?: boolean
+  /** Server-configured default AI summary. */
+  siteAiDefault?: { configured: boolean; providerId?: string; model?: string }
   /** Unread conversations/messages (excluding muted) for the nav badge. */
   unreadMessages?: number
+  /** User-pinned `shell-tab` personal navigation tabs. */
+  personalTabs?: ResolvedPersonalTab[]
+  /** User-pinned `shell-dock` persistent floating widgets across all pages. */
+  personalDocks?: ResolvedPersonalDock[]
   children: React.ReactNode
 }) {
   const pathname = usePathname() || ''
@@ -79,6 +97,12 @@ export function Shell({
   const knownCommunityIdsRef = useRef(knownCommunityIdsKey)
   knownCommunityIdsRef.current = knownCommunityIdsKey
   const lastRefreshKeyRef = useRef('')
+  const [openDockId, setOpenDockId] = useState<string | null>(null)
+  const pendingOpenDockPluginRef = useRef<string | null>(null)
+  const [creatorMode, setCreatorMode] = useState(false)
+  const [creatorOpen, setCreatorOpen] = useState(true)
+  const [creatorBusy, setCreatorBusy] = useState(false)
+  const [creatorFocus, setCreatorFocus] = useState<{ id: string; name: string } | null>(null)
   const [toneVeil, setToneVeil] = useState<{
     dir: 'dark-to-light' | 'light-to-dark'
     seq: number
@@ -87,6 +111,89 @@ export function Shell({
   // 图片兜底（见 lib/image-rescue.ts）：有些内嵌壳只拦 <img>，fetch 仍通。
   // 挂在壳上而不是每个组件里 —— 头像、动态图、聊天图都是裸 <img>，一处覆盖全部。
   useEffect(() => installImageRescue(), [])
+
+  // Hydrate persisted Creation Mode & listen for cross-component open requests.
+  useEffect(() => {
+    if (!user) return
+    try {
+      if (localStorage.getItem('hicomu-creator-mode') === '1') {
+        setCreatorMode(true)
+      }
+    } catch {
+      // Ignore storage errors.
+    }
+    const onOpenCreator = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ pluginId?: string; pluginName?: string }>).detail
+      setCreatorMode(true)
+      setCreatorOpen(true)
+      try {
+        localStorage.setItem('hicomu-creator-mode', '1')
+      } catch {
+        // Ignore storage errors.
+      }
+      if (detail?.pluginId && detail?.pluginName) {
+        setCreatorFocus({ id: detail.pluginId, name: detail.pluginName })
+      }
+    }
+    window.addEventListener('hicomu:open-creator', onOpenCreator)
+    return () => window.removeEventListener('hicomu:open-creator', onOpenCreator)
+  }, [user])
+
+  // Auto-open newly mounted dock once router.refresh() brings it into personalDocks.
+  useEffect(() => {
+    const pendingPluginId = pendingOpenDockPluginRef.current
+    if (!pendingPluginId) return
+    const found = personalDocks.find((d) => d.pluginId === pendingPluginId)
+    if (found) {
+      setOpenDockId(found.id)
+      pendingOpenDockPluginRef.current = null
+    }
+  }, [personalDocks])
+
+  function toggleCreatorMode() {
+    if (creatorMode && !creatorOpen) {
+      setCreatorOpen(true)
+      return
+    }
+    setCreatorMode((prev) => {
+      const next = !prev
+      if (next) setCreatorOpen(true)
+      try {
+        localStorage.setItem('hicomu-creator-mode', next ? '1' : '0')
+      } catch {
+        // Ignore storage errors.
+      }
+      return next
+    })
+  }
+
+  function openDockByPluginId(pluginId: string) {
+    const found = personalDocks.find((d) => d.pluginId === pluginId)
+    if (found) {
+      setOpenDockId(found.id)
+    } else {
+      pendingOpenDockPluginRef.current = pluginId
+    }
+  }
+
+  // Derive editable current space from URL for context-aware Creation Mode.
+  let editableSpace: CreatorEditableSpace | null = null
+  if (user) {
+    const commMatch = /^\/c\/([^/]+)/.exec(pathname)
+    if (commMatch) {
+      const c = communities.find((x) => x.slug === commMatch[1])
+      if (c && (roles[c.id] === 'owner' || roles[c.id] === 'admin')) {
+        editableSpace = { id: c.id, name: c.name, kind: 'community' }
+      }
+    } else if (/^\/h\/([^/]+)/.test(pathname) && homeSpace) {
+      const hSlug = /^\/h\/([^/]+)/.exec(pathname)?.[1]
+      if (hSlug === homeSpace.slug || hSlug === user.username) {
+        editableSpace = { id: homeSpace.id, name: homeSpace.name, kind: 'home' }
+      }
+    } else if (pathname.startsWith('/explore') && isSiteAdmin && exploreSpace) {
+      editableSpace = { id: exploreSpace.id, name: exploreSpace.name, kind: 'explore' }
+    }
+  }
 
   // Single global source of truth for smooth cross-tone transitions across ALL pages
   // (dark home <-> light /me <-> light community <-> dark community), avoiding stale
@@ -219,8 +326,10 @@ export function Shell({
           communities={communities}
           roles={roles}
           routes={routes}
+          signedIn={Boolean(user)}
           showExplore={prefs.explore}
           unreadMessages={liveUnread}
+          personalTabs={personalTabs}
         />
         <div className="hc-col">
           <header className="hc-topbar">
@@ -234,16 +343,29 @@ export function Shell({
               )}
             </span>
             {user ? (
-              <Link className="hc-user" href={`/h/${user.username}`} aria-label="进入我的家">
-                <Avatar
-                  className="hc-topbar-avatar"
-                  name={user.displayName}
-                  color={user.avatarColor}
-                  image={user.avatarImage}
-                  size={24}
-                />
-                {user.displayName}
-              </Link>
+              <div className="hc-topbar-right">
+                <button
+                  type="button"
+                  className={`hc-creator-toggle${creatorMode ? ' hc-creator-toggle-active' : ''}`}
+                  onClick={toggleCreatorMode}
+                  title="开启 AI 创作助手，装扮当前空间或生成小组件"
+                >
+                  {creatorBusy && (!creatorMode || !creatorOpen) ? (
+                    <span className="hc-aibar-dot" aria-hidden="true" style={{ marginRight: 5 }} />
+                  ) : null}
+                  {creatorBusy && (!creatorMode || !creatorOpen) ? '✦ 创作中…' : '✦ 创作模式'}
+                </button>
+                <Link className="hc-user" href={`/h/${user.username}`} aria-label="进入我的家">
+                  <Avatar
+                    className="hc-topbar-avatar"
+                    name={user.displayName}
+                    color={user.avatarColor}
+                    image={user.avatarImage}
+                    size={24}
+                  />
+                  {user.displayName}
+                </Link>
+              </div>
             ) : (
               <span className="hc-user hc-user-guest">
                 <Link href="/login">登录</Link>
@@ -252,9 +374,83 @@ export function Shell({
             )}
           </header>
           <main className="hc-main">{children}</main>
-          <BottomTabs showExplore={prefs.explore} unreadMessages={liveUnread} />
+          <BottomTabs
+            signedIn={Boolean(user)}
+            showExplore={prefs.explore}
+            unreadMessages={liveUnread}
+            personalTabs={personalTabs}
+          />
         </div>
       </div>
+      {user && personalDocks.length > 0 ? (
+        <div className="hc-shell-dock-wrap" aria-label="个人常驻挂件">
+          {personalDocks.map((dock) => {
+            const isOpen = openDockId === dock.id
+            return (
+              <div key={dock.id} className="hc-shell-dock-item">
+                {isOpen ? (
+                  <div className="hc-card hc-shell-dock-drawer" role="region" aria-label={dock.label}>
+                    <div className="hc-shell-dock-head">
+                      <strong>{dock.label}</strong>
+                      <button
+                        type="button"
+                        className="hc-text-button"
+                        onClick={() => setOpenDockId(null)}
+                      >
+                        收起 ✕
+                      </button>
+                    </div>
+                    <CommunityPluginFrame
+                      html={dock.code}
+                      title={dock.label}
+                      spaceId={`personal:${user.username}`}
+                      spaceKind="personal"
+                      pluginId={dock.pluginId}
+                      mode="widget"
+                      defaultHeight={dock.defaultHeight}
+                      libSources={dock.libSources}
+                      embedDomains={dock.embedDomains}
+                      instanceConfig={dock.config}
+                    />
+                  </div>
+                ) : null}
+                <button
+                  type="button"
+                  className={`hc-layer-pill${isOpen ? ' hc-layer-pill-active' : ''}`}
+                  onClick={() => setOpenDockId(isOpen ? null : dock.id)}
+                >
+                  {dock.label}
+                </button>
+              </div>
+            )
+          })}
+        </div>
+      ) : null}
+      {user ? (
+        <GlobalCreatorDialog
+          active={creatorMode}
+          open={creatorOpen}
+          pathname={pathname}
+          editableSpace={editableSpace}
+          homeSpaceId={homeSpace?.id ?? null}
+          isSiteAdmin={isSiteAdmin}
+          siteAiDefault={siteAiDefault}
+          focusedPlugin={creatorFocus}
+          onFocusPlugin={setCreatorFocus}
+          onOpenDockByPluginId={openDockByPluginId}
+          onBusyChange={setCreatorBusy}
+          onExpand={() => setCreatorOpen(true)}
+          onMinimize={() => setCreatorOpen(false)}
+          onExitCreatorMode={() => {
+            setCreatorMode(false)
+            try {
+              localStorage.setItem('hicomu-creator-mode', '0')
+            } catch {
+              // Ignore storage errors.
+            }
+          }}
+        />
+      ) : null}
     </div>
   )
 }

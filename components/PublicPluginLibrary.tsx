@@ -3,7 +3,11 @@
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { defaultConfigFromSchema, type PluginSurfaceKind } from '@/lib/community-plugin-shared'
+import {
+  PLUGIN_PERMISSION_LABELS,
+  defaultConfigFromSchema,
+  type PluginSurfaceKind,
+} from '@/lib/community-plugin-shared'
 import type { PluginRenderMode } from '@/lib/plugin-runtime'
 import CommunityPluginFrame from './CommunityPluginFrame'
 import { PluginEditModal } from './PluginEditModal'
@@ -75,12 +79,7 @@ const SURFACE_LABELS: Record<string, string> = {
   page: '独立页面',
 }
 
-const PERMISSION_LABELS: Record<string, string> = {
-  'members.read': '读取成员目录',
-  'content.read': '读取本插件内容',
-  'content.write': '写入本插件内容',
-  'media.write': '上传媒体',
-}
+const PERMISSION_LABELS = PLUGIN_PERMISSION_LABELS
 
 const SPACE_KIND_LABELS: Record<string, string> = {
   home: '家',
@@ -108,6 +107,8 @@ export function PublicPluginLibrary({
   publicPlugins,
   authoredPlugins: initialAuthored,
   spaces: initialSpaces,
+  personalTabIds: initialPersonalTabIds = [],
+  personalDockIds: initialPersonalDockIds = [],
 }: {
   signedIn: boolean
   isSiteAdmin: boolean
@@ -115,6 +116,8 @@ export function PublicPluginLibrary({
   publicPlugins: PublicPluginItem[]
   authoredPlugins: AuthoredPluginItem[]
   spaces: ManageableSpaceItem[]
+  personalTabIds?: string[]
+  personalDockIds?: string[]
 }) {
   const router = useRouter()
   const [tab, setTab] = useState<'public' | 'mine'>(initialTab)
@@ -126,6 +129,9 @@ export function PublicPluginLibrary({
   const [selectedSpaceId, setSelectedSpaceId] = useState<string>(initialSpaces[0]?.id ?? '')
   const [publicList, setPublicList] = useState<PublicPluginItem[]>(publicPlugins)
   const [authored, setAuthored] = useState<AuthoredPluginItem[]>(initialAuthored)
+  const [personalTabIds, setPersonalTabIds] = useState<string[]>(initialPersonalTabIds)
+  const [personalDockIds, setPersonalDockIds] = useState<string[]>(initialPersonalDockIds)
+  const [expandedCardId, setExpandedCardId] = useState<string | null>(null)
   // `undefined` = closed, `null` = create new plugin, `string` = edit existing pluginId
   const [editingPluginId, setEditingPluginId] = useState<string | null | undefined>(undefined)
 
@@ -335,6 +341,45 @@ export function PublicPluginLibrary({
     }
   }
 
+  async function togglePersonalMount(pluginId: string, name: string, kind: 'tab' | 'dock') {
+    const active = kind === 'tab' ? personalTabIds.includes(pluginId) : personalDockIds.includes(pluginId)
+    setBusyKey(`personal:${kind}:${pluginId}`)
+    setNotice(null)
+    try {
+      const res = await fetch('/api/me/personal-plugins', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          action: active ? 'remove' : 'add',
+          kind,
+          pluginId,
+          label: name.slice(0, 16),
+        }),
+      })
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string }
+      if (!res.ok || !data.ok) {
+        setNotice({ kind: 'err', text: data.message || '操作失败，请稍后再试' })
+        return
+      }
+      if (kind === 'tab') {
+        setPersonalTabIds((prev) => (active ? prev.filter((id) => id !== pluginId) : [...prev, pluginId]))
+      } else {
+        setPersonalDockIds((prev) => (active ? prev.filter((id) => id !== pluginId) : [...prev, pluginId]))
+      }
+      setNotice({
+        kind: 'ok',
+        text: active
+          ? `已取消「${name}」的${kind === 'tab' ? '主导航固定' : '全局常驻挂件'}`
+          : `已将「${name}」${kind === 'tab' ? '固定到主导航' : '设为全局常驻挂件（右下/左下悬浮）'}`,
+      })
+      router.refresh()
+    } catch {
+      setNotice({ kind: 'err', text: '网络异常，操作失败' })
+    } finally {
+      setBusyKey('')
+    }
+  }
+
   const previewPluginMeta = previewPluginId
     ? publicList.find((p) => p.id === previewPluginId) ?? null
     : null
@@ -402,7 +447,7 @@ export function PublicPluginLibrary({
 
             {signedIn && spaces.length > 0 ? (
               <label className="hc-plib-target">
-                <span>目标空间</span>
+                <span>安装到</span>
                 <select
                   className="hc-input"
                   value={selectedSpace?.id ?? ''}
@@ -531,27 +576,69 @@ export function PublicPluginLibrary({
                                 ? '应用中…'
                                 : isInstalled
                                   ? '再次应用'
-                                  : '装到目标空间'}
+                                  : '一键安装'}
                             </button>
                           )}
 
                           <button
                             type="button"
                             className="hc-text-button"
-                            disabled={Boolean(busyKey)}
-                            onClick={() => void forkToSelectedSpace(plugin)}
+                            style={{ marginLeft: 'auto' }}
+                            aria-expanded={expandedCardId === plugin.id}
+                            onClick={() =>
+                              setExpandedCardId((prev) => (prev === plugin.id ? null : plugin.id))
+                            }
                           >
-                            {isForking ? '复制中…' : '复制改写'}
+                            {expandedCardId === plugin.id ? '收起 ▴' : '更多 ▾'}
                           </button>
 
-                          {plugin.canEdit ? (
-                            <button
-                              type="button"
-                              className="hc-text-button"
-                              onClick={() => setEditingPluginId(plugin.id)}
+                          {expandedCardId === plugin.id ? (
+                            <div
+                              style={{
+                                display: 'flex',
+                                flexWrap: 'wrap',
+                                gap: 8,
+                                width: '100%',
+                                paddingTop: 6,
+                                borderTop: '1px dashed var(--hc-border)',
+                              }}
                             >
-                              编辑
-                            </button>
+                              <button
+                                type="button"
+                                className="hc-text-button"
+                                disabled={Boolean(busyKey)}
+                                onClick={() => void forkToSelectedSpace(plugin)}
+                              >
+                                {isForking ? '复制中…' : '基于此修改'}
+                              </button>
+
+                              {plugin.canEdit ? (
+                                <button
+                                  type="button"
+                                  className="hc-text-button"
+                                  onClick={() => setEditingPluginId(plugin.id)}
+                                >
+                                  编辑
+                                </button>
+                              ) : null}
+
+                              <button
+                                type="button"
+                                className="hc-text-button"
+                                disabled={Boolean(busyKey)}
+                                onClick={() => void togglePersonalMount(plugin.id, plugin.name, 'dock')}
+                              >
+                                {personalDockIds.includes(plugin.id) ? '取消底栏常驻' : '设为底栏常驻'}
+                              </button>
+                              <button
+                                type="button"
+                                className="hc-text-button"
+                                disabled={Boolean(busyKey)}
+                                onClick={() => void togglePersonalMount(plugin.id, plugin.name, 'tab')}
+                              >
+                                {personalTabIds.includes(plugin.id) ? '取消侧栏固定' : '固定到侧栏'}
+                              </button>
+                            </div>
                           ) : null}
                         </>
                       ) : !signedIn ? (
@@ -571,15 +658,24 @@ export function PublicPluginLibrary({
           {spaces.length > 0 ? (
             <div className="hc-plib-filter-row" style={{ marginBottom: 10 }}>
               <span className="hc-hint" style={{ margin: 0 }}>
-                在这里新建、编辑或将你的空间插件分享到公共插件库。
+                在这里新建、编辑，或开启全局创作模式让 AI 帮你打造插件。
               </span>
-              <button
-                type="button"
-                className="hc-button hc-button-sm"
-                onClick={() => setEditingPluginId(null)}
-              >
-                + 新建插件
-              </button>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="hc-button hc-button-secondary hc-button-sm"
+                  onClick={() => window.dispatchEvent(new CustomEvent('hicomu:open-creator'))}
+                >
+                  ✦ AI 创作模式
+                </button>
+                <button
+                  type="button"
+                  className="hc-button hc-button-sm"
+                  onClick={() => setEditingPluginId(null)}
+                >
+                  + 新建插件
+                </button>
+              </div>
             </div>
           ) : null}
 
@@ -667,6 +763,19 @@ export function PublicPluginLibrary({
                         onClick={() => setEditingPluginId(item.id)}
                       >
                         编辑
+                      </button>
+                      <button
+                        type="button"
+                        className="hc-text-button"
+                        onClick={() =>
+                          window.dispatchEvent(
+                            new CustomEvent('hicomu:open-creator', {
+                              detail: { pluginId: item.id, pluginName: item.name },
+                            }),
+                          )
+                        }
+                      >
+                        ✦ AI 改
                       </button>
                       <Link className="hc-text-button" href={item.originStudioUrl}>
                         去空间装扮

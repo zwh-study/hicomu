@@ -38,8 +38,11 @@ export function SpaceHeader({
   const avatarName = isHome ? ownerName : space.name
   const avatarColor = isHome ? owner?.avatarColor : space.theme.primary
   const avatarImage = isHome ? owner?.avatarImage : space.avatarImage
+  const visibilityText = HOME_VISIBILITY[space.visibility] ?? space.visibility
   const subtitle = isHome
-    ? `${ownerName} 的家 · ${HOME_VISIBILITY[space.visibility] ?? space.visibility}`
+    ? space.name === `${ownerName} 的家`
+      ? `个人主页 · ${visibilityText}`
+      : `${ownerName} 的家 · ${visibilityText}`
     : `${memberCount} 位成员`
   const intro = config.showIntro ? space.intro.trim() : ''
 

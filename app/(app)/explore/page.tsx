@@ -138,6 +138,7 @@ export default async function ExplorePage() {
       {space.intro ? <p className="hc-hint">{space.intro}</p> : null}
       {!user ? (
         <p className="hc-hint">
+          当前为免登录浏览模式，
           <Link className="hc-link" href="/login">
             登录
           </Link>
@@ -145,7 +146,7 @@ export default async function ExplorePage() {
           <Link className="hc-link" href="/register">
             注册
           </Link>
-          后可以进入社区参与。
+          后可加入社区参与互动。
         </p>
       ) : null}
       <PortalModules

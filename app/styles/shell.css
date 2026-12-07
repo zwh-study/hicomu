@@ -65,6 +65,7 @@
 }
 .hc-user:hover { background: var(--hc-hover); color: var(--hc-text); }
 .hc-user:focus-visible { outline: 2px solid var(--hc-primary); outline-offset: 2px; }
+.hc-topbar-right .hc-user { max-width: min(220px, 44vw); }
 
 .hc-user-guest { gap: 10px; padding: 2px 4px; }
 .hc-user-guest:hover { background: none; }

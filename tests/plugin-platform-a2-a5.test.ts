@@ -19,6 +19,7 @@ import {
 import { GET as authoringGetPluginRoute } from '../app/api/authoring/plugins/[pluginId]/route'
 import { POST as authoringDeployRoute } from '../app/api/authoring/spaces/[spaceId]/deploy/route'
 import { POST as authoringRollbackRoute } from '../app/api/authoring/plugins/[pluginId]/rollback/route'
+import { POST as remoteMcpRoute } from '../app/api/mcp/route'
 import { p } from '../lib/paths'
 
 let dir: string
@@ -325,5 +326,69 @@ describe('Phase A2–A5: AI presets, PAT auth, Authoring API & MCP Server', () =
     const newWidget = crossApplied.portal.modules.find((m) => m.mode === 'widget')
     expect(newWidget).toBeTruthy()
     expect(newWidget!.pluginId).not.toBe(homeWidgetId)
+  })
+
+  it('serves remote Streamable HTTP MCP (/api/mcp) with PAT auth, upsert, and patch', async () => {
+    const minted = await createPat({ username: 'alice', name: 'Remote MCP' })
+    const home = await createHome({ owner: 'alice', name: 'Alice Remote Home' })
+
+    const mcpCall = async (payload: Record<string, unknown>) => {
+      const res = await remoteMcpRoute(
+        new Request('http://localhost/api/mcp', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: `Bearer ${minted.token}`,
+          },
+          body: JSON.stringify(payload),
+        }),
+      )
+      expect(res.status).toBe(200)
+      return (await res.json()) as { result: Record<string, unknown> }
+    }
+
+    const init = await mcpCall({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })
+    expect((init.result.serverInfo as { name: string }).name).toBe('hicomu-plugin-mcp')
+
+    const tools = await mcpCall({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })
+    const toolNames = (tools.result.tools as Array<{ name: string }>).map((t) => t.name)
+    expect(toolNames).toContain('hicomu_upsert_plugin')
+    expect(toolNames).toContain('hicomu_patch_plugin')
+
+    const upsert = await mcpCall({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: {
+        name: 'hicomu_upsert_plugin',
+        arguments: {
+          spaceId: home.id,
+          name: '远程测试挂件',
+          surfaceKinds: ['shell-dock'],
+          code: '<div>hello v1</div>',
+        },
+      },
+    })
+    const upsertBody = JSON.parse(
+      ((upsert.result.content as Array<{ text: string }>)[0]?.text ?? '{}'),
+    ) as { pluginId: string }
+    expect(upsertBody.pluginId).toMatch(/^cp-/)
+
+    const patch = await mcpCall({
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'tools/call',
+      params: {
+        name: 'hicomu_patch_plugin',
+        arguments: {
+          pluginId: upsertBody.pluginId,
+          edits: [{ find: 'hello v1', replace: 'hello v2' }],
+        },
+      },
+    })
+    const patchBody = JSON.parse(
+      ((patch.result.content as Array<{ text: string }>)[0]?.text ?? '{}'),
+    ) as { appliedCount: number }
+    expect(patchBody.appliedCount).toBe(1)
   })
 })

@@ -11,10 +11,13 @@ import { buildHiComuSdkGuide, type AiChatMessage } from './ai-plugin-gen'
 import { findAiPreset, isValidAiBaseUrl, type AiProtocol } from './ai-presets'
 import {
   effectivePublishTier,
+  getCommunityPluginCode,
   getCommunityPluginRecord,
+  latestSubmittedVersion,
   saveAuthorPlugin,
 } from './community-plugins'
 import { installPlugin, loadCommunityManifest, loadSpacePluginRuntimes, upgradePlugin } from './plugins/host'
+import { loadPersonalPlugins, savePersonalPlugins } from './personal-plugins'
 import { loadEditablePortal, savePortalConfig } from './portal'
 import { makeModule } from './portal-modules'
 import type {
@@ -47,6 +50,8 @@ export interface SpaceAgentContext {
   space: Space
   actor: string
   portal: PortalConfig
+  mode?: 'space' | 'personal'
+  currentPath?: string
   focusedPlugin?: {
     id: string
     name: string
@@ -116,9 +121,33 @@ export type SpaceAgentAction =
       type: 'remove_module'
       moduleId: string
     }
+  | {
+      type: 'upsert_personal_plugin'
+      pluginId?: string
+      name: string
+      description?: string
+      icon?: string
+      surface: 'shell-dock' | 'shell-tab' | 'chat-tool' | 'content-addon'
+      mountLabel?: string
+      defaultHeight?: number
+      autoMount?: boolean
+      libs?: unknown
+      embedDomains?: unknown
+      permissions?: unknown
+      configSchema?: unknown
+      code: string
+    }
+  | {
+      type: 'patch_plugin'
+      pluginId?: string
+      name?: string
+      description?: string
+      edits: Array<{ find: string; replace: string }>
+    }
 
 export interface ParsedSpaceAgentPlan {
   summary: string
+  nextSteps?: string[]
   actions: SpaceAgentAction[]
 }
 
@@ -149,6 +178,73 @@ export function resolveAiConnection(input: SpaceAgentConfig): {
 }
 
 function buildSpaceAgentSystemPrompt(ctx: SpaceAgentContext): string {
+  if (ctx.mode === 'personal') {
+    return `你是 HiComu 的全局创作助手。用户正在全站范围内开启了「创作模式」（当前所在页面：${ctx.currentPath || '/'}），希望你直接为他打造或修改**个人全局插件**，让他在使用整个 HiComu 的过程中都能随时调用。
+
+${buildHiComuSdkGuide()}
+
+## 个人全局插件形态（按需选择最合适的一种）
+- \`shell-dock\`：全局常驻悬浮挂件（所有页面左下角一键呼出，适合番茄钟、灵感便签、音乐播放器、个人待办、快捷计算器等）
+- \`shell-tab\`：全局独立导航页（固定在主导航栏，点击进入完整工作台，适合统计看板、私人工具集、笔记本等）
+- \`chat-tool\`：聊天工具（出现在聊天室输入框上方，可用 \`hic.chat.send({ text, card })\` 发送投票/签到/日程等结构化卡片）
+- \`content-addon\`：内容附加（显示在文章/问答详情页下方，可用 \`hic.blog.get()\` / \`hic.qa.get()\` 做阅读辅助、总结或私人笔记）
+
+${
+  ctx.focusedPlugin
+    ? `## 当前聚焦的插件（优先在此基础上迭代修改）
+- id=${ctx.focusedPlugin.id}, name=${ctx.focusedPlugin.name}
+- configSchema: ${JSON.stringify(ctx.focusedPlugin.configSchema)}
+- 现有源码:
+\`\`\`html
+${ctx.focusedPlugin.code.slice(0, 24000)}
+\`\`\`
+`
+    : ''
+}
+## 返回格式（严格遵守）
+只返回一个合法 JSON 对象（可包裹在 \`\`\`json ... \`\`\` 中）：
+{
+  "summary": "用 1 句自然、简洁的中文告诉用户你创建或修改了什么全局插件",
+  "nextSteps": ["+ 可选：建议用户下一步扩展的功能1（<=16字）", "+ 可选：建议扩展的功能2"],
+  "actions": [
+    ${
+      ctx.focusedPlugin
+        ? `// 若只是修复小 bug 或微调局部样式/逻辑，优先使用 patch_plugin 做局部精确替换，不要重写整份代码：
+    {
+      "type": "patch_plugin",
+      "pluginId": "${ctx.focusedPlugin.id}",
+      "edits": [
+        { "find": "原代码中需要替换的精确片段（含足够上下文以保证唯一）", "replace": "修改后的代码片段" }
+      ]
+    },
+    // 或者在需要大幅重构/新建时使用：`
+        : ''
+    }
+    {
+      "type": "upsert_personal_plugin",
+      "pluginId": "若要修改已有自定义插件请填其 cp-... id，新建则省略",
+      "name": "简短名称（<=20字）",
+      "description": "一句话说明",
+      "icon": "从 ${COMMUNITY_PLUGIN_ICONS.join('|')} 中选一个",
+      "surface": "shell-dock", // "shell-dock" | "shell-tab" | "chat-tool" | "content-addon"
+      "mountLabel": "导航或挂件按钮上的简短名称（<=10字）",
+      "defaultHeight": 260, // shell-dock 默认高度（140~440）
+      "autoMount": true,
+      "libs": [], // 用 Three.js 填 ["three"]，且脚本内务必检测 window.THREE 不存在时优雅降级
+      "embedDomains": [],
+      "permissions": [], // 仅按需从 ${COMMUNITY_PLUGIN_PERMISSIONS.join('|')} 中选
+      "configSchema": { "type": "object", "properties": { ... } },
+      "code": "完整可运行的 <!doctype html>... 单文件代码（个人数据请优先使用 hic.store.get/set，并传入 { scope: 'personal' } 或直接调用 hic.store）"
+    }
+  ]
+}
+
+准则：
+1. 界面克制优雅，默认使用 \`var(--hc-*)\` 令牌自然融入用户当前的亮/暗主题。
+2. 任何单文件插件代码必须高质量、零语法错误、无外部 CDN、且在窄抽屉（320px 宽）和宽屏下都自适应良好。
+3. 遇到较大项目（如游戏、复杂工具、多模块应用）时，**先做一个精简可运行的核心骨架**（让用户尽快看到成品跑起来），不要一次性写几百行庞杂代码；同时在 \`nextSteps\` 中给出 2~3 个简短的下一步扩展建议，方便用户分步增量叠加。`
+  }
+
   const modulesSummary = ctx.portal.modules.map((m, i) => ({
     index: i,
     id: m.id,
@@ -252,14 +348,28 @@ ${ctx.focusedPlugin.code.slice(0, 24000)}
     { "type": "update_module", "moduleId": "目标模块 id", "title": "新标题", "config": { ... } },
 
     // 7) 删除某个模块
-    { "type": "remove_module", "moduleId": "目标模块 id" }
+    { "type": "remove_module", "moduleId": "目标模块 id" }${
+      ctx.focusedPlugin
+        ? `,
+
+    // 8) 针对当前聚焦插件做局部精确修补（修小 bug、改局部样式/文案时优先使用，无需重写整份源码）
+    {
+      "type": "patch_plugin",
+      "pluginId": "${ctx.focusedPlugin.id}",
+      "edits": [
+        { "find": "原代码中需要替换的精确片段", "replace": "修改后的代码片段" }
+      ]
+    }`
+        : ''
+    }
   ]
 }
 
 准则：
 1. 界面克制优雅，默认使用 \`var(--hc-*)\` 令牌自然融入页面，不要堆砌花哨无关装饰。
 2. 任何单文件插件代码必须高质量、零语法错误、无外部 CDN、且响应 \`hic.config.get()\` 和 \`hic.config.onChange\`。
-3. 如果用户只要求改外观（如背景色、渐变、毛玻璃、圆角、字体），优先用轻量秒生效的 \`update_skin\`，不要小题大做写 iframe。`
+3. 如果用户只要求改外观（如背景色、渐变、毛玻璃、圆角、字体），优先用轻量秒生效的 \`update_skin\`，不要小题大做写 iframe。
+4. 遇到较大项目（如游戏、复杂应用）时，先做精简可运行的核心骨架，并在 JSON 顶层可选附带 \`"nextSteps": ["+ 扩展功能1", "+ 扩展功能2"]\`，方便用户分步叠加。`
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -288,24 +398,39 @@ function extractJsonObject(rawText: string): Record<string, unknown> | null {
   return null
 }
 
-export function parseSpaceAgentPlan(rawText: string): ParsedSpaceAgentPlan {
+export function parseSpaceAgentPlan(
+  rawText: string,
+  mode: 'space' | 'personal' = 'space',
+): ParsedSpaceAgentPlan {
   const obj = extractJsonObject(rawText)
   if (!obj) {
     // Graceful fallback if the model returned a raw HTML document directly
     const htmlMatch = /```html\s*([\s\S]*?)```/i.exec(rawText)
     if (htmlMatch && htmlMatch[1].trim()) {
       return {
-        summary: '已为页面生成并添加了自定义模块。',
+        summary: mode === 'personal' ? '已为你生成并挂载个人全局插件。' : '已为页面生成并添加了自定义模块。',
         actions: [
-          {
-            type: 'upsert_widget',
-            name: '自定义模块',
-            description: '由 AI 生成',
-            hideTitle: true,
-            code: htmlMatch[1].trim(),
-          },
+          mode === 'personal'
+            ? {
+                type: 'upsert_personal_plugin',
+                name: '全局小工具',
+                description: '由 AI 生成',
+                surface: 'shell-dock',
+                autoMount: true,
+                code: htmlMatch[1].trim(),
+              }
+            : {
+                type: 'upsert_widget',
+                name: '自定义模块',
+                description: '由 AI 生成',
+                hideTitle: true,
+                code: htmlMatch[1].trim(),
+              },
         ],
       }
+    }
+    if (rawText.includes('"actions"') && rawText.includes('"code"') && !rawText.trim().endsWith('}') && !rawText.trim().endsWith('```')) {
+      throw new Error('ai_truncated_output')
     }
     throw new Error('ai_invalid_output')
   }
@@ -314,6 +439,13 @@ export function parseSpaceAgentPlan(rawText: string): ParsedSpaceAgentPlan {
     typeof obj.summary === 'string' && obj.summary.trim()
       ? obj.summary.trim().slice(0, 300)
       : '已按你的想法更新页面。'
+
+  const nextSteps = Array.isArray(obj.nextSteps)
+    ? obj.nextSteps
+        .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+        .map((s) => s.trim().slice(0, 48))
+        .slice(0, 4)
+    : undefined
 
   const rawActions = Array.isArray(obj.actions) ? obj.actions : []
   const actions: SpaceAgentAction[] = []
@@ -396,11 +528,116 @@ export function parseSpaceAgentPlan(rawText: string): ParsedSpaceAgentPlan {
         ...(isRecord(raw.config) ? { config: raw.config } : {}),
         code: raw.code.trim(),
       })
+    } else if (raw.type === 'upsert_personal_plugin' && typeof raw.code === 'string' && raw.code.trim()) {
+      const surface =
+        raw.surface === 'shell-tab' ||
+        raw.surface === 'chat-tool' ||
+        raw.surface === 'content-addon' ||
+        raw.surface === 'shell-dock'
+          ? raw.surface
+          : 'shell-dock'
+      actions.push({
+        type: 'upsert_personal_plugin',
+        ...(typeof raw.pluginId === 'string' && raw.pluginId ? { pluginId: raw.pluginId } : {}),
+        name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 40) : '个人全局插件',
+        description:
+          typeof raw.description === 'string' && raw.description.trim()
+            ? raw.description.trim().slice(0, 120)
+            : '个人全局插件',
+        icon: typeof raw.icon === 'string' ? raw.icon : 'puzzle',
+        surface,
+        ...(typeof raw.mountLabel === 'string' && raw.mountLabel.trim()
+          ? { mountLabel: raw.mountLabel.trim().slice(0, 16) }
+          : {}),
+        ...(typeof raw.defaultHeight === 'number' && Number.isFinite(raw.defaultHeight)
+          ? { defaultHeight: Math.max(100, Math.min(480, Math.round(raw.defaultHeight))) }
+          : {}),
+        autoMount: raw.autoMount !== false,
+        libs: raw.libs,
+        embedDomains: raw.embedDomains,
+        permissions: raw.permissions,
+        configSchema: raw.configSchema,
+        code: raw.code.trim(),
+      })
+    } else if (raw.type === 'patch_plugin' && Array.isArray(raw.edits)) {
+      const edits: Array<{ find: string; replace: string }> = []
+      for (const item of raw.edits) {
+        if (
+          isRecord(item) &&
+          typeof item.find === 'string' &&
+          item.find.length > 0 &&
+          typeof item.replace === 'string'
+        ) {
+          edits.push({ find: item.find, replace: item.replace })
+        }
+      }
+      if (edits.length > 0) {
+        actions.push({
+          type: 'patch_plugin',
+          ...(typeof raw.pluginId === 'string' && raw.pluginId ? { pluginId: raw.pluginId } : {}),
+          ...(typeof raw.name === 'string' && raw.name.trim()
+            ? { name: raw.name.trim().slice(0, 40) }
+            : {}),
+          ...(typeof raw.description === 'string' && raw.description.trim()
+            ? { description: raw.description.trim().slice(0, 120) }
+            : {}),
+          edits,
+        })
+      }
     }
   }
 
   if (actions.length === 0) throw new Error('ai_empty_actions')
-  return { summary, actions }
+  return { summary, ...(nextSteps && nextSteps.length > 0 ? { nextSteps } : {}), actions }
+}
+
+/**
+ * Apply surgical search-and-replace edits to existing plugin HTML/JS/CSS source code
+ * so small bug fixes never rewrite the whole file from scratch.
+ */
+export function applyCodeEdits(
+  source: string,
+  edits: Array<{ find: string; replace: string }>,
+): { code: string; appliedCount: number } {
+  let code = source.replace(/\r\n/g, '\n')
+  let appliedCount = 0
+
+  for (const edit of edits) {
+    const find = edit.find.replace(/\r\n/g, '\n')
+    const replace = edit.replace.replace(/\r\n/g, '\n')
+    const idx = code.indexOf(find)
+    if (idx >= 0) {
+      code = code.slice(0, idx) + replace + code.slice(idx + find.length)
+      appliedCount += 1
+      continue
+    }
+    // Fallback: match when trailing spaces per line differ slightly
+    const normFind = find
+      .split('\n')
+      .map((l) => l.trimEnd())
+      .join('\n')
+    const lines = code.split('\n')
+    const findLines = normFind.split('\n')
+    if (findLines.length > 0 && findLines.length <= lines.length) {
+      for (let i = 0; i <= lines.length - findLines.length; i++) {
+        let matched = true
+        for (let j = 0; j < findLines.length; j++) {
+          if (lines[i + j].trimEnd() !== findLines[j]) {
+            matched = false
+            break
+          }
+        }
+        if (matched) {
+          lines.splice(i, findLines.length, ...replace.split('\n'))
+          code = lines.join('\n')
+          appliedCount += 1
+          break
+        }
+      }
+    }
+  }
+
+  return { code, appliedCount }
 }
 
 /**
@@ -432,7 +669,7 @@ export async function streamSpaceAgentModel(input: {
       },
       body: JSON.stringify({
         model: connection.model,
-        max_tokens: 8192,
+        max_tokens: 16384,
         stream: true,
         system: systemPrompt,
         messages: cleanMessages.map((m) => ({ role: m.role, content: m.content })),
@@ -554,9 +791,21 @@ export async function applySpaceAgentPlan(
     libs: string[]
     embedDomains: string[]
   }>
+  mountedPersonal?: Array<{
+    pluginId: string
+    surface: 'shell-dock' | 'shell-tab' | 'chat-tool' | 'content-addon'
+    label: string
+  }>
 }> {
   const portal: PortalConfig = await loadEditablePortal(ctx.space.id, ctx.space.kind)
   const touchedPluginIds: string[] = []
+  const mountedPersonal: Array<{
+    pluginId: string
+    surface: 'shell-dock' | 'shell-tab' | 'chat-tool' | 'content-addon'
+    label: string
+  }> = []
+  let portalDirty = false
+  let patchCount = 0
   const updatedPluginManifests: Array<{
     id: string
     name: string
@@ -596,12 +845,16 @@ export async function applySpaceAgentPlan(
 
   for (const action of plan.actions) {
     if (action.type === 'update_skin') {
+      portalDirty = true
       portal.skin = action.skin === null ? null : { ...(portal.skin ?? {}), ...action.skin }
     } else if (action.type === 'clear_backdrop') {
+      portalDirty = true
       portal.backdrop = null
     } else if (action.type === 'remove_module') {
+      portalDirty = true
       portal.modules = portal.modules.filter((m) => m.id !== action.moduleId)
     } else if (action.type === 'update_module') {
+      portalDirty = true
       portal.modules = portal.modules.map((m) =>
         m.id === action.moduleId
           ? {
@@ -612,6 +865,7 @@ export async function applySpaceAgentPlan(
           : m,
       )
     } else if (action.type === 'upsert_widget') {
+      portalDirty = true
       const targetPluginId = await resolveEditablePluginId(action.pluginId)
       const saved = await saveAuthorPlugin({
         actor: ctx.actor,
@@ -676,6 +930,7 @@ export async function applySpaceAgentPlan(
         }
       }
     } else if (action.type === 'set_backdrop') {
+      portalDirty = true
       const targetPluginId = await resolveEditablePluginId(action.pluginId)
       const saved = await saveAuthorPlugin({
         actor: ctx.actor,
@@ -716,6 +971,7 @@ export async function applySpaceAgentPlan(
         },
       }
     } else if (action.type === 'upsert_overlay') {
+      portalDirty = true
       const targetPluginId = await resolveEditablePluginId(action.pluginId)
       const saved = await saveAuthorPlugin({
         actor: ctx.actor,
@@ -765,10 +1021,109 @@ export async function applySpaceAgentPlan(
       if (existingIdx >= 0) overlays[existingIdx] = entry
       else overlays.push(entry)
       portal.overlays = overlays
+    } else if (action.type === 'upsert_personal_plugin') {
+      const targetPluginId = await resolveEditablePluginId(action.pluginId)
+      const label = (action.mountLabel || action.name).slice(0, 16)
+      const saved = await saveAuthorPlugin({
+        actor: ctx.actor,
+        spaceId: ctx.space.id,
+        ...(targetPluginId ? { pluginId: targetPluginId } : {}),
+        publishTier: 'private',
+        name: action.name,
+        description: action.description || action.name,
+        icon: action.icon || 'puzzle',
+        permissions: action.permissions,
+        libs: normalizePluginLibs(action.libs),
+        embedDomains: normalizeEmbedDomains(action.embedDomains),
+        surfaceKinds: [action.surface],
+        configSchema: parseConfigSchema(action.configSchema),
+        code: action.code,
+        note: plan.summary,
+      })
+      await ensureInstalledLatest(saved.pluginId)
+      touchedPluginIds.push(saved.pluginId)
+      updatedPluginManifests.push({
+        id: saved.manifest.id,
+        name: saved.manifest.name,
+        description: saved.manifest.description,
+        icon: saved.manifest.icon,
+        surfaces: saved.manifest.surfaces,
+        permissions: saved.manifest.permissions,
+        configSchema: saved.manifest.configSchema,
+        libs: saved.manifest.libs ?? [],
+        embedDomains: saved.manifest.embedDomains ?? [],
+      })
+
+      if (action.autoMount !== false && (action.surface === 'shell-dock' || action.surface === 'shell-tab')) {
+        const currentPersonal = await loadPersonalPlugins(ctx.actor)
+        if (action.surface === 'shell-dock') {
+          const defaultHeight = action.defaultHeight ?? 260
+          const exists = currentPersonal.docks.some((d) => d.pluginId === saved.pluginId)
+          const docks = exists
+            ? currentPersonal.docks.map((d) =>
+                d.pluginId === saved.pluginId ? { ...d, label, enabled: true, defaultHeight } : d,
+              )
+            : [
+                ...currentPersonal.docks,
+                { id: randomUUID(), pluginId: saved.pluginId, label, enabled: true, defaultHeight },
+              ]
+          await savePersonalPlugins(ctx.actor, { ...currentPersonal, docks })
+        } else {
+          const exists = currentPersonal.tabs.some((t) => t.pluginId === saved.pluginId)
+          const tabs = exists
+            ? currentPersonal.tabs.map((t) =>
+                t.pluginId === saved.pluginId ? { ...t, label, enabled: true } : t,
+              )
+            : [...currentPersonal.tabs, { id: randomUUID(), pluginId: saved.pluginId, label, enabled: true }]
+          await savePersonalPlugins(ctx.actor, { ...currentPersonal, tabs })
+        }
+      }
+      mountedPersonal.push({ pluginId: saved.pluginId, surface: action.surface, label })
+    } else if (action.type === 'patch_plugin') {
+      const requestedId = action.pluginId || ctx.focusedPlugin?.id
+      if (!requestedId) throw new Error('patch_missing_target')
+      const sourceRec = await getCommunityPluginRecord(requestedId)
+      if (!sourceRec || sourceRec.delistedAt) throw new Error('unknown_plugin')
+      const latestVer = latestSubmittedVersion(sourceRec)
+      const currentCode = latestVer ? await getCommunityPluginCode(sourceRec.id, latestVer.version) : null
+      if (!currentCode) throw new Error('empty_code')
+
+      const patched = applyCodeEdits(currentCode, action.edits)
+      if (patched.appliedCount === 0) throw new Error('patch_not_matched')
+
+      const editableId = await resolveEditablePluginId(sourceRec.id)
+      const saved = await saveAuthorPlugin({
+        actor: ctx.actor,
+        spaceId: ctx.space.id,
+        ...(editableId ? { pluginId: editableId } : { publishTier: 'space' as const }),
+        name: action.name || sourceRec.manifest.name,
+        description: action.description || sourceRec.manifest.description,
+        icon: sourceRec.manifest.icon,
+        permissions: sourceRec.manifest.permissions,
+        libs: sourceRec.manifest.libs,
+        embedDomains: sourceRec.manifest.embedDomains,
+        configSchema: sourceRec.manifest.configSchema,
+        code: patched.code,
+        note: plan.summary,
+      })
+      await ensureInstalledLatest(saved.pluginId)
+      touchedPluginIds.push(saved.pluginId)
+      updatedPluginManifests.push({
+        id: saved.manifest.id,
+        name: saved.manifest.name,
+        description: saved.manifest.description,
+        icon: saved.manifest.icon,
+        surfaces: saved.manifest.surfaces,
+        permissions: saved.manifest.permissions,
+        configSchema: saved.manifest.configSchema,
+        libs: saved.manifest.libs ?? [],
+        embedDomains: saved.manifest.embedDomains ?? [],
+      })
+      patchCount += patched.appliedCount
     }
   }
 
-  const savedPortal = await savePortalConfig(ctx.space.id, portal, ctx.actor)
+  const savedPortal = portalDirty ? await savePortalConfig(ctx.space.id, portal, ctx.actor) : portal
 
   const runtimeMap = await loadSpacePluginRuntimes(ctx.space.id, touchedPluginIds)
   const runtimes: Record<
@@ -787,9 +1142,12 @@ export async function applySpaceAgentPlan(
 
   return {
     summary: plan.summary,
+    ...(plan.nextSteps && plan.nextSteps.length > 0 ? { nextSteps: plan.nextSteps } : {}),
     portal: savedPortal,
     touchedPluginIds,
     runtimes,
     plugins: updatedPluginManifests,
+    ...(mountedPersonal.length > 0 ? { mountedPersonal } : {}),
+    ...(patchCount > 0 ? { patchCount } : {}),
   }
 }

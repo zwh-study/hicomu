@@ -67,7 +67,19 @@ export function InboxList({
   }
 
   if (conversations.length === 0) {
-    return <p className="hc-empty-line">还没有会话。加入一个社区，就能和里面的成员聊起来了。</p>
+    return (
+      <div className="hc-empty">
+        <p>还没有会话。加入一个社区，就能在群聊或私信里和成员交流。</p>
+        <p className="hc-auth-actions">
+          <Link className="hc-button" href="/explore/communities">
+            去发现社区 →
+          </Link>
+          <Link className="hc-text-button" href="/communities/new">
+            创建或加入社区
+          </Link>
+        </p>
+      </div>
+    )
   }
 
   return (

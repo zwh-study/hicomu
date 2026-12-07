@@ -30,7 +30,19 @@ import {
   isGroupedMessage,
   shouldShowTimeDivider,
 } from '@/lib/chat-grouping'
+import Link from 'next/link'
 import { Avatar } from './Avatar'
+import CommunityPluginFrame from './CommunityPluginFrame'
+
+export interface ChatToolPlugin {
+  pluginId: string
+  label: string
+  name: string
+  code: string
+  libSources: string[]
+  embedDomains: string[]
+  config: Record<string, unknown>
+}
 
 export interface ChatMember {
   username: string
@@ -77,13 +89,16 @@ function toQuote(message: DMMessage, authorName: string): MessageRef {
 
 export function ChatRoom({
   spaceId,
+  communitySlug,
   initial,
   initialHasMore,
   initialReadAt,
   currentUser,
   members,
+  chatTools = [],
 }: {
   spaceId: string
+  communitySlug?: string
   initial: DMMessage[]
   /** Whether the server has older messages than this first page. */
   initialHasMore: boolean
@@ -96,6 +111,7 @@ export function ChatRoom({
    * @username form the server matches on.
    */
   members: ChatMember[]
+  chatTools?: ChatToolPlugin[]
 }) {
   const cacheKey = `chat:${currentUser}:${spaceId}`
   /** A back/forward restore reuses the first RSC payload; the cache knows better. */
@@ -112,6 +128,7 @@ export function ChatRoom({
   const [mention, setMention] = useState<MentionState | null>(null)
   const [mentionActive, setMentionActive] = useState(0)
   const [emojiOpen, setEmojiOpen] = useState(false)
+  const [activeToolId, setActiveToolId] = useState<string | null>(null)
   const [hasMore, setHasMore] = useState(initialHasMore)
   const loadingEarlierRef = useRef(false)
   /** Ignore top-scroll fetches during the entry jump; the reader did not scroll there. */
@@ -435,6 +452,7 @@ export function ChatRoom({
                 onOpenMenu={(point) => setMenu({ message, point })}
                 nameOf={nameOf}
                 profileOf={profileOf}
+                communitySlug={communitySlug}
               />
             </Fragment>
           )
@@ -487,16 +505,66 @@ export function ChatRoom({
         <JumpBar data={jumpsAsData} onJump={follow} />
         {/* Tools sit ABOVE the input row: the three icons belong to the composer, not to
             a separate strip under it. The emoji card opens upward above all of it. */}
-        <ChatTools
-          emojiOpen={emojiOpen}
-          onEmoji={() => {
-            setEmojiOpen((open) => !open)
-            setMention(null)
-          }}
-          onFiles={(files) => void images.addFiles(files)}
-          imagesBusy={images.busy}
-          imageCount={images.images.length}
-        />
+        {activeToolId
+          ? (() => {
+              const tool = chatTools.find((t) => t.pluginId === activeToolId)
+              if (!tool) return null
+              return (
+                <div className="hc-card hc-chat-tool-drawer" role="region" aria-label={tool.label}>
+                  <div className="hc-shell-dock-head">
+                    <strong>{tool.label}</strong>
+                    <button
+                      type="button"
+                      className="hc-text-button"
+                      onClick={() => setActiveToolId(null)}
+                    >
+                      收起 ✕
+                    </button>
+                  </div>
+                  <CommunityPluginFrame
+                    html={tool.code}
+                    title={tool.name}
+                    spaceId={spaceId}
+                    spaceKind="community"
+                    pluginId={tool.pluginId}
+                    mode="widget"
+                    defaultHeight={220}
+                    libSources={tool.libSources}
+                    embedDomains={tool.embedDomains}
+                    instanceConfig={tool.config}
+                  />
+                </div>
+              )
+            })()
+          : null}
+        <div className="hc-chat-tools-bar">
+          <ChatTools
+            emojiOpen={emojiOpen}
+            onEmoji={() => {
+              setEmojiOpen((open) => !open)
+              setMention(null)
+            }}
+            onFiles={(files) => void images.addFiles(files)}
+            imagesBusy={images.busy}
+            imageCount={images.images.length}
+          />
+          {chatTools.length > 0 ? (
+            <div className="hc-chat-plugin-pills">
+              {chatTools.map((tool) => (
+                <button
+                  key={tool.pluginId}
+                  type="button"
+                  className={`hc-layer-tab${activeToolId === tool.pluginId ? ' hc-layer-tab-active' : ''}`}
+                  onClick={() =>
+                    setActiveToolId((prev) => (prev === tool.pluginId ? null : tool.pluginId))
+                  }
+                >
+                  {tool.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
         {emojiOpen ? (
           <>
             <div className="hc-emoji-backdrop" onClick={() => setEmojiOpen(false)} aria-hidden="true" />
@@ -577,6 +645,7 @@ function Bubble({
   onOpenMenu,
   nameOf,
   profileOf,
+  communitySlug,
 }: {
   message: DMMessage
   mine: boolean
@@ -586,6 +655,7 @@ function Bubble({
   onOpenMenu: (point: { x: number; y: number }) => void
   nameOf: (username: string) => string
   profileOf: (username: string) => ChatMember
+  communitySlug?: string
 }) {
   const longPress = useLongPress(onOpenMenu)
   const images = (message.media ?? []).filter((url) => isCommunityMediaUrl(url, spaceId))
@@ -659,6 +729,22 @@ function Bubble({
             {/* React text node only — user text is never interpreted as HTML. An image-only
                 message has no body, so do not render an empty paragraph. */}
             {message.body ? <p>{displayBody(message, nameOf)}</p> : null}
+            {message.card ? (
+              <div className="hc-chat-card">
+                <strong className="hc-chat-card-title">{message.card.title}</strong>
+                {message.card.summary ? (
+                  <p className="hc-chat-card-summary">{message.card.summary}</p>
+                ) : null}
+                {communitySlug ? (
+                  <Link
+                    className="hc-text-button"
+                    href={`/c/${communitySlug}/p/${encodeURIComponent(message.card.pluginId)}`}
+                  >
+                    打开插件 →
+                  </Link>
+                ) : null}
+              </div>
+            ) : null}
           </div>
           <time
             className="hc-message-time"

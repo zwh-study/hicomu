@@ -1,9 +1,11 @@
 import { cookies } from 'next/headers'
 import { optionalUser } from '@/lib/session'
-import { listCommunitiesForUser, getMembership, getExploreSpace } from '@/lib/communities'
+import { listCommunitiesForUser, getMembership, getExploreSpace, getHomeForUser } from '@/lib/communities'
 import { getPrefs } from '@/lib/prefs'
 import { getEnabledPlugins } from '@/lib/plugins/host'
-import { publicUser } from '@/lib/users'
+import { loadResolvedPersonalShell } from '@/lib/personal-plugins'
+import { hasSiteDefaultAiConfig } from '@/lib/ai-plugin-gen'
+import { isSiteAdmin, publicUser } from '@/lib/users'
 import { listInbox } from '@/lib/inbox'
 import { Shell } from '@/components/Shell'
 import type { CommunityRole, Prefs } from '@/lib/types'
@@ -56,6 +58,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const unreadMessages = user
     ? (await listInbox(user.username)).reduce((sum, c) => (c.muted ? sum : sum + c.unread), 0)
     : 0
+  const personalShell = user
+    ? await loadResolvedPersonalShell(user.username)
+    : { tabs: [], docks: [] }
+  const homeSpace = user ? await getHomeForUser(user.username) : null
+  const adminFlag = user ? isSiteAdmin(user) : false
+  const siteAiDefault = hasSiteDefaultAiConfig()
 
   return (
     <Shell
@@ -66,7 +74,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       prefs={prefs}
       selectedSpaceId={selectedSpaceId}
       exploreSpace={exploreSpace}
+      homeSpace={homeSpace}
+      isSiteAdmin={adminFlag}
+      siteAiDefault={siteAiDefault}
       unreadMessages={unreadMessages}
+      personalTabs={personalShell.tabs}
+      personalDocks={personalShell.docks}
     >
       {children}
     </Shell>

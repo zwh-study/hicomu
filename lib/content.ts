@@ -174,7 +174,13 @@ export async function createContent(input: {
   if (Buffer.byteLength(body, 'utf8') > MAX_BODY_LENGTH) throw new Error('content_too_long')
   // The write gate belongs to the kernel: a home is written only by its owner. Routes
   // also check this, but the invariant should not depend on every future caller.
-  if (input.community.kind === 'home' && input.author.username !== input.community.ownerUsername) {
+  const allowHomeVisitor =
+    input.plugin.kind === 'community' && input.plugin.permissions.includes('visitor.write')
+  if (
+    input.community.kind === 'home' &&
+    input.author.username !== input.community.ownerUsername &&
+    !allowHomeVisitor
+  ) {
     throw new Error('forbidden')
   }
   let title: string | undefined

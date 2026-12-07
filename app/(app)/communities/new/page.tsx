@@ -26,7 +26,7 @@ export default async function NewCommunityPage({
   return (
     <section>
       <div className="hc-page-head">
-        <BackLink fallback="/me" label="我的" />
+        <BackLink fallback="/communities" label="社区" />
         <h1 className="hc-page-title">创建或加入社区</h1>
       </div>
       <JoinByCode initialCode={code} />

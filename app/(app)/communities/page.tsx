@@ -28,19 +28,19 @@ export default async function CommunitiesPage({
     return (
       <section>
         <div className="hc-empty" style={{ marginBottom: 20 }}>
-          <h1>发现社区</h1>
+          <h1>欢迎来到 HiComu</h1>
           <p>
-            不必先找邀请码，点进下面愿意公开展示的社区即可体验；登录后可创建或加入社区。
+            可自由装扮的社区与个人空间：无需邀请码即可在「探索」浏览全站公开内容；登录后可加入或创建自己的社区。
           </p>
           <p className="hc-auth-actions">
-            <Link className="hc-button" href="/login">
+            <Link className="hc-button" href="/explore">
+              先逛探索页 →
+            </Link>
+            <Link className="hc-text-button" href="/login">
               登录
             </Link>
             <Link className="hc-text-button" href="/register">
               用邀请码注册
-            </Link>
-            <Link className="hc-text-button" href="/explore">
-              逛探索页 →
             </Link>
           </p>
         </div>
@@ -71,7 +71,7 @@ export default async function CommunitiesPage({
     <section>
       <div className="hc-empty" style={{ marginBottom: 20 }}>
         <h1>还没有加入社区</h1>
-        <p>创建一个属于自己的地方，或者先逛逛下面推荐的公开社区。</p>
+        <p>你可以创建自己的社区、输入邀请码加入，或先去「探索」逛逛全站公开内容。</p>
         <p className="hc-auth-actions">
           <Link className="hc-button" href="/communities/new">
             创建或加入社区

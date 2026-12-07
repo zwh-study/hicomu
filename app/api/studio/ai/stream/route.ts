@@ -1,5 +1,6 @@
 import { apiError, assertSameOrigin } from '../../../../../lib/http'
 import { requireUserFromRequest } from '../../../../../lib/session'
+import { ensureHomeForUser } from '../../../../../lib/communities'
 import {
   canAuthorInSpace,
   getCommunityPluginCode,
@@ -14,6 +15,8 @@ import {
   streamSpaceAgentModel,
 } from '../../../../../lib/ai-space-agent'
 import type { AiChatMessage } from '../../../../../lib/ai-plugin-gen'
+
+export const maxDuration = 300
 
 /**
  * True Server-Sent Events streaming endpoint for the bottom AI command bar.
@@ -43,9 +46,18 @@ export async function POST(request: Request) {
     return apiError('invalid_input', '请求格式错误', 400)
   }
 
+  const mode = body.mode === 'personal' ? 'personal' : 'space'
+  const currentPath = typeof body.currentPath === 'string' ? body.currentPath.slice(0, 200) : undefined
   const spaceId = typeof body.spaceId === 'string' ? body.spaceId : ''
-  const auth = await canAuthorInSpace(spaceId, user.username)
-  if (!auth.ok || !auth.space) return apiError('forbidden', '没有这个空间的编辑权限', 403)
+
+  let targetSpace: Awaited<ReturnType<typeof ensureHomeForUser>> | null = null
+  if (mode === 'personal' || spaceId === 'personal') {
+    targetSpace = await ensureHomeForUser(user.username, user.displayName)
+  } else {
+    const auth = await canAuthorInSpace(spaceId, user.username)
+    if (!auth.ok || !auth.space) return apiError('forbidden', '没有这个空间的编辑权限', 403)
+    targetSpace = auth.space
+  }
 
   let conn: ReturnType<typeof resolveAiConnection>
   try {
@@ -67,7 +79,7 @@ export async function POST(request: Request) {
   const messages = Array.isArray(body.messages) ? (body.messages as AiChatMessage[]) : []
   if (messages.length === 0) return apiError('empty_messages', '请输入想对页面做的修改', 400)
 
-  const portal = await loadEditablePortal(auth.space.id, auth.space.kind)
+  const portal = await loadEditablePortal(targetSpace.id, targetSpace.kind)
   let focusedPlugin: {
     id: string
     name: string
@@ -90,9 +102,11 @@ export async function POST(request: Request) {
   }
 
   const ctx = {
-    space: auth.space,
+    space: targetSpace,
     actor: user.username,
     portal,
+    mode: mode as 'space' | 'personal',
+    currentPath,
     focusedPlugin,
   }
 
@@ -108,9 +122,39 @@ export async function POST(request: Request) {
       }
 
       const abort = new AbortController()
-      const onClientAbort = () => abort.abort()
+      let abortReason: 'client' | 'idle' | 'total' | null = null
+      const onClientAbort = () => {
+        abortReason = 'client'
+        abort.abort()
+      }
       request.signal.addEventListener('abort', onClientAbort)
-      const timeout = setTimeout(() => abort.abort(), 120_000)
+
+      // Allow up to 6 minutes total while enforcing a 90s idle timeout if upstream stalls.
+      const totalTimeout = setTimeout(() => {
+        abortReason = 'total'
+        abort.abort()
+      }, 360_000)
+
+      let idleTimeout = setTimeout(() => {
+        abortReason = 'idle'
+        abort.abort()
+      }, 90_000)
+      const resetIdle = () => {
+        clearTimeout(idleTimeout)
+        idleTimeout = setTimeout(() => {
+          abortReason = 'idle'
+          abort.abort()
+        }, 90_000)
+      }
+
+      // Send SSE comment heartbeat every 10s so reverse proxies/CDNs do not drop long streams.
+      const keepalive = setInterval(() => {
+        try {
+          controller.enqueue(encoder.encode(': keepalive\n\n'))
+        } catch {
+          // Stream closed by client.
+        }
+      }, 10_000)
 
       let lastTick = 0
       try {
@@ -121,6 +165,7 @@ export async function POST(request: Request) {
           messages,
           signal: abort.signal,
           onChunk: ({ kind, totalChars }) => {
+            resetIdle()
             const now = Date.now()
             if (now - lastTick < 140) return
             lastTick = now
@@ -136,17 +181,34 @@ export async function POST(request: Request) {
         })
 
         send('status', { stage: 'applying', text: '正在将改动实时应用到页面…' })
-        const plan = parseSpaceAgentPlan(rawText)
+        const plan = parseSpaceAgentPlan(rawText, mode)
         const applied = await applySpaceAgentPlan(ctx, plan)
         send('done', applied)
       } catch (err) {
         const msg = err instanceof Error ? err.message : '生成失败'
         if (err instanceof Error && err.name === 'AbortError') {
-          send('error', { message: '已取消或超时，请重试' })
+          send('error', {
+            message:
+              abortReason === 'idle'
+                ? '模型长时间无响应（90秒超时），建议精简需求或先做基础骨架'
+                : abortReason === 'total'
+                  ? '单次生成超过 6 分钟上限，建议先做核心骨架再分步扩展'
+                  : '已取消生成',
+          })
+        } else if (msg === 'ai_truncated_output') {
+          send('error', {
+            message: '单次输出过长被模型截断，建议先让 AI 做出核心骨架，再分步扩展功能',
+          })
         } else if (msg === 'ai_invalid_output' || msg === 'ai_empty_actions') {
           send('error', { message: '模型输出未能解析为页面变更，换句话或换个模型再试试' })
         } else if (msg.startsWith('ai_upstream_error:')) {
           send('error', { message: `模型接口返回错误：${msg.slice('ai_upstream_error:'.length)}` })
+        } else if (msg === 'patch_not_matched') {
+          send('error', {
+            message: '未能精确定位到需要修补的代码片段，请再描述具体一点，或让 AI 重新生成该部分',
+          })
+        } else if (msg === 'patch_missing_target') {
+          send('error', { message: '请先选择或聚焦一个要修改的插件' })
         } else if (msg === 'wrong_space') {
           send('error', { message: '目标插件属于其他空间，请重试让 AI 在当前空间生成定制版本' })
         } else if (msg === 'code_too_large') {
@@ -157,7 +219,9 @@ export async function POST(request: Request) {
           send('error', { message: msg || 'AI 生成失败' })
         }
       } finally {
-        clearTimeout(timeout)
+        clearTimeout(totalTimeout)
+        clearTimeout(idleTimeout)
+        clearInterval(keepalive)
         request.signal.removeEventListener('abort', onClientAbort)
         try {
           controller.close()

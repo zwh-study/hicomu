@@ -63,7 +63,7 @@ ${libsDoc}
 - \`hic.ui.resize(height?)\` → 主动上报小部件高度（widget 模式也自带 ResizeObserver）
 - \`hic.ui.close()\` → 关闭当前浮层/彩蛋（overlay 模式）
 - \`hic.store.get(key)\` / \`set(key, stringValue)\` / \`remove(key)\` / \`clear()\` / \`usage()\` → 空间内插件专属 KV 存储（5MB，值必须是字符串，对象请 JSON.stringify）
-- \`hic.content.list({ limit, before })\` / \`create({ title, body })\` / \`update({ id, title, body })\` / \`delete(id)\` → 需 \`content.read\` / \`content.write\` 权限
+- \`hic.content.list({ limit, before })\` / \`create({ title, body, anonymous })\` / \`update({ id, title, body })\` / \`delete(id)\` → 需 \`content.read\` / \`content.write\` 权限（若插件用于“家”且希望来访好友也能留言/匿名投稿，需额外声明 \`visitor.write\` 权限；同插件 \`home-widget\` 与 \`page\` 共享数据）
 
 ## 4. 区域槽位 (\`surfaceKinds\`)
 - \`home-widget\`: 嵌入主页的交互小部件（默认透明底、适配容器宽度）

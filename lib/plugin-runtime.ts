@@ -278,6 +278,24 @@ function buildSdkScript(options: BuildPluginSrcDocOptions): string {
       create: function (input) { return call('content.create', input || {}); },
       update: function (input) { return call('content.update', input || {}); },
       delete: function (id) { return call('content.delete', { id: id }); }
+    },
+    blog: {
+      list: function (options) { return call('blog.list', options || {}); },
+      get: function (id) { return call('blog.get', { id: id }); }
+    },
+    qa: {
+      list: function (options) { return call('qa.list', options || {}); },
+      get: function (id) { return call('qa.get', { id: id }); }
+    },
+    chat: {
+      list: function (options) { return call('chat.list', options || {}); },
+      send: function (input) { return call('chat.send', input || {}); }
+    },
+    friends: {
+      list: function () { return call('friends.list'); }
+    },
+    dm: {
+      send: function (input) { return call('dm.send', input || {}); }
     }
   };
 

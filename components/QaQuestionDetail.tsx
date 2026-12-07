@@ -11,6 +11,7 @@ import { QaAnswerForm } from './QaAnswerForm'
 import { QaFollowButton } from './QaFollowButton'
 import { BackLink } from './BackLink'
 import { Avatar } from './Avatar'
+import { ContentAddonList } from './ContentAddonList'
 import type { Membership, Space, User } from '@/lib/types'
 
 function authorLabel(item: { anonymous: boolean; mine: boolean; authorName: string | null }): string {
@@ -136,6 +137,14 @@ export async function QaQuestionDetail({
           ) : null}
         </div>
       </article>
+
+      <ContentAddonList
+        spaceId={community.id}
+        spaceKind={community.kind}
+        target="qa"
+        contentId={view.id}
+        title={view.title}
+      />
 
       <div className="hc-qa-answers">
         {answers.length === 0 ? <p className="hc-qa-no-answer">还没有回答，来写下第一条吧</p> : null}

@@ -1,4 +1,15 @@
 import { loadMembers } from './communities'
+import { getBlogPost, listBlogPosts } from './blog'
+import { listQaQuestions } from './qa'
+import { listChatMessagesPage, sendChatMessage } from './chat'
+import { listFriendUsernames, sendDM } from './dm'
+import { canViewContent } from './visibility'
+import {
+  ACTION_GATE_METHODS,
+  MAX_DM_BATCH_RECIPIENTS,
+  verifyAndConsumeActionGateToken,
+} from './action-gate'
+import { appendCommunityAudit, appendSiteAudit } from './audit'
 import {
   createContent,
   hideContent,
@@ -8,10 +19,15 @@ import {
   updateContent,
 } from './content'
 import {
+  clearPersonalPluginStore,
   clearPluginStore,
+  getPersonalPluginValue,
   getPluginValue,
+  personalPluginStoreUsage,
   pluginStoreUsage,
+  removePersonalPluginValue,
   removePluginValue,
+  setPersonalPluginValue,
   setPluginValue,
 } from './plugin-store'
 import { isSiteAdmin, loadUsers } from './users'
@@ -50,6 +66,8 @@ export interface PluginCallContext {
   install: PluginInstall
   method: string
   params: Record<string, unknown>
+  /** True when running in the user's personal global shell (`personal` scope). */
+  personalMode?: boolean
 }
 
 function forbidden(message: string): never {
@@ -112,8 +130,15 @@ function errorMessage(error: unknown): string {
   return '操作失败'
 }
 
-function requireSpaceWriter(context: PluginCallContext): void {
+function requireSpaceWriter(context: PluginCallContext, allowHomeVisitor = false): void {
   if (context.space.kind === 'home' && context.space.ownerUsername !== context.viewer.username) {
+    if (
+      allowHomeVisitor &&
+      context.manifest.kind === 'community' &&
+      context.manifest.permissions.includes('visitor.write')
+    ) {
+      return
+    }
     forbidden('只有家的主人可以写入数据')
   }
   if (context.space.kind === 'explore' && !isSiteAdmin(context.viewer)) {
@@ -191,19 +216,31 @@ export async function runPluginCall(context: PluginCallContext): Promise<unknown
     case 'store.get': {
       const key = stringParam(params, 'key', 64)
       try {
+        if (context.personalMode || manifest.storage.scope === 'personal') {
+          return await getPersonalPluginValue(context.viewer.username, manifest.id, key)
+        }
         return await getPluginValue(context.space.id, manifest.id, key)
       } catch (error) {
-        if ((error as Error).message === 'invalid_key') throw new PluginCallError('参数不对')
+        if ((error as Error).message === 'invalid_key') throw new Error('参数不对')
         throw error
       }
     }
 
     case 'store.set': {
-      requireSpaceWriter(context)
+      const isPersonal = context.personalMode || manifest.storage.scope === 'personal'
+      if (!isPersonal) requireSpaceWriter(context, true)
       const key = stringParam(params, 'key', 64)
       const value = params.value
       if (typeof value !== 'string') throw new PluginCallError('参数不对')
       try {
+        if (isPersonal) {
+          return await setPersonalPluginValue({
+            username: context.viewer.username,
+            pluginId: manifest.id,
+            key,
+            value,
+          })
+        }
         return await setPluginValue({ spaceId: context.space.id, pluginId: manifest.id, key, value })
       } catch (error) {
         const code = (error as Error).message
@@ -215,9 +252,13 @@ export async function runPluginCall(context: PluginCallContext): Promise<unknown
     }
 
     case 'store.remove': {
-      requireSpaceWriter(context)
+      const isPersonal = context.personalMode || manifest.storage.scope === 'personal'
+      if (!isPersonal) requireSpaceWriter(context)
       const key = stringParam(params, 'key', 64)
       try {
+        if (isPersonal) {
+          return await removePersonalPluginValue(context.viewer.username, manifest.id, key)
+        }
         return await removePluginValue(context.space.id, manifest.id, key)
       } catch (error) {
         if ((error as Error).message === 'invalid_key') throw new PluginCallError('参数不对')
@@ -225,12 +266,18 @@ export async function runPluginCall(context: PluginCallContext): Promise<unknown
       }
     }
 
-    case 'store.clear':
-      requireSpaceWriter(context)
-      return clearPluginStore(context.space.id, manifest.id)
+    case 'store.clear': {
+      const isPersonal = context.personalMode || manifest.storage.scope === 'personal'
+      if (!isPersonal) requireSpaceWriter(context)
+      return isPersonal
+        ? clearPersonalPluginStore(context.viewer.username, manifest.id)
+        : clearPluginStore(context.space.id, manifest.id)
+    }
 
     case 'store.usage':
-      return pluginStoreUsage(context.space.id, manifest.id)
+      return context.personalMode || manifest.storage.scope === 'personal'
+        ? personalPluginStoreUsage(context.viewer.username, manifest.id)
+        : pluginStoreUsage(context.space.id, manifest.id)
 
     case 'content.list': {
       requirePermission(context, 'content.read')
@@ -258,7 +305,7 @@ export async function runPluginCall(context: PluginCallContext): Promise<unknown
 
     case 'content.create': {
       requirePermission(context, 'content.write')
-      requireSpaceWriter(context)
+      requireSpaceWriter(context, true)
       const body = params.body
       if (typeof body !== 'string') throw new PluginCallError('参数不对')
       const title = optionalString(params, 'title', 120)
@@ -283,7 +330,7 @@ export async function runPluginCall(context: PluginCallContext): Promise<unknown
 
     case 'content.update': {
       requirePermission(context, 'content.write')
-      requireSpaceWriter(context)
+      requireSpaceWriter(context, true)
       const contentId = stringParam(params, 'id', 64)
       const item = (await loadContent(context.space.id, manifest.id)).find(
         (entry) => entry.id === contentId,
@@ -309,7 +356,7 @@ export async function runPluginCall(context: PluginCallContext): Promise<unknown
 
     case 'content.delete': {
       requirePermission(context, 'content.write')
-      requireSpaceWriter(context)
+      requireSpaceWriter(context, true)
       const contentId = stringParam(params, 'id', 64)
       const item = (await loadContent(context.space.id, manifest.id)).find(
         (entry) => entry.id === contentId,
@@ -326,6 +373,263 @@ export async function runPluginCall(context: PluginCallContext): Promise<unknown
         throw new PluginCallError(errorMessage(error))
       }
       return { ok: true }
+    }
+
+    case 'blog.list': {
+      requirePermission(context, 'blog.read')
+      const before = optionalNumber(params, 'before')
+      const author = optionalString(params, 'author', 32)
+      const query = optionalString(params, 'query', 64)
+      const items = await listBlogPosts({
+        community: context.space,
+        viewer: context.viewer,
+        membership: context.membership,
+        limit: clampLimit(optionalNumber(params, 'limit')),
+        ...(before !== undefined ? { before } : {}),
+        ...(author ? { author } : {}),
+        ...(query ? { query } : {}),
+        excludeHidden: true,
+      })
+      return { items }
+    }
+
+    case 'blog.get': {
+      requirePermission(context, 'blog.read')
+      const postId = stringParam(params, 'id', 64)
+      const post = await getBlogPost(context.space.id, postId)
+      if (!post || post.hiddenAt || post.parentId) throw new PluginCallError('找不到这篇文章', 404)
+      if (!canViewContent(post, context.viewer)) {
+        throw new PluginCallError('找不到这篇文章', 404)
+      }
+      const users = new Map((await loadUsers()).map((u) => [u.username, u] as const))
+      const [view, comments] = await Promise.all([
+        projectContent(post, context.viewer, context.space, context.membership, users),
+        listContentView({
+          community: context.space,
+          pluginId: 'blog',
+          viewer: context.viewer,
+          membership: context.membership,
+          users,
+          parentId: postId,
+          limit: 50,
+          excludeHidden: true,
+        }),
+      ])
+      return { post: view, comments }
+    }
+
+    case 'qa.list': {
+      requirePermission(context, 'qa.read')
+      const before = optionalNumber(params, 'before')
+      const query = optionalString(params, 'query', 64)
+      const items = await listQaQuestions({
+        community: context.space,
+        viewer: context.viewer,
+        membership: context.membership,
+        limit: clampLimit(optionalNumber(params, 'limit')),
+        ...(before !== undefined ? { before } : {}),
+        ...(query ? { query } : {}),
+        excludeHidden: true,
+      })
+      return { items }
+    }
+
+    case 'qa.get': {
+      requirePermission(context, 'qa.read')
+      const questionId = stringParam(params, 'id', 64)
+      const all = await loadContent(context.space.id, 'qa')
+      const q = all.find((item) => item.id === questionId && !item.parentId && !item.hiddenAt)
+      if (!q || !canViewContent(q, context.viewer)) {
+        throw new PluginCallError('找不到这个问题', 404)
+      }
+      const users = new Map((await loadUsers()).map((u) => [u.username, u] as const))
+      const [question, answers] = await Promise.all([
+        projectContent(q, context.viewer, context.space, context.membership, users),
+        listContentView({
+          community: context.space,
+          pluginId: 'qa',
+          viewer: context.viewer,
+          membership: context.membership,
+          users,
+          parentId: questionId,
+          limit: 50,
+          excludeHidden: true,
+        }),
+      ])
+      return { question, answers }
+    }
+
+    case 'chat.list': {
+      requirePermission(context, 'chat.read')
+      if (context.space.kind !== 'community') {
+        throw new PluginCallError('当前空间没有群聊', 400)
+      }
+      const beforeMessageId = optionalString(params, 'beforeMessageId', 64)
+      try {
+        const page = await listChatMessagesPage({
+          spaceId: context.space.id,
+          username: context.viewer.username,
+          limit: clampLimit(optionalNumber(params, 'limit')),
+          ...(beforeMessageId ? { beforeMessageId } : {}),
+        })
+        const users = new Map((await loadUsers()).map((u) => [u.username, u] as const))
+        return {
+          hasMore: page.hasMore,
+          messages: page.messages.map((m) => {
+            const u = users.get(m.from)
+            return {
+              id: m.id,
+              from: m.from,
+              fromName: u?.displayName ?? m.from,
+              fromColor: u?.avatarColor ?? '#64748b',
+              body: m.body,
+              ts: m.ts,
+            }
+          }),
+        }
+      } catch (error) {
+        const code = (error as Error).message
+        if (code === 'not_a_member') forbidden('只有社区成员可以读取群聊')
+        if (code === 'message_not_found') throw new PluginCallError('消息不存在', 404)
+        throw new PluginCallError('读取群聊失败')
+      }
+    }
+
+    case 'friends.list': {
+      requirePermission(context, 'friends.read')
+      const usernames = await listFriendUsernames(context.viewer.username)
+      const users = new Map((await loadUsers()).map((u) => [u.username, u] as const))
+      return {
+        friends: usernames.slice(0, 500).map((uname) => {
+          const u = users.get(uname)
+          return {
+            username: uname,
+            displayName: u?.displayName ?? uname,
+            avatarColor: u?.avatarColor ?? '#64748b',
+            avatarImage: u?.avatarImage ?? null,
+          }
+        }),
+      }
+    }
+
+    case 'chat.send': {
+      requirePermission(context, 'chat.send')
+      if (context.space.kind !== 'community') {
+        throw new PluginCallError('当前空间没有群聊', 400)
+      }
+      const token = typeof params._actionToken === 'string' ? params._actionToken : ''
+      if (
+        !token ||
+        !verifyAndConsumeActionGateToken({
+          token,
+          actor: context.viewer.username,
+          spaceId: context.space.id,
+          pluginId: manifest.id,
+          method: context.method,
+          params,
+        })
+      ) {
+        forbidden('此操作需要你在宿主确认弹窗中手动确认')
+      }
+      const body = stringParam(params, 'body', 4000)
+      const rawCard =
+        typeof params.card === 'object' && params.card !== null && !Array.isArray(params.card)
+          ? (params.card as Record<string, unknown>)
+          : null
+      const card =
+        rawCard && typeof rawCard.title === 'string' && rawCard.title.trim()
+          ? {
+              pluginId: manifest.id,
+              title: rawCard.title.trim().slice(0, 80),
+              summary: typeof rawCard.summary === 'string' ? rawCard.summary.trim().slice(0, 300) : '',
+            }
+          : undefined
+      try {
+        const msg = await sendChatMessage({
+          spaceId: context.space.id,
+          username: context.viewer.username,
+          body,
+          ...(card ? { card } : {}),
+        })
+        await appendCommunityAudit(context.space.id, {
+          actor: context.viewer.username,
+          action: 'plugin.chat_send',
+          targetType: 'plugin',
+          targetId: manifest.id,
+          meta: { messageId: msg.id },
+        })
+        return { ok: true, message: msg }
+      } catch (error) {
+        const code = (error as Error).message
+        if (code === 'not_a_member') forbidden('只有社区成员可以发群聊消息')
+        if (code === 'empty_message') throw new PluginCallError('消息内容不能为空')
+        if (code === 'message_too_long') throw new PluginCallError('消息太长')
+        throw new PluginCallError('发送群聊消息失败')
+      }
+    }
+
+    case 'dm.send': {
+      requirePermission(context, 'dm.send')
+      const token = typeof params._actionToken === 'string' ? params._actionToken : ''
+      if (
+        !token ||
+        !verifyAndConsumeActionGateToken({
+          token,
+          actor: context.viewer.username,
+          spaceId: context.space.id,
+          pluginId: manifest.id,
+          method: context.method,
+          params,
+        })
+      ) {
+        forbidden('发送私信需要你在宿主确认弹窗中手动确认')
+      }
+      const body = stringParam(params, 'body', 4000)
+      const rawTo = Array.isArray(params.to)
+        ? params.to.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+        : typeof params.to === 'string' && params.to.trim()
+          ? [params.to.trim()]
+          : []
+      const recipients = [...new Set(rawTo.map((u) => u.trim()))]
+      if (recipients.length === 0) throw new PluginCallError('请指定至少一位接收人')
+      if (recipients.length > MAX_DM_BATCH_RECIPIENTS) {
+        throw new PluginCallError(`单次最多发送给 ${MAX_DM_BATCH_RECIPIENTS} 位用户`)
+      }
+
+      const sent: Array<{ to: string; messageId: string }> = []
+      const failed: Array<{ to: string; reason: string }> = []
+      for (const to of recipients) {
+        try {
+          const msg = await sendDM({
+            from: context.viewer.username,
+            to,
+            body,
+            ...(context.space.kind === 'community' ? { originSpaceId: context.space.id } : {}),
+          })
+          sent.push({ to, messageId: msg.id })
+        } catch (err) {
+          const code = (err as Error).message
+          failed.push({
+            to,
+            reason:
+              code === 'dm_not_allowed'
+                ? '非私友且无共同社区'
+                : code === 'user_not_found'
+                  ? '用户不存在'
+                  : code === 'cannot_dm_self'
+                    ? '不能发给自己'
+                    : '发送失败',
+          })
+        }
+      }
+      await appendSiteAudit({
+        actor: context.viewer.username,
+        action: 'plugin.dm_send',
+        targetType: 'plugin',
+        targetId: manifest.id,
+        meta: { sentCount: sent.length, failedCount: failed.length, spaceId: context.space.id },
+      })
+      return { ok: sent.length > 0, sent, failed }
     }
 
     default:

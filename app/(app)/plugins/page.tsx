@@ -15,6 +15,7 @@ import {
   listPublicPluginInstallCounts,
 } from '@/lib/community-plugins'
 import { loadCommunityManifest } from '@/lib/plugins/host'
+import { loadPersonalPlugins } from '@/lib/personal-plugins'
 import { BackLink } from '@/components/BackLink'
 import {
   PublicPluginLibrary,
@@ -168,6 +169,9 @@ export default async function PublicPluginsPage({
     })
   }
 
+  const personalConfig = user ? await loadPersonalPlugins(user.username) : { tabs: [], docks: [] }
+  const personalTabIds = personalConfig.tabs.filter((t) => t.enabled).map((t) => t.pluginId)
+  const personalDockIds = personalConfig.docks.filter((d) => d.enabled).map((d) => d.pluginId)
   const initialTab = resolvedSearch.tab === 'mine' && user ? 'mine' : 'public'
 
   return (
@@ -182,6 +186,8 @@ export default async function PublicPluginsPage({
         publicPlugins={publicPlugins}
         authoredPlugins={authoredPlugins}
         spaces={manageableSpaces}
+        personalTabIds={personalTabIds}
+        personalDockIds={personalDockIds}
       />
     </section>
   )

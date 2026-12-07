@@ -77,7 +77,7 @@ export function RegisterForm() {
 
   return (
     <section className="hc-card">
-      <h1>注册</h1>
+      <h1>注册 HiComu</h1>
       <form className="hc-form" onSubmit={submit}>
         <label className="hc-field">
           站点邀请码
@@ -85,7 +85,7 @@ export function RegisterForm() {
             className="hc-input"
             value={invite}
             onChange={(event) => setInvite(event.target.value)}
-            placeholder="站点邀请码（向站长索取）"
+            placeholder="请输入站点邀请码"
             aria-label="站点邀请码"
             autoComplete="off"
             autoCapitalize="none"
@@ -93,12 +93,12 @@ export function RegisterForm() {
           />
         </label>
         <label className="hc-field">
-          HC号
+          账号 ID（HC号）
           <input
             className="hc-input"
             value={username}
             onChange={(event) => setUsername(event.target.value)}
-            placeholder="3-24 位小写字母/数字/下划线"
+            placeholder="3-24 位小写字母、数字或下划线"
             autoComplete="username"
             autoCapitalize="none"
             spellCheck={false}
@@ -106,7 +106,7 @@ export function RegisterForm() {
           />
         </label>
         <label className="hc-field">
-          用户名
+          昵称
           <input
             className="hc-input"
             value={displayName}
@@ -115,7 +115,9 @@ export function RegisterForm() {
             maxLength={32}
           />
         </label>
-        <p className="hc-hint">HC号用于登录，用户名用于展示，两者全站唯一。</p>
+        <p className="hc-hint" style={{ marginTop: -2, marginBottom: 4 }}>
+          HC号（账号 ID）与昵称均全站唯一，两者都可用于登录。
+        </p>
         <label className="hc-field">
           密码
           <input
@@ -153,6 +155,12 @@ export function RegisterForm() {
         已有账号？
         <Link className="hc-link" href="/login">
           登录
+        </Link>
+      </p>
+      <p className="hc-hint">
+        先不注册？
+        <Link className="hc-link" href="/explore">
+          逛逛公开内容
         </Link>
       </p>
     </section>
