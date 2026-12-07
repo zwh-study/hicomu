@@ -3,13 +3,14 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import type { Space, CommunityRole, Prefs, PublicUser } from '@/lib/types'
+import type { Space, CommunityRole, Prefs, PublicUser, SpaceBackdropConfig, SpaceSkinConfig } from '@/lib/types'
 import type { ResolvedPersonalDock, ResolvedPersonalTab } from '@/lib/personal-plugins'
 import { installImageRescue } from '@/lib/image-rescue'
 import CommunityPluginFrame from './CommunityPluginFrame'
+import { SpacePluginLayers, type SerializedPluginRuntime } from './SpacePluginLayers'
 import { GlobalCreatorDialog, type CreatorEditableSpace } from './GlobalCreatorDialog'
 import { Avatar } from './Avatar'
-import { BottomTabs } from './BottomTabs'
+import { activeTab, BottomTabs, NAV_TABS } from './BottomTabs'
 import { SideNav } from './SideNav'
 import { CommunitySwitcher } from './CommunitySwitcher'
 import { MessageBanner } from './MessageBanner'
@@ -56,6 +57,9 @@ export function Shell({
   unreadMessages = 0,
   personalTabs = [],
   personalDocks = [],
+  personalSkin = null,
+  personalBackdrop = null,
+  personalRuntimes = {},
   children,
 }: {
   user: PublicUser | null
@@ -79,6 +83,11 @@ export function Shell({
   personalTabs?: ResolvedPersonalTab[]
   /** User-pinned `shell-dock` persistent floating widgets across all pages. */
   personalDocks?: ResolvedPersonalDock[]
+  /** Personal site-wide fallback skin (yields to any space that defines its own skin/backdrop). */
+  personalSkin?: SpaceSkinConfig | null
+  /** Personal site-wide fallback backdrop (yields to any space that defines its own skin/backdrop). */
+  personalBackdrop?: SpaceBackdropConfig | null
+  personalRuntimes?: Record<string, SerializedPluginRuntime>
   children: React.ReactNode
 }) {
   const pathname = usePathname() || ''
@@ -291,6 +300,7 @@ export function Shell({
       className="hc-app"
       data-theme={dark ? 'dark' : 'light'}
       data-density={prefs.density}
+      data-personal-chrome={personalSkin?.chromeLayout === 'topbar' ? 'topbar' : undefined}
       style={vars}
     >
       {toneVeil ? (
@@ -333,15 +343,46 @@ export function Shell({
         />
         <div className="hc-col">
           <header className="hc-topbar">
-            {/* The switcher is the top bar's job only on narrow screens; wide screens
-                carry it in the rail instead, so it is hidden here by CSS. */}
-            <span className="hc-topbar-switcher">
-              {switchSpace ? (
-                <CommunitySwitcher current={switchSpace} communities={communities} roles={roles} routes={routes} />
-              ) : (
-                <span className="hc-brand">HiComu</span>
-              )}
-            </span>
+            <div className="hc-topbar-left">
+              {/* The switcher is the top bar's job on narrow screens OR when a space skin uses `topbar` chrome. */}
+              <span className="hc-topbar-switcher">
+                {switchSpace ? (
+                  <CommunitySwitcher current={switchSpace} communities={communities} roles={roles} routes={routes} />
+                ) : (
+                  <span className="hc-brand">HiComu</span>
+                )}
+              </span>
+              <nav className="hc-topbar-nav" aria-label="顶部导航">
+                {NAV_TABS.filter((tab) => {
+                  if (!prefs.explore && tab.href === '/explore') return false
+                  if (!user && (tab.href === '/messages' || tab.href === '/me')) return false
+                  return true
+                }).map((tab) => {
+                  const active = activeTab(pathname || '') === tab
+                  return (
+                    <Link
+                      key={tab.href}
+                      href={tab.href}
+                      className={active ? 'hc-topbar-link hc-topbar-link-on' : 'hc-topbar-link'}
+                    >
+                      {tab.label}
+                    </Link>
+                  )
+                })}
+                {personalTabs.map((pt) => {
+                  const on = (pathname || '') === pt.href || (pathname || '').startsWith(`${pt.href}/`)
+                  return (
+                    <Link
+                      key={pt.id}
+                      href={pt.href}
+                      className={on ? 'hc-topbar-link hc-topbar-link-on' : 'hc-topbar-link'}
+                    >
+                      {pt.label}
+                    </Link>
+                  )
+                })}
+              </nav>
+            </div>
             {user ? (
               <div className="hc-topbar-right">
                 <button
@@ -373,7 +414,22 @@ export function Shell({
               </span>
             )}
           </header>
-          <main className="hc-main">{children}</main>
+          <main className="hc-main">
+            {user && (personalSkin || personalBackdrop) ? (
+              <SpacePluginLayers
+                spaceId={`personal:${user.username}`}
+                spaceKind="home"
+                skin={personalSkin}
+                backdrop={personalBackdrop}
+                runtimes={personalRuntimes}
+                isPersonalFallback
+              >
+                {children}
+              </SpacePluginLayers>
+            ) : (
+              children
+            )}
+          </main>
           <BottomTabs
             signedIn={Boolean(user)}
             showExplore={prefs.explore}

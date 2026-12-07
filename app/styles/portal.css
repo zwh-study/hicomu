@@ -614,6 +614,45 @@
   -webkit-backdrop-filter: blur(var(--hc-skin-blur, 10px));
 }
 
+/* Hero landing style when skin sets heroMode: true */
+.hc-app[data-space-hero="true"] .hc-page-head,
+.hc-app[data-space-hero="true"] .hc-space-header {
+  position: static;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 0;
+  box-shadow: none;
+  padding: 28px 0 22px;
+  margin-left: 0;
+  margin-right: 0;
+}
+.hc-app[data-space-hero="true"] .hc-page-head h1,
+.hc-app[data-space-hero="true"] .hc-space-header h1 {
+  font-size: clamp(32px, 4.2vw, 52px);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.12;
+}
+.hc-app[data-space-hero="true"] .hc-main-inner,
+.hc-app[data-space-chrome="topbar"] .hc-main-inner,
+.hc-app[data-personal-chrome="topbar"]:not([data-space-chrome="sidebar"]) .hc-main-inner {
+  max-width: 1180px;
+}
+@media (max-width: 759px) {
+  .hc-app[data-space-hero="true"] .hc-page-head,
+  .hc-app[data-space-hero="true"] .hc-space-header {
+    padding: 16px 0 14px;
+  }
+  .hc-app[data-space-hero="true"] .hc-page-head h1,
+  .hc-app[data-space-hero="true"] .hc-space-header h1 {
+    font-size: clamp(26px, 7.2vw, 36px);
+  }
+  .hc-app[data-space-immersed="true"] .hc-main {
+    padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 .hc-space-stage {
   position: relative;
   min-height: 100%;

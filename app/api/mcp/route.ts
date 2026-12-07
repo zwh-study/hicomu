@@ -21,6 +21,7 @@ import {
   listCommunitiesForUser,
 } from '../../../lib/communities'
 import { loadPersonalPlugins, resolvePersonalPluginRuntime, savePersonalPlugins } from '../../../lib/personal-plugins'
+import { sanitizeSpaceSkin } from '../../../lib/portal-config'
 import { deployPluginToSpace } from '../../../lib/plugin-deploy'
 import { loadCommunityManifest } from '../../../lib/plugins/host'
 import { isSiteAdmin } from '../../../lib/users'
@@ -392,6 +393,28 @@ async function handleToolCall(user: User, name: string, args: Record<string, unk
       }
 
       const spaceId = typeof args.spaceId === 'string' ? args.spaceId.trim() : ''
+      if (!spaceId && (surface === 'theme-skin' || surface === 'space-backdrop')) {
+        const rt = await resolvePersonalPluginRuntime(user.username, pluginId)
+        if (!rt) throw new Error('找不到或无权挂载这个个人皮肤/背景插件')
+        const current = await loadPersonalPlugins(user.username)
+        const cfgObj =
+          typeof args.config === 'object' && args.config !== null && !Array.isArray(args.config)
+            ? (args.config as Record<string, unknown>)
+            : {}
+        if (surface === 'theme-skin') {
+          const skin = { ...sanitizeSpaceSkin(cfgObj), pluginId }
+          const saved = await savePersonalPlugins(user.username, { ...current, skin })
+          return toolText({ ok: true, scope: 'personal', surface, skin: saved.skin })
+        }
+        const backdrop = {
+          pluginId,
+          enabled: true,
+          interactive: args.interactive === true,
+          ...(Object.keys(cfgObj).length > 0 ? { config: cfgObj } : {}),
+        }
+        const saved = await savePersonalPlugins(user.username, { ...current, backdrop })
+        return toolText({ ok: true, scope: 'personal', surface, backdrop: saved.backdrop })
+      }
       if (!spaceId) throw new Error('部署到空间时缺少 spaceId')
       const deployed = await deployPluginToSpace({
         actor: user.username,

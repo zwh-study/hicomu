@@ -60,7 +60,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     : 0
   const personalShell = user
     ? await loadResolvedPersonalShell(user.username)
-    : { tabs: [], docks: [] }
+    : { tabs: [], docks: [], skin: null, backdrop: null, runtimes: {} }
   const homeSpace = user ? await getHomeForUser(user.username) : null
   const adminFlag = user ? isSiteAdmin(user) : false
   const siteAiDefault = hasSiteDefaultAiConfig()
@@ -80,6 +80,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       unreadMessages={unreadMessages}
       personalTabs={personalShell.tabs}
       personalDocks={personalShell.docks}
+      personalSkin={personalShell.skin}
+      personalBackdrop={personalShell.backdrop}
+      personalRuntimes={personalShell.runtimes}
     >
       {children}
     </Shell>

@@ -42,6 +42,84 @@
   z-index: 20;
 }
 
+.hc-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.hc-topbar-nav {
+  display: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.hc-topbar-link {
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--hc-ink-2);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color var(--hc-dur) var(--hc-ease), color var(--hc-dur) var(--hc-ease);
+}
+
+.hc-topbar-link:hover {
+  background: var(--hc-hover);
+  color: var(--hc-text);
+}
+
+.hc-topbar-link-on {
+  color: var(--hc-primary-ink);
+  background: var(--hc-primary-soft);
+  font-weight: 600;
+}
+
+@media (min-width: 760px) {
+  .hc-app[data-space-chrome="topbar"] .hc-side,
+  .hc-app[data-personal-chrome="topbar"]:not([data-space-chrome="sidebar"]) .hc-side {
+    display: none;
+  }
+  .hc-app[data-space-chrome="topbar"] .hc-topbar-switcher,
+  .hc-app[data-personal-chrome="topbar"]:not([data-space-chrome="sidebar"]) .hc-topbar-switcher {
+    display: inline-flex;
+  }
+  .hc-app[data-space-chrome="topbar"] .hc-topbar-nav,
+  .hc-app[data-personal-chrome="topbar"]:not([data-space-chrome="sidebar"]) .hc-topbar-nav {
+    display: inline-flex;
+  }
+  .hc-app[data-space-chrome="topbar"] .hc-topbar,
+  .hc-app[data-personal-chrome="topbar"]:not([data-space-chrome="sidebar"]) .hc-topbar {
+    min-height: 60px;
+    padding: 12px max(36px, 4vw);
+  }
+  .hc-app[data-space-chrome="topbar"] .hc-switcher-name,
+  .hc-app[data-personal-chrome="topbar"]:not([data-space-chrome="sidebar"]) .hc-switcher-name {
+    font-size: 16px;
+    max-width: 220px;
+  }
+}
+
+@media (max-width: 759px) {
+  .hc-app[data-space-chrome="topbar"] .hc-topbar,
+  .hc-app[data-personal-chrome="topbar"]:not([data-space-chrome="sidebar"]) .hc-topbar {
+    min-height: 54px;
+    padding: calc(10px + env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px)) 10px max(14px, env(safe-area-inset-left, 0px));
+    gap: 8px;
+  }
+  .hc-app[data-space-chrome="topbar"] .hc-topbar-left,
+  .hc-app[data-personal-chrome="topbar"]:not([data-space-chrome="sidebar"]) .hc-topbar-left {
+    gap: 8px;
+  }
+  .hc-app[data-space-chrome="topbar"] .hc-switcher-name,
+  .hc-app[data-personal-chrome="topbar"]:not([data-space-chrome="sidebar"]) .hc-switcher-name {
+    max-width: 132px;
+  }
+}
+
 .hc-brand {
   font-weight: 700;
   letter-spacing: -.01em;

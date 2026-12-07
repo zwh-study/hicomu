@@ -182,48 +182,107 @@ function parseOverlays(raw: unknown): SpaceOverlayConfig[] | undefined {
   return out
 }
 
-function parseSkin(raw: unknown): SpaceSkinConfig | null | undefined {
-  if (raw === undefined) return undefined
+export const ALLOWED_SKIN_CSS_VARS = new Set([
+  '--hc-primary',
+  '--hc-primary-ink',
+  '--hc-primary-soft',
+  '--hc-primary-tint',
+  '--hc-bg',
+  '--hc-surface',
+  '--hc-surface-elevated',
+  '--hc-surface-subtle',
+  '--hc-text',
+  '--hc-ink-2',
+  '--hc-ink-3',
+  '--hc-border',
+  '--hc-border-strong',
+  '--hc-radius',
+  '--hc-shadow',
+  '--hc-shadow-sm',
+  '--hc-danger',
+  '--hc-warn',
+  '--hc-success',
+])
+
+const UNSAFE_CSS_RE = /[;{}<>\\]|url\s*\(|expression\s*\(|@import/i
+
+function sanitizeCssScalar(raw: unknown, maxLen: number): string | null | undefined {
   if (raw === null) return null
-  if (!isRecord(raw)) throw new Error('invalid_portal')
+  if (typeof raw !== 'string') return undefined
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  if (trimmed.length > maxLen || UNSAFE_CSS_RE.test(trimmed)) return undefined
+  return trimmed
+}
+
+function sanitizeSkinVars(raw: unknown): Record<string, string> | null | undefined {
+  if (raw === null) return null
+  if (!isRecord(raw)) return undefined
+  const out: Record<string, string> = {}
+  let count = 0
+  for (const [k, v] of Object.entries(raw)) {
+    if (!ALLOWED_SKIN_CSS_VARS.has(k) || typeof v !== 'string') continue
+    const clean = sanitizeCssScalar(v, 120)
+    if (!clean) continue
+    out[k] = clean
+    count++
+    if (count >= 20) break
+  }
+  return count > 0 ? out : null
+}
+
+/** Sanitize a partial or full `SpaceSkinConfig` object (shared by storage parser & live SDK bridge). */
+export function sanitizeSpaceSkin(raw: Record<string, unknown>): SpaceSkinConfig {
   const out: SpaceSkinConfig = {}
-  if (raw.bgImage === null) out.bgImage = null
-  else if (typeof raw.bgImage === 'string' && raw.bgImage.length <= 512 && !/[;{}<>\\]/.test(raw.bgImage)) {
-    out.bgImage = raw.bgImage.trim()
-  }
-  if (raw.bgGradient === null) out.bgGradient = null
-  else if (typeof raw.bgGradient === 'string' && raw.bgGradient.length <= 300 && !/[;{}<>\\]/.test(raw.bgGradient)) {
-    out.bgGradient = raw.bgGradient.trim()
-  }
-  if (raw.bgImageDark === null) out.bgImageDark = null
-  else if (typeof raw.bgImageDark === 'string' && raw.bgImageDark.length <= 512 && !/[;{}<>\\]/.test(raw.bgImageDark)) {
-    out.bgImageDark = raw.bgImageDark.trim()
-  }
-  if (raw.bgGradientDark === null) out.bgGradientDark = null
-  else if (typeof raw.bgGradientDark === 'string' && raw.bgGradientDark.length <= 300 && !/[;{}<>\\]/.test(raw.bgGradientDark)) {
-    out.bgGradientDark = raw.bgGradientDark.trim()
-  }
+  const bgImage = sanitizeCssScalar(raw.bgImage, 512)
+  if (bgImage !== undefined) out.bgImage = bgImage
+  const bgGradient = sanitizeCssScalar(raw.bgGradient, 300)
+  if (bgGradient !== undefined) out.bgGradient = bgGradient
+  const bgImageDark = sanitizeCssScalar(raw.bgImageDark, 512)
+  if (bgImageDark !== undefined) out.bgImageDark = bgImageDark
+  const bgGradientDark = sanitizeCssScalar(raw.bgGradientDark, 300)
+  if (bgGradientDark !== undefined) out.bgGradientDark = bgGradientDark
+
   if (typeof raw.surfaceOpacity === 'number' && Number.isFinite(raw.surfaceOpacity)) {
     out.surfaceOpacity = Math.max(0.15, Math.min(1, Number(raw.surfaceOpacity.toFixed(2))))
   }
   if (typeof raw.blurPx === 'number' && Number.isFinite(raw.blurPx)) {
     out.blurPx = Math.max(0, Math.min(32, Math.round(raw.blurPx)))
   }
-  if (raw.fontFamily === null) out.fontFamily = null
-  else if (typeof raw.fontFamily === 'string' && raw.fontFamily.length <= 120 && !/[;{}<>\\]/.test(raw.fontFamily)) {
-    out.fontFamily = raw.fontFamily.trim()
-  }
+  const fontFamily = sanitizeCssScalar(raw.fontFamily, 120)
+  if (fontFamily !== undefined) out.fontFamily = fontFamily
   if (typeof raw.radius === 'number' && Number.isFinite(raw.radius)) {
     out.radius = Math.max(0, Math.min(32, Math.round(raw.radius)))
   }
+  const primary = sanitizeCssScalar(raw.primary, 64)
+  if (primary !== undefined) out.primary = primary
+
+  const customVars = sanitizeSkinVars(raw.customVars)
+  if (customVars !== undefined) out.customVars = customVars
+  const customVarsDark = sanitizeSkinVars(raw.customVarsDark)
+  if (customVarsDark !== undefined) out.customVarsDark = customVarsDark
+
   if (raw.tone === 'auto' || raw.tone === 'light' || raw.tone === 'dark' || raw.tone === null) {
     out.tone = raw.tone
+  }
+  if (raw.chromeLayout === 'sidebar' || raw.chromeLayout === 'topbar' || raw.chromeLayout === null) {
+    out.chromeLayout = raw.chromeLayout
+  }
+  if (typeof raw.heroMode === 'boolean' || raw.heroMode === null) {
+    out.heroMode = raw.heroMode
   }
   if (raw.pluginId === null) out.pluginId = null
   else if (typeof raw.pluginId === 'string' && isCommunityPluginId(raw.pluginId)) {
     out.pluginId = raw.pluginId
   }
   return out
+}
+
+function parseSkin(raw: unknown): SpaceSkinConfig | null | undefined {
+  if (raw === undefined) return undefined
+  if (raw === null) return null
+  if (!isRecord(raw)) throw new Error('invalid_portal')
+  return sanitizeSpaceSkin(raw)
 }
 
 /** Strict parser for writes. Unknown plugins/modes fail the whole config. */

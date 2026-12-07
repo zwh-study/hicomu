@@ -151,8 +151,18 @@ export interface SpaceSkinConfig {
   blurPx?: number | null
   fontFamily?: string | null
   radius?: number | null
+  /** Optional primary accent override (`--hc-primary`). */
+  primary?: string | null
+  /** Optional allowlisted `--hc-*` CSS variable overrides for light/default mode. */
+  customVars?: Record<string, string> | null
+  /** Optional allowlisted `--hc-*` CSS variable overrides for dark mode. */
+  customVarsDark?: Record<string, string> | null
   /** Explicit or auto-inferred readability tone for global "入乡随俗" harmonization. */
   tone?: 'auto' | 'light' | 'dark' | null
+  /** Optional shell navigation chrome layout when this skin is active (`topbar` hides the left rail). */
+  chromeLayout?: 'sidebar' | 'topbar' | null
+  /** Optional frameless hero styling for the space header over full-bleed backdrops. */
+  heroMode?: boolean | null
   pluginId?: string | null
 }
 

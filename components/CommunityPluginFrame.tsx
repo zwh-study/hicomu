@@ -11,6 +11,7 @@ import {
   PLUGIN_MESSAGE_RESIZE,
   PLUGIN_MESSAGE_RESULT,
   PLUGIN_MESSAGE_ROOM,
+  PLUGIN_MESSAGE_SKIN,
   PLUGIN_MESSAGE_THEME,
   buildPluginSrcDoc,
   formatThemeVarsCss,
@@ -114,6 +115,7 @@ export default function CommunityPluginFrame({
   onRuntimeError,
   onRpcLog,
   onClose,
+  onSkinChange,
 }: {
   html: string
   title: string
@@ -134,6 +136,8 @@ export default function CommunityPluginFrame({
   onRuntimeError?: (error: PluginRuntimeErrorInfo) => void
   onRpcLog?: (entry: PluginRpcLogEntry) => void
   onClose?: () => void
+  /** Called when a `skin` or `backdrop` plugin invokes `hic.theme.setSkin(patch)`. */
+  onSkinChange?: (patch: Record<string, unknown> | null) => void
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -282,6 +286,12 @@ export default function CommunityPluginFrame({
 
       if (data.__hez_plugin === PLUGIN_MESSAGE_CLOSE) {
         onClose?.()
+        return
+      }
+
+      if (data.__hez_plugin === PLUGIN_MESSAGE_SKIN && (mode === 'skin' || mode === 'backdrop')) {
+        const patch = data.patch && typeof data.patch === 'object' ? (data.patch as Record<string, unknown>) : null
+        onSkinChange?.(patch)
         return
       }
 
@@ -593,7 +603,7 @@ export default function CommunityPluginFrame({
       roomEsRef.current?.close()
       roomEsRef.current = null
     }
-  }, [allowApi, mockHandler, mode, onClose, onRpcLog, onRuntimeError, pluginId, spaceId, spaceKind])
+  }, [allowApi, mockHandler, mode, onClose, onRpcLog, onRuntimeError, onSkinChange, pluginId, spaceId, spaceKind])
 
   function cancelActionGate() {
     if (!pendingGate || gateBusy) return

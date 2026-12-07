@@ -10,7 +10,9 @@ import {
 } from './community-plugins'
 import { loadPluginLibSources } from './plugin-libs'
 import { ensureHomeForUser } from './communities'
-import type { PluginManifest } from './types'
+import { sanitizeSpaceSkin } from './portal-config'
+import type { PluginManifest, SpaceBackdropConfig, SpaceSkinConfig } from './types'
+import type { SerializedPluginRuntime } from '@/components/SpacePluginLayers'
 
 export interface PersonalShellTab {
   id: string
@@ -32,6 +34,8 @@ export interface PersonalShellDock {
 export interface PersonalPluginsConfig {
   tabs: PersonalShellTab[]
   docks: PersonalShellDock[]
+  skin?: SpaceSkinConfig | null
+  backdrop?: SpaceBackdropConfig | null
 }
 
 export interface ResolvedPersonalDock {
@@ -58,6 +62,19 @@ const MAX_DOCKS = 4
 
 export async function loadPersonalPlugins(username: string): Promise<PersonalPluginsConfig> {
   const raw = await readJson<Partial<PersonalPluginsConfig>>(p.personalPlugins(username), {})
+  const skin = raw.skin && typeof raw.skin === 'object' ? sanitizeSpaceSkin(raw.skin as Record<string, unknown>) : null
+  const backdrop =
+    raw.backdrop &&
+    typeof raw.backdrop === 'object' &&
+    typeof raw.backdrop.pluginId === 'string' &&
+    isCommunityPluginId(raw.backdrop.pluginId)
+      ? {
+          pluginId: raw.backdrop.pluginId,
+          enabled: raw.backdrop.enabled !== false,
+          interactive: raw.backdrop.interactive === true,
+          ...(raw.backdrop.config && typeof raw.backdrop.config === 'object' ? { config: raw.backdrop.config } : {}),
+        }
+      : null
   return {
     tabs: Array.isArray(raw.tabs)
       ? raw.tabs.filter(
@@ -71,6 +88,8 @@ export async function loadPersonalPlugins(username: string): Promise<PersonalPlu
             Boolean(d && typeof d.pluginId === 'string' && isCommunityPluginId(d.pluginId)),
         ).slice(0, MAX_DOCKS)
       : [],
+    ...(skin ? { skin } : {}),
+    ...(backdrop ? { backdrop } : {}),
   }
 }
 
@@ -81,6 +100,8 @@ export async function savePersonalPlugins(
   const clean: PersonalPluginsConfig = {
     tabs: next.tabs.slice(0, MAX_TABS),
     docks: next.docks.slice(0, MAX_DOCKS),
+    ...(next.skin ? { skin: sanitizeSpaceSkin(next.skin as Record<string, unknown>) } : {}),
+    ...(next.backdrop && isCommunityPluginId(next.backdrop.pluginId) ? { backdrop: next.backdrop } : {}),
   }
   await withLock(p.personalPlugins(username), async () => {
     await writeJsonAtomic(p.personalPlugins(username), clean)
@@ -131,12 +152,31 @@ export async function resolvePersonalPluginRuntime(
 export async function loadResolvedPersonalShell(username: string): Promise<{
   tabs: ResolvedPersonalTab[]
   docks: ResolvedPersonalDock[]
+  skin: SpaceSkinConfig | null
+  backdrop: SpaceBackdropConfig | null
+  runtimes: Record<string, SerializedPluginRuntime>
 }> {
   const cfg = await loadPersonalPlugins(username)
   const tabs: ResolvedPersonalTab[] = []
   const docks: ResolvedPersonalDock[] = []
+  const runtimes: Record<string, SerializedPluginRuntime> = {}
+
+  const extraIds = new Set<string>()
+  if (cfg.backdrop?.enabled && cfg.backdrop.pluginId) extraIds.add(cfg.backdrop.pluginId)
+  if (cfg.skin?.pluginId) extraIds.add(cfg.skin.pluginId)
 
   await Promise.all([
+    ...Array.from(extraIds).map(async (pid) => {
+      const rt = await resolvePersonalPluginRuntime(username, pid)
+      if (!rt) return
+      runtimes[pid] = {
+        pluginId: pid,
+        name: rt.manifest.name,
+        code: rt.code,
+        libSources: rt.libSources,
+        embedDomains: rt.manifest.embedDomains ?? [],
+      }
+    }),
     ...cfg.tabs
       .filter((t) => t.enabled)
       .map(async (t) => {
@@ -174,5 +214,11 @@ export async function loadResolvedPersonalShell(username: string): Promise<{
       }),
   ])
 
-  return { tabs, docks }
+  return {
+    tabs,
+    docks,
+    skin: cfg.skin ?? null,
+    backdrop: cfg.backdrop ?? null,
+    runtimes,
+  }
 }

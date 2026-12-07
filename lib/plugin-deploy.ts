@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { canAuthorInSpace, defaultConfigFromSchema, resolveCommunityPluginManifest } from './community-plugins'
 import { installPlugin, loadCommunityManifest, upgradePlugin } from './plugins/host'
 import { loadEditablePortal, savePortalConfig } from './portal'
+import { sanitizeSpaceSkin } from './portal-config'
 import { makeModule } from './portal-modules'
 import type { PortalConfig, SpaceOverlayConfig } from './types'
 import type { PluginSurfaceKind } from './community-plugin-shared'
@@ -54,7 +55,7 @@ export async function deployPluginToSpace(input: DeployPluginToSpaceInput): Prom
     ...(input.config ?? {}),
   }
 
-  if (input.surface !== 'page' && input.surface !== 'theme-skin') {
+  if (input.surface !== 'page') {
     const portal: PortalConfig = await loadEditablePortal(input.spaceId, auth.space.kind)
     if (input.surface === 'home-widget') {
       const existingIdx = portal.modules.findIndex((m) => m.pluginId === input.pluginId)
@@ -98,6 +99,12 @@ export async function deployPluginToSpace(input: DeployPluginToSpaceInput): Prom
       if (existingIdx >= 0) overlays[existingIdx] = entry
       else overlays.push(entry)
       portal.overlays = overlays
+    } else if (input.surface === 'theme-skin') {
+      const skinPatch = sanitizeSpaceSkin(mergedConfig)
+      portal.skin = {
+        ...skinPatch,
+        pluginId: input.pluginId,
+      }
     }
     await savePortalConfig(input.spaceId, portal, input.actor)
   }

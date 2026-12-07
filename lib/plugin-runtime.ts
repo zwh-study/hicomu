@@ -25,9 +25,10 @@ export const PLUGIN_MESSAGE_THEME = 'theme'
 export const PLUGIN_MESSAGE_CONFIG = 'config'
 export const PLUGIN_MESSAGE_ROOM = 'room'
 export const PLUGIN_MESSAGE_BUS = 'bus'
+export const PLUGIN_MESSAGE_SKIN = 'skin'
 export const PLUGIN_RPC_TIMEOUT_MS = 15_000
 
-export type PluginRenderMode = 'page' | 'widget' | 'backdrop' | 'overlay'
+export type PluginRenderMode = 'page' | 'widget' | 'backdrop' | 'overlay' | 'skin'
 
 export interface BuildPluginSrcDocOptions {
   /** Inlined local library sources (from `public/plugin-libs/`). */
@@ -287,6 +288,9 @@ function buildSdkScript(options: BuildPluginSrcDocOptions): string {
           var idx = themeListeners.indexOf(cb);
           if (idx >= 0) themeListeners.splice(idx, 1);
         };
+      },
+      setSkin: function (patch) {
+        post({ __hez_plugin: '${PLUGIN_MESSAGE_SKIN}', patch: patch || null });
       }
     },
     ui: {

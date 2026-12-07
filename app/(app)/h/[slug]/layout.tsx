@@ -30,6 +30,7 @@ export default async function HomeSpaceLayout({
 
   const runtimeIds = new Set<string>()
   if (backdrop?.enabled) runtimeIds.add(backdrop.pluginId)
+  if (skin?.pluginId) runtimeIds.add(skin.pluginId)
   for (const ov of overlays) {
     if (ov.enabled) runtimeIds.add(ov.pluginId)
   }

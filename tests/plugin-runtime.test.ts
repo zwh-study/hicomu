@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { buildPluginSrcDoc } from '../lib/plugin-runtime'
+import { buildPluginSrcDoc, PLUGIN_MESSAGE_SKIN } from '../lib/plugin-runtime'
+import { sanitizeSpaceSkin } from '../lib/portal-config'
 
 describe('community plugin sandbox document', () => {
   it('puts the deny-by-default CSP and SDK before a full document’s first script', () => {
@@ -39,5 +40,35 @@ describe('community plugin sandbox document', () => {
     expect(doc).toContain('media:')
     expect(doc).toContain('bus:')
     expect(doc).toContain('ui.fullscreen')
+    expect(doc).toContain('setSkin')
+    expect(doc).toContain(PLUGIN_MESSAGE_SKIN)
+  })
+
+  it('sanitizes space theme-skin tokens and strips unsafe CSS or disallowed variables', () => {
+    const clean = sanitizeSpaceSkin({
+      primary: '#ec4899',
+      radius: 20,
+      blurPx: 14,
+      surfaceOpacity: 0.75,
+      tone: 'dark',
+      pluginId: 'cp-aabbccddeeff',
+      bgGradient: 'linear-gradient(135deg, #1e1b4b, #312e81)',
+      customVars: {
+        '--hc-surface': 'rgba(30, 27, 75, 0.78)',
+        '--hc-text': '#f8fafc',
+        '--evil-var': 'red',
+        '--hc-bg': 'url(https://evil.test/x); color: red',
+      },
+    })
+    expect(clean.primary).toBe('#ec4899')
+    expect(clean.radius).toBe(20)
+    expect(clean.blurPx).toBe(14)
+    expect(clean.surfaceOpacity).toBe(0.75)
+    expect(clean.tone).toBe('dark')
+    expect(clean.pluginId).toBe('cp-aabbccddeeff')
+    expect(clean.customVars).toEqual({
+      '--hc-surface': 'rgba(30, 27, 75, 0.78)',
+      '--hc-text': '#f8fafc',
+    })
   })
 })

@@ -48,6 +48,7 @@ export default async function HomeLayoutPage({ params }: { params: Promise<{ slu
     ...availablePlugins.map((p) => p.id),
   ])
   if (manifest.portal?.backdrop?.pluginId) runtimeIds.add(manifest.portal.backdrop.pluginId)
+  if (manifest.portal?.skin?.pluginId) runtimeIds.add(manifest.portal.skin.pluginId)
   for (const ov of manifest.portal?.overlays ?? []) runtimeIds.add(ov.pluginId)
   const loadedRuntimes = await loadSpacePluginRuntimes(home.id, runtimeIds)
   const pluginRuntimes: Record<string, SerializedPluginRuntime> = {}

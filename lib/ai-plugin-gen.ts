@@ -59,7 +59,8 @@ ${libsDoc}
 - \`hic.config.get()\` → 返回当前实例的配置对象（对应 \`configSchema\`）
 - \`hic.config.onChange((cfg) => ...)\` → 用户在普通模式调节参数时实时触发，无需刷新
 - \`hic.theme.onChange(({ colorScheme, vars }) => ...)\` → 宿主明暗/主题切换时触发
-- \`hic.ui.mode\` → \`'page' | 'widget' | 'backdrop' | 'overlay'\`
+- \`hic.theme.setSkin(patch)\` → 仅 \`theme-skin\` / \`space-backdrop\` 模式可用，向当前空间安全下发页面级皮肤覆盖（支持 \`bgImage\` / \`bgGradient\` / \`bgImageDark\` / \`bgGradientDark\` / \`surfaceOpacity\` / \`blurPx\` / \`fontFamily\` / \`radius\` / \`primary\` / \`tone\` / \`customVars\` / \`customVarsDark\`）
+- \`hic.ui.mode\` → \`'page' | 'widget' | 'backdrop' | 'overlay' | 'skin'\`
 - \`hic.ui.resize(height?)\` → 主动上报小部件高度（widget 模式也自带 ResizeObserver）
 - \`hic.ui.close()\` → 关闭当前浮层/彩蛋（overlay 模式）
 - \`hic.ui.fullscreen(enable?)\` → 切换或设置插件全屏展示（桌面端优先原生 Fullscreen API，移动端/iOS 自动降级全视口沉浸）
@@ -73,6 +74,7 @@ ${libsDoc}
 - \`home-widget\`: 嵌入主页的交互小部件（默认透明底、适配容器宽度）
 - \`space-backdrop\`: 空间全屏背景层（如 Three.js 星空、Canvas 动画，\`html,body{width:100%;height:100%;overflow:hidden}\`）
 - \`space-overlay\`: 悬浮层/彩蛋（如按键触发马里奥小游戏、悬浮音乐台，内部可调用 \`hic.ui.close()\` 关闭）
+- \`theme-skin\`: 空间级整页主题皮肤（通过 \`configSchema\` 默认值或运行时的 \`hic.theme.setSkin(patch)\` 安全改写当前空间的背景、毛玻璃、圆角、主色与 \`--hc-*\` 令牌）
 - \`page\`: 独立全页应用
 
 ## 5. 普通模式可调参数 (\`configSchema\`)
