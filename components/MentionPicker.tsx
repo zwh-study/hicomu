@@ -22,8 +22,8 @@ export function mentionStateAt(value: string, caret: number): MentionState | nul
 }
 
 /**
- * Candidates for a query: substring match (so "wh" finds "zwh"), with prefix matches
- * sorted first so typing "z" puts zwh1/zwh2 at the top instead of burying them.
+ * Candidates for a query: substring match (so "li" finds "alice"), with prefix matches
+ * sorted first so typing "a" puts alice1/alice2 at the top instead of burying them.
  */
 export function mentionCandidates(people: { username: string; name: string }[], query: string, limit = 8): { username: string; name: string }[] {
   const q = query.toLowerCase()

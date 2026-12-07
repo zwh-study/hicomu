@@ -22,7 +22,7 @@
  *
  * Usage:
  *   node scripts/migrate-hc.mjs --from /path/to/hc/data --data /path/to/hicomu/data \
- *     [--slug hc] [--name "HEZ Center"] [--owner zwh2] [--conflict rename|skip] [--dry-run] \
+ *     [--slug hc] [--name "HEZ Center"] [--owner <owner>] [--conflict rename|skip] [--dry-run] \
  *     [--dm-skip] [--dm-days 30] [--dm-anchor latest|now] [--dm-since 2026-09-21] [--dm-messages-only]
  */
 import { promises as fs } from 'node:fs'

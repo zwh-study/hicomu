@@ -30,7 +30,7 @@ HiComu 的长期形态是 **「微内核 + 万物插件化 + AI 原生构建」�
 
 ## 2. 与现有布局工作室（`PortalLayoutStudio`）的融合设计
 
-现状审查（[components/PortalLayoutStudio.tsx](file:///Users/harveyzheng/stuff/hez/hicomu/components/PortalLayoutStudio.tsx)、[components/SpaceAppearance.tsx](file:///Users/harveyzheng/stuff/hez/hicomu/components/SpaceAppearance.tsx)、[lib/plugin-catalog.ts](file:///Users/harveyzheng/stuff/hez/hicomu/lib/plugin-catalog.ts)）：
+现状审查（[components/PortalLayoutStudio.tsx](../components/PortalLayoutStudio.tsx)、[components/SpaceAppearance.tsx](../components/SpaceAppearance.tsx)、[lib/plugin-catalog.ts](../lib/plugin-catalog.ts)）：
 - 社区（`/c/<slug>/settings/layout`）、家（`/h/<slug>/settings/layout`）与探索（`/explore/settings/layout`）已经共享了一套所见即所得的画布编辑器（实时模块渲染、拖拽排序、悬浮插件面板、自动保存）。
 - 当前的四个结构性瓶颈：
   1. 块级「设置」表单全部按 `mode` 硬编码在 1100 行的 `PortalLayoutStudio.tsx` 中，第三方插件无法拥有自己的零代码设置面板；
@@ -114,7 +114,7 @@ export interface ConfigFieldSchema {
 
 ### 3.4 沙箱运行时升级（安全解锁 Three.js 与音乐 iframe）
 
-基于现有 [lib/plugin-runtime.ts](file:///Users/harveyzheng/stuff/hez/hicomu/lib/plugin-runtime.ts) 的 `opaque-origin iframe` + `postMessage` RPC 架构做以下关键升级：
+基于现有 [lib/plugin-runtime.ts](../lib/plugin-runtime.ts) 的 `opaque-origin iframe` + `postMessage` RPC 架构做以下关键升级：
 
 1. **本地静态运行时库托管（`public/plugin-libs/`）**
    - 插件 manifest 支持声明 `libs?: PluginLibId[]`（首期预置如 `three`、后续按需扩充 `chart`、`confetti`、`markdown` 等精简稳定版，随仓库或构建放置在本地 `public/plugin-libs/`，零外网 CDN 依赖、国内与内网秒开）。
@@ -211,16 +211,16 @@ export interface ConfigFieldSchema {
 
 ### Phase B：全站外壳扩展 + 内核数据与高危动作插件化开放
 1. **顶级导航板块扩展（`shell-tab`）**
-   - 打破「社区 / 消息 / 探索 / 我的」固定 4 Tab 限制，允许用户个人或站点在 [Shell.tsx](file:///Users/harveyzheng/stuff/hez/hicomu/components/Shell.tsx)（侧栏与底栏）挂载自定义一级板块，指向任意插件页或聚合视图。
+   - 打破「社区 / 消息 / 探索 / 我的」固定 4 Tab 限制，允许用户个人或站点在 [Shell.tsx](../components/Shell.tsx)（侧栏与底栏）挂载自定义一级板块，指向任意插件页或聚合视图。
 2. **个人全局作用域（`personal` & `shell-dock`）**
-   - 真正落地 [docs/plugin-authoring.md](file:///Users/harveyzheng/stuff/hez/hicomu/docs/plugin-authoring.md) 中的 `personal` 与 `both` 作用域：数据按用户隔离，支持外壳级常驻挂件（如跨页不断线的音乐播放器、全局工具条），严格遵守「个人呈现 > 社区呈现」。
+   - 真正落地 [docs/plugin-authoring.md](../docs/plugin-authoring.md) 中的 `personal` 与 `both` 作用域：数据按用户隔离，支持外壳级常驻挂件（如跨页不断线的音乐播放器、全局工具条），严格遵守「个人呈现 > 社区呈现」。
 3. **博客 / 问答 / 群聊的数据插件化开放**
    - 在 `lib/plugin-api.ts` 中开放细粒度只读与受控写权限（如 `blog.read` / `qa.read` / `chat.read` / `chat.send` / `dm.send`），让第三方与 AI 插件能够读取现有博客、问答、群聊数据，打造全新呈现界面（如 3D 书架博客、可视化数据大屏、自定义阅读器）。
 4. **高危写动作确认门（Action Gate）—— 支持「群发消息」等强能力**
    - 涉及发消息（群聊发送、向多位私友/成员群发消息）、修改核心内容等高危 RPC，绝不允许插件静默执行：
    - 插件发起请求 → 宿主弹出不可伪造的原生确认卡片（展示插件名、目标范围与人数、消息正文、速率上限）→ 用户手动点击确认后由内核执行并写入审计日志。
 5. **场景内扩展位**
-   - 实现 [docs/customization.md](file:///Users/harveyzheng/stuff/hez/hicomu/docs/customization.md) 预留的群聊工具栏与结构化插件卡片（`chat-tool` / `chat-card`，含接龙/投票/引用卡片）及内容详情附挂区（`content-addon`）。
+   - 实现 [docs/customization.md](../docs/customization.md) 预留的群聊工具栏与结构化插件卡片（`chat-tool` / `chat-card`，含接龙/投票/引用卡片）及内容详情附挂区（`content-addon`）。
 
 ### Phase C：官方插件完全可替换 + 运行态智能生态
 1. **官方核心呈现层可替换**
@@ -252,13 +252,13 @@ export interface ConfigFieldSchema {
 
 ### 8.1 所见即所得装扮台 & 底部流式 AI 命令栏
 - **取消孤立工坊**：移除独立 `/studio` 页面与旧版「插件开发」表单（`PluginStudio`），`/studio` 与 `/me/plugins` 分别重定向至对应装扮入口与 `/plugins?tab=mine`，避免割裂。
-- **底部极简 AI 输入栏（[SpaceAiBar.tsx](file:///Users/harveyzheng/stuff/hez/hicomu/components/SpaceAiBar.tsx)）**：固定对齐在画布底部，通过 `/api/studio/ai/stream`（SSE）实时流式反馈思考与生成字数、支持随时中止与一键撤销；内置连通性测试 `/api/studio/ai/test`。
-- **跨空间 AI 改写自动派生**：在 [ai-space-agent.ts](file:///Users/harveyzheng/stuff/hez/hicomu/lib/ai-space-agent.ts) 通过 `resolveEditablePluginId` 自动识别非当前空间归属的公共插件，AI 修改时无感在当前空间生成定制副本并原地替换槽位，彻底消除 `wrong_space` 报错且不污染原空间或公共库。
-- **专家模式实时联动画布（[ExpertPluginEditor.tsx](file:///Users/harveyzheng/stuff/hez/hicomu/components/ExpertPluginEditor.tsx)）**：源码修改 300ms 防抖后直接刷新画布上的真实 iframe（FNV-1a 内容指纹强制重建），普通模式 `SchemaForm` 与专家模式自由切换。
+- **底部极简 AI 输入栏（[SpaceAiBar.tsx](../components/SpaceAiBar.tsx)）**：固定对齐在画布底部，通过 `/api/studio/ai/stream`（SSE）实时流式反馈思考与生成字数、支持随时中止与一键撤销；内置连通性测试 `/api/studio/ai/test`。
+- **跨空间 AI 改写自动派生**：在 [ai-space-agent.ts](../lib/ai-space-agent.ts) 通过 `resolveEditablePluginId` 自动识别非当前空间归属的公共插件，AI 修改时无感在当前空间生成定制副本并原地替换槽位，彻底消除 `wrong_space` 报错且不污染原空间或公共库。
+- **专家模式实时联动画布（[ExpertPluginEditor.tsx](../components/ExpertPluginEditor.tsx)）**：源码修改 300ms 防抖后直接刷新画布上的真实 iframe（FNV-1a 内容指纹强制重建），普通模式 `SchemaForm` 与专家模式自由切换。
 
 ### 8.2 「入乡随俗」全局空间沉浸与明暗双主题
-- **空间布局级持久层**：在 [c/[slug]/layout.tsx](file:///Users/harveyzheng/stuff/hez/hicomu/app/(app)/c/[slug]/layout.tsx)、[h/[slug]/layout.tsx](file:///Users/harveyzheng/stuff/hez/hicomu/app/(app)/h/[slug]/layout.tsx)（兼容 `getHomeForUser`）与 [explore/layout.tsx](file:///Users/harveyzheng/stuff/hez/hicomu/app/(app)/explore/layout.tsx) 挂载全局 `SpacePluginLayers`，通过 Portal 将 `z-index: 0/1` 的皮肤与动态背景垫在全站外壳 `.hc-frame` 之下，进入设置、博客、问答、全屏插件页均不断档；并以 `data-space-layer-owner` 防止外层让权时误清内层编辑态属性。
-- **亮暗双皮肤与按模式生效**：[skin-tone.ts](file:///Users/harveyzheng/stuff/hez/hicomu/lib/skin-tone.ts) 根据浅/深色配置与访客主题自动解析对比度与安全底色；`SpaceBackdropConfig.themeMode`（`all | dark | light`）支持星空等夜景仅在深色模式下生效；全站跨色调切换由 [Shell.tsx](file:///Users/harveyzheng/stuff/hez/hicomu/components/Shell.tsx) 统一监听协调柔和过渡幕布。
+- **空间布局级持久层**：在 [c/[slug]/layout.tsx](../app/(app)/c/[slug]/layout.tsx)、[h/[slug]/layout.tsx](../app/(app)/h/[slug]/layout.tsx)（兼容 `getHomeForUser`）与 [explore/layout.tsx](../app/(app)/explore/layout.tsx) 挂载全局 `SpacePluginLayers`，通过 Portal 将 `z-index: 0/1` 的皮肤与动态背景垫在全站外壳 `.hc-frame` 之下，进入设置、博客、问答、全屏插件页均不断档；并以 `data-space-layer-owner` 防止外层让权时误清内层编辑态属性。
+- **亮暗双皮肤与按模式生效**：[skin-tone.ts](../lib/skin-tone.ts) 根据浅/深色配置与访客主题自动解析对比度与安全底色；`SpaceBackdropConfig.themeMode`（`all | dark | light`）支持星空等夜景仅在深色模式下生效；全站跨色调切换由 [Shell.tsx](../components/Shell.tsx) 统一监听协调柔和过渡幕布。
 - **Chromium 透明沙盒兼容 & 主题同步**：`backdrop` / `widget` / `page` 的 `iframe` 及其 `srcdoc` 保持 `color-scheme: normal` 防止内核强制白底遮挡背景，同时通过 `themeMode`、`hic.theme.get()` 与 `onChange` 订阅即回放机制确保插件首帧立即拿到正确亮暗色调。
 
 ### 8.3 探索空间（`explore`）完整开放与站点管理员权限
@@ -266,7 +266,7 @@ export interface ConfigFieldSchema {
 - 补齐 `/api/explore/plugins/[pluginId]/call`（非管理员只读、站点管理员可写入）与 `/explore/p/[pluginId]` 独立插件页（合并模块级 `config`）。
 
 ### 8.4 公共插件库（`/plugins`）与审核隔离
-- **公共广场 + 一体化新建/编辑弹窗（[PublicPluginLibrary.tsx](file:///Users/harveyzheng/stuff/hez/hicomu/components/PublicPluginLibrary.tsx)、[PluginEditModal.tsx](file:///Users/harveyzheng/stuff/hez/hicomu/components/PluginEditModal.tsx)）**：
+- **公共广场 + 一体化新建/编辑弹窗（[PublicPluginLibrary.tsx](../components/PublicPluginLibrary.tsx)、[PluginEditModal.tsx](../components/PluginEditModal.tsx)）**：
   - 公共广场支持分类筛选、搜索、热门/最新排序、全站使用统计、交互式安全沙盒预览（切换小部件/背景/全页与浅/深色，并可实时拖动 `configSchema` 参数试玩）、一键安装/升级到目标空间、以及「复制改写（Fork）」到自有空间再创作。
   - 统一的新建/编辑弹窗支持修改名称、自定义版本号、描述、支持形态、HTML 源码、外链域名、内置库与 `configSchema`，支持切换历史版本代码或一键回滚。
-- **审核隔离与站点管理升级**：通过 `CommunityPluginVersion.siteApproved` 严格隔离「原空间即时迭代」与「公共库已审稳定版」——已上架插件在原空间继续改写不会泄漏未审代码到其他空间；站点管理后台（[AdminPluginPreview.tsx](file:///Users/harveyzheng/stuff/hez/hicomu/components/AdminPluginPreview.tsx)）过滤未投稿的个人空间插件、待审置顶，并提供多画幅/明暗审核预览。
+- **审核隔离与站点管理升级**：通过 `CommunityPluginVersion.siteApproved` 严格隔离「原空间即时迭代」与「公共库已审稳定版」——已上架插件在原空间继续改写不会泄漏未审代码到其他空间；站点管理后台（[AdminPluginPreview.tsx](../components/AdminPluginPreview.tsx)）过滤未投稿的个人空间插件、待审置顶，并提供多画幅/明暗审核预览。
