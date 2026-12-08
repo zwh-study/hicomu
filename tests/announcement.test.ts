@@ -8,6 +8,9 @@ import {
   importAnnouncementLegacy,
   saveAnnouncement,
 } from '../lib/announcement'
+import { createUser } from '../lib/users'
+import { signSession } from '../lib/auth'
+import { GET as getAnnouncementRoute } from '../app/api/announcement/route'
 
 let dir: string
 
@@ -60,5 +63,35 @@ describe('site announcement', () => {
       }),
     ).toBe(false)
     expect((await getAnnouncement())?.title).toBe('现有')
+  })
+
+  it('returns the active announcement only to signed-in users from GET /api/announcement', async () => {
+    await createUser({
+      username: 'alice',
+      password: 'password123',
+      displayName: 'Alice',
+      avatarColor: '#3b82f6',
+    })
+    await saveAnnouncement({
+      actor: 'root',
+      title: '仅注册可见公告',
+      body: '欢迎注册用户',
+      enabled: true,
+    })
+
+    const guestRes = await getAnnouncementRoute(new Request('http://localhost/api/announcement'))
+    expect(guestRes.status).toBe(200)
+    expect(await guestRes.json()).toEqual({ announcement: null })
+
+    const token = encodeURIComponent(signSession('alice'))
+    const authedRes = await getAnnouncementRoute(
+      new Request('http://localhost/api/announcement', {
+        headers: { cookie: `hicomu_session=${token}` },
+      }),
+    )
+    expect(authedRes.status).toBe(200)
+    expect(await authedRes.json()).toMatchObject({
+      announcement: { title: '仅注册可见公告', body: '欢迎注册用户', enabled: true },
+    })
   })
 })

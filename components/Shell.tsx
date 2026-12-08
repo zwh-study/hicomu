@@ -329,7 +329,7 @@ export function Shell({
       <ImageLightbox />
       <ScrollRestoration />
       <RefreshOnReturn />
-      <SiteAnnouncement />
+      {user ? <SiteAnnouncement /> : null}
       <div className="hc-frame">
         <SideNav
           current={switchSpace}

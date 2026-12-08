@@ -1,10 +1,14 @@
 import { apiError, assertSameOrigin, json } from '../../../lib/http'
-import { requireUserFromRequest } from '../../../lib/session'
+import { requireUserFromRequest, userFromRequest } from '../../../lib/session'
 import { isSiteAdmin } from '../../../lib/users'
 import { activeAnnouncement, saveAnnouncement } from '../../../lib/announcement'
 
-/** Public popup payload. Draft/disabled announcements never leave the server. */
-export async function GET() {
+/** Only signed-in (registered) users see site announcements; guests get null. */
+export async function GET(request: Request) {
+  const user = await userFromRequest(request)
+  if (!user) {
+    return json({ announcement: null }, { headers: { 'Cache-Control': 'no-store' } })
+  }
   return json({ announcement: await activeAnnouncement() }, { headers: { 'Cache-Control': 'no-store' } })
 }
 

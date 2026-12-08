@@ -980,6 +980,9 @@ export function PortalLayoutStudio({
                   <button className="hc-text-button" type="button" onClick={() => remove(index)}>
                     删除
                   </button>
+                  {kind === 'explore' && module.config.registeredOnly === true ? (
+                    <span className="hc-badge">仅注册可见</span>
+                  ) : null}
                 </div>
 
                 <PortalModuleView
@@ -1294,6 +1297,7 @@ export function PortalLayoutStudio({
                               config: {
                                 ...nextConfig,
                                 ...(current.config.hideTitle ? { hideTitle: true } : {}),
+                                ...(current.config.registeredOnly ? { registeredOnly: true } : {}),
                               },
                             }))
                           }
@@ -1445,6 +1449,22 @@ export function PortalLayoutStudio({
                           显示写文章入口
                         </label>
                       </>
+                    ) : null}
+
+                    {kind === 'explore' ? (
+                      <label className="hc-checkbox">
+                        <input
+                          type="checkbox"
+                          checked={module.config.registeredOnly === true}
+                          onChange={(event) =>
+                            update(index, (current) => ({
+                              ...current,
+                              config: { ...current.config, registeredOnly: event.target.checked },
+                            }))
+                          }
+                        />
+                        仅注册用户可预览（未登录隐藏）
+                      </label>
                     ) : null}
 
                   </div>

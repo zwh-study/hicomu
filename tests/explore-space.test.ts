@@ -14,7 +14,8 @@ import {
 } from '../lib/communities'
 import { loadCommunityManifest } from '../lib/plugins/host'
 import { moduleModesFor } from '../lib/portal-modules'
-import { parsePortalConfig, savePortalConfig } from '../lib/portal'
+import { parsePortalConfig, resolvePortalModules, savePortalConfig } from '../lib/portal'
+import { filterExploreModulesForViewer } from '../lib/portal-config'
 import { PATCH as patchExploreRoute } from '../app/api/explore/route'
 import { PATCH as patchExplorePortalRoute } from '../app/api/explore/portal/route'
 import { PATCH as patchExplorePluginsRoute } from '../app/api/explore/plugins/route'
@@ -199,5 +200,48 @@ describe('explore routes', () => {
     )
     expect(ranged.status).toBe(206)
     expect(ranged.headers.get('content-range')).toBe(`bytes 0-7/${PNG.length}`)
+  })
+
+  it('persists registeredOnly on explore modules and hides them from guests', async () => {
+    const space = await ensureExploreSpace()
+    const patch = await patchExplorePortalRoute(
+      req(
+        '/api/explore/portal',
+        withCookie(cookieFor('admin'), {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            portal: {
+              modules: [
+                {
+                  pluginId: 'text-block',
+                  mode: 'text',
+                  title: '公开提示',
+                  limit: 10,
+                  config: { text: '所有人可见' },
+                },
+                {
+                  pluginId: 'text-block',
+                  mode: 'text',
+                  title: '会员专享',
+                  limit: 10,
+                  config: { text: '仅注册用户可预览', registeredOnly: true },
+                },
+              ],
+            },
+          }),
+        }),
+      ),
+    )
+    expect(patch.status).toBe(200)
+
+    const manifest = await loadCommunityManifest(space.id)
+    const resolved = resolvePortalModules(manifest, [], 'explore')
+    expect(resolved).toHaveLength(2)
+    expect(filterExploreModulesForViewer(resolved, false).map((m) => m.title)).toEqual(['公开提示'])
+    expect(filterExploreModulesForViewer(resolved, true).map((m) => m.title)).toEqual([
+      '公开提示',
+      '会员专享',
+    ])
   })
 })

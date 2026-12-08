@@ -71,7 +71,7 @@ export function AnnouncementEditor({ initial }: { initial: SiteAnnouncement | nu
 
       <label className="hc-checkbox">
         <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
-        发布（读者下次打开页面会看到弹窗）
+        发布（已注册用户下次打开页面会看到弹窗）
       </label>
 
       {message ? <p className="hc-form-ok">{message}</p> : null}

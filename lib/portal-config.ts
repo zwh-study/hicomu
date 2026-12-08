@@ -51,6 +51,22 @@ export interface ResolvedPortalModule {
   config: Record<string, unknown>
 }
 
+export function isRegisteredOnlyModule(module: Pick<PortalModule, 'config'>): boolean {
+  return module.config?.registeredOnly === true
+}
+
+/**
+ * Explore allows marking individual modules as registered-only previews. Unauthenticated
+ * visitors never receive those modules or their backing data from the server.
+ */
+export function filterExploreModulesForViewer<T extends Pick<PortalModule, 'config'>>(
+  modules: T[],
+  signedIn: boolean,
+): T[] {
+  if (signedIn) return modules
+  return modules.filter((module) => !isRegisteredOnlyModule(module))
+}
+
 export {
   DEFAULT_PORTAL_LIMIT,
   MAX_PORTAL_LIMIT,
