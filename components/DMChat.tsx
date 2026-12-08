@@ -325,6 +325,25 @@ export function DMChat({
     }
   }
 
+  async function recallMessage(target: DMMessage) {
+    setError('')
+    try {
+      const res = await fetch(`/api/dm/${threadId}`, {
+        method: 'DELETE',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ messageId: target.id }),
+      })
+      if (!res.ok) {
+        setError(await errorText(res, '撤回失败'))
+        return
+      }
+      const data = (await res.json()) as { message: DMMessage }
+      setMessages((current) => current.map((m) => (m.id === data.message.id ? data.message : m)))
+    } catch {
+      setError('网络错误，无法撤回')
+    }
+  }
+
   return (
     <section className="hc-chat">
       <div className="hc-messages" ref={listRef}>
@@ -345,7 +364,9 @@ export function DMChat({
                 threadId={threadId}
                 nameOf={nameOf}
                 profileOf={profileOf}
-                onOpenMenu={(point) => setMenu({ message, point })}
+                onOpenMenu={(point) => {
+                  if (!message.recalledAt) setMenu({ message, point })
+                }}
               />
             </Fragment>
           )
@@ -458,6 +479,11 @@ export function DMChat({
             ...(menu.message.body.trim()
               ? [{ label: '转发', onSelect: () => setForwarding(menu.message) }]
               : []),
+            ...(menu.message.from === currentUser &&
+            !menu.message.recalledAt &&
+            Date.now() - menu.message.ts <= 5 * 60 * 1000
+              ? [{ label: '撤回', danger: true, onSelect: () => void recallMessage(menu.message) }]
+              : []),
           ]}
         />
       ) : null}
@@ -488,6 +514,13 @@ function DMBubble({
   onOpenMenu: (point: { x: number; y: number }) => void
 }) {
   const longPress = useLongPress(onOpenMenu)
+  if (message.recalledAt) {
+    return (
+      <div data-message-id={message.id} className="hc-message-recalled">
+        {mine ? '你撤回了一条消息' : `${nameOf(message.from)} 撤回了一条消息`}
+      </div>
+    )
+  }
   const images = (message.media ?? []).filter((url) => isThreadMediaUrl(url, threadId))
   const profile = profileOf(message.from)
   const showAvatar = !grouped

@@ -163,12 +163,13 @@ export function resolveSpaceVisual(input: {
     }
   }
 
-  // No light skin configured, but dynamic backdrop (e.g. starfield) is active:
-  // give it a solid dark base so white stars & text are always crisp, never white-on-white!
+  // No light skin configured, but dynamic backdrop is active in auto mode:
+  // follow the visitor's light theme with a clean light base so dual-theme backdrops
+  // receive `light` in daytime and `dark` at night.
   if (hasBackdrop) {
     return {
-      tone: 'dark',
-      baseBgColor: DARK_BASE,
+      tone: 'light',
+      baseBgColor: LIGHT_BASE,
       bgImage: null,
       bgGradient: null,
       dimForDark: false,

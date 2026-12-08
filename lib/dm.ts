@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import { id } from './ids'
 import { p } from './paths'
-import { appendJsonl, readJson, readJsonl, withLock, writeJsonAtomic } from './store'
+import { appendJsonl, readJson, readJsonl, withLock, writeJsonAtomic, writeJsonlAtomic } from './store'
+import { MESSAGE_RECALL_WINDOW_MS } from './chat'
 import { hcMemberUsernames, loadCommunities, loadMembers } from './communities'
 import { isThreadMediaUrl, MAX_CHAT_IMAGES, normaliseChatMedia } from './media-url'
 import { findUser } from './users'
@@ -202,6 +203,55 @@ export async function sendDM(input: {
   })
   await appendJsonl(p.dmThread(tid), message)
   return message
+}
+
+/** Recall one's own DM message within 5 minutes of sending. */
+export async function recallDMMessage(input: {
+  threadId: string
+  username: string
+  messageId: string
+  now?: number
+}): Promise<DMMessage> {
+  const thread = (await loadIndex()).find((item) => item.id === input.threadId)
+  if (!thread || (thread.a !== input.username && thread.b !== input.username)) {
+    throw new Error('forbidden')
+  }
+  const now = input.now ?? Date.now()
+  const file = p.dmThread(input.threadId)
+
+  const result = await withLock(file, async () => {
+    const messages = await readJsonl<DMMessage>(file)
+    const index = messages.findIndex((m) => m.id === input.messageId)
+    if (index === -1) throw new Error('message_not_found')
+    const target = messages[index]
+    if (target.from !== input.username) throw new Error('forbidden')
+    if (target.recalledAt) return { recalled: target, isLast: false }
+    if (now - target.ts > MESSAGE_RECALL_WINDOW_MS) throw new Error('recall_expired')
+
+    const recalled: DMMessage = {
+      id: target.id,
+      from: target.from,
+      body: '',
+      ts: target.ts,
+      recalledAt: now,
+    }
+    messages[index] = recalled
+    await writeJsonlAtomic(file, messages)
+    return { recalled, isLast: index === messages.length - 1 }
+  })
+
+  if (result.isLast) {
+    await withLock(p.dmIndex(), async () => {
+      const threads = await loadIndex()
+      const existing = threads.find((item) => item.id === input.threadId)
+      if (existing && existing.lastMessageAt === result.recalled.ts) {
+        existing.lastBody = '撤回了一条消息'
+        await saveIndex(threads)
+      }
+    })
+  }
+
+  return result.recalled
 }
 
 /**

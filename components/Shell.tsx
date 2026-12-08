@@ -17,6 +17,7 @@ import { MessageBanner } from './MessageBanner'
 import { NavCounter } from './NavCounter'
 import { ImageLightbox } from './ImageLightbox'
 import { SiteAnnouncement } from './SiteAnnouncement'
+import { SiteOnboardingTour } from './SiteOnboardingTour'
 import { ScrollRestoration } from './ScrollRestoration'
 import { RefreshOnReturn } from './RefreshOnReturn'
 
@@ -96,6 +97,7 @@ export function Shell({
   // Start light so the server HTML and first client render agree; the effect fixes it.
   const [systemDark, setSystemDark] = useState(false)
   const [liveUnread, setLiveUnread] = useState(unreadMessages)
+  const [tourActive, setTourActive] = useState(Boolean(user && !prefs.onboardingDone))
   useEffect(() => {
     setLiveUnread(unreadMessages)
   }, [unreadMessages])
@@ -329,7 +331,13 @@ export function Shell({
       <ImageLightbox />
       <ScrollRestoration />
       <RefreshOnReturn />
-      {user ? <SiteAnnouncement /> : null}
+      {user ? <SiteAnnouncement paused={tourActive} /> : null}
+      {user ? (
+        <SiteOnboardingTour
+          initialDone={Boolean(prefs.onboardingDone)}
+          onActiveChange={setTourActive}
+        />
+      ) : null}
       <div className="hc-frame">
         <SideNav
           current={switchSpace}
@@ -396,7 +404,7 @@ export function Shell({
                   ) : null}
                   {creatorBusy && (!creatorMode || !creatorOpen) ? '✦ 创作中…' : '✦ 创作模式'}
                 </button>
-                <Link className="hc-user" href={`/h/${user.username}`} aria-label="进入我的家">
+                <Link className="hc-user" href="/me" aria-label="前往我的">
                   <Avatar
                     className="hc-topbar-avatar"
                     name={user.displayName}

@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs'
 import { id } from './ids'
 import { p } from './paths'
-import { appendJsonl, readJson, readJsonl, withLock, writeJsonAtomic } from './store'
+import { appendJsonl, readJson, readJsonl, withLock, writeJsonAtomic, writeJsonlAtomic } from './store'
 import { getMembership, loadMembers } from './communities'
 import { quoteExcerpt, QUOTE_EXCERPT_MAX } from './dm'
 import { isCommunityMediaUrl, MAX_CHAT_IMAGES, normaliseChatMedia } from './media-url'
@@ -13,6 +13,7 @@ const MAX_BODY = 4000
 const DEFAULT_LIMIT = 100
 /** Refuse an @ list big enough to be a spam vector rather than a conversation. */
 const MAX_MENTIONS = 20
+export const MESSAGE_RECALL_WINDOW_MS = 5 * 60 * 1000
 
 type ReadMarks = { readAt: Record<string, number> }
 
@@ -99,6 +100,45 @@ export async function sendChatMessage(input: {
 
   await appendJsonl(p.chatMessages(input.spaceId), message)
   return message
+}
+
+/**
+ * Recall one's own group chat message within 5 minutes of sending.
+ * Clears body, media, quote, card and mentions so recalled content is removed from storage.
+ */
+export async function recallChatMessage(input: {
+  spaceId: string
+  username: string
+  messageId: string
+  now?: number
+}): Promise<ChatMessage> {
+  const membership = await getMembership(input.spaceId, input.username)
+  if (!membership) throw new Error('not_a_member')
+  const now = input.now ?? Date.now()
+  const file = p.chatMessages(input.spaceId)
+
+  return withLock(file, async () => {
+    const messages = await readJsonl<ChatMessage>(file)
+    const index = messages.findIndex((m) => m.id === input.messageId)
+    if (index === -1) throw new Error('message_not_found')
+    const target = messages[index]
+    if (target.from !== input.username) throw new Error('forbidden')
+    if (target.recalledAt) return target
+    if (now - target.ts > MESSAGE_RECALL_WINDOW_MS) throw new Error('recall_expired')
+
+    const recalled: ChatMessage = {
+      id: target.id,
+      from: target.from,
+      body: '',
+      ts: target.ts,
+      recalledAt: now,
+      ...(target.legacyFrom ? { legacyFrom: target.legacyFrom } : {}),
+    }
+    messages[index] = recalled
+    await writeJsonlAtomic(file, messages)
+    chatCache.delete(file)
+    return recalled
+  })
 }
 
 /**

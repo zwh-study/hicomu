@@ -187,6 +187,7 @@ export interface ParsedSpaceAgentPlan {
   summary: string
   nextSteps?: string[]
   actions: SpaceAgentAction[]
+  noAction?: boolean
 }
 
 export function resolveAiConnection(input: SpaceAgentConfig): {
@@ -248,12 +249,18 @@ ${ctx.focusedPlugin.code.slice(0, 24000)}
 `
     : ''
 }
+## 能力边界与诚实原则（非常重要）
+- 你只能**在 HiComu 站内**创建或修改个人插件、皮肤或背景，运行环境是密封沙盒 iframe。
+- 你**无法**执行现实世界操作或外部服务调用（例如：点外卖、购物付款、发短信/邮件、控制用户电脑、读取未授权的外部私人账号/API、修改站内其他人的账号或全站权限等）。
+- 如果用户的要求**明显超出能力边界**、无法实现，或者只是**闲聊/提问**而不需要改动插件/页面：**绝对不要硬着头皮编造假功能或强行执行动作**！请直接返回 \`"actions": []\`，并在 \`"summary"\` 中用友好、诚实、简明的中文告诉用户为什么做不到（如果合适，可以顺便提一句站内能做的替代小工具，并在 \`nextSteps\` 里给出建议）。
+
 ## 返回格式（严格遵守）
 只返回一个合法 JSON 对象（可包裹在 \`\`\`json ... \`\`\` 中）：
 {
-  "summary": "用 1 句自然、简洁的中文告诉用户你创建、修改或调整了什么",
+  "summary": "用 1 句自然、简洁的中文告诉用户你做了什么；若超出能力边界或无需改动，直接诚实说明原因",
   "nextSteps": ["+ 可选：建议用户下一步扩展的功能1（<=16字）", "+ 可选：建议扩展的功能2"],
   "actions": [
+    // 若超出能力边界或无需改动页面，直接返回空数组 []！
     // 若插件库中已有合适插件，优先直接选用并配置，无需重新编写代码：
     // { "type": "mount_existing_plugin", "pluginId": "cp-...", "surface": "shell-dock" | "shell-tab" | "theme-skin" | "space-backdrop", "label": "简短名称", "config": { ... } },
     // 若用户要求去掉/还原背景或皮肤、恢复默认 HC 界面、或卸下已挂载的侧栏/底栏插件，直接返回下方清理动作，绝对不要生成新插件：
@@ -321,8 +328,9 @@ ${buildHiComuSdkGuide()}
 - 可直接选用的插件库（公共库 + 本空间/个人插件）: ${JSON.stringify(ctx.availablePlugins ?? [])}
 
 重要规则：
-1. 如果用户要求去掉/还原背景或皮肤、恢复默认 HC 界面、或下架/隐藏模块与浮层，必须优先返回 \`clear_backdrop\`、\`update_skin\` (\`skin: null\`)、\`clear_personal_backdrop\`、\`clear_personal_skin\`、\`remove_module\`、\`remove_overlay\`，**绝对不要为此新建插件**！
-2. 如果插件库中已有满足需求的插件，优先用 \`{ "type": "mount_existing_plugin", "pluginId": "cp-...", "surface": "home-widget" | "space-backdrop" | "space-overlay" | "theme-skin", "title": "...", "config": { ... } }\` 直接选用并配置！
+1. **能力边界与诚实原则**：你只能修改当前 HiComu 页面的皮肤、背景、模块布局或制作沙盒内的 HTML 互动小组件/彩蛋，**无法**执行现实世界或外部服务操作（如点外卖、下单付款、发短信/邮件、操控用户电脑、访问外部私人数据等）。如果请求超出能力边界，或只是普通问答/闲聊而不涉及页面改动，**不要硬着头皮编造假动作或塞入无关模块**，直接返回 \`"actions": []\`，并在 \`"summary"\` 中友好、诚实地告知用户超出能力范围（如有站内可替代的纯前端小组件，可顺便提一句）。
+2. 如果用户要求去掉/还原背景或皮肤、恢复默认 HC 界面、或下架/隐藏模块与浮层，必须优先返回 \`clear_backdrop\`、\`update_skin\` (\`skin: null\`)、\`clear_personal_backdrop\`、\`clear_personal_skin\`、\`remove_module\`、\`remove_overlay\`，**绝对不要为此新建插件**！
+3. 如果插件库中已有满足需求的插件，优先用 \`{ "type": "mount_existing_plugin", "pluginId": "cp-...", "surface": "home-widget" | "space-backdrop" | "space-overlay" | "theme-skin", "title": "...", "config": { ... } }\` 直接选用并配置！
 ${
   ctx.focusedPlugin
     ? `- 用户当前聚焦/最近编辑的自定义插件：id=${ctx.focusedPlugin.id}, name=${ctx.focusedPlugin.name}
@@ -490,6 +498,10 @@ export function parseSpaceAgentPlan(
     }
     if (rawText.includes('"actions"') && rawText.includes('"code"') && !rawText.trim().endsWith('}') && !rawText.trim().endsWith('```')) {
       throw new Error('ai_truncated_output')
+    }
+    const trimmed = rawText.trim()
+    if (trimmed && !trimmed.startsWith('{') && !trimmed.startsWith('```') && !trimmed.includes('"actions"')) {
+      return { summary: trimmed.slice(0, 300), actions: [], noAction: true }
     }
     throw new Error('ai_invalid_output')
   }
@@ -690,7 +702,17 @@ export function parseSpaceAgentPlan(
     }
   }
 
-  if (actions.length === 0) throw new Error('ai_empty_actions')
+  if (actions.length === 0) {
+    if (Array.isArray(obj.actions) && obj.actions.length === 0 && typeof obj.summary === 'string' && obj.summary.trim()) {
+      return {
+        summary,
+        ...(nextSteps && nextSteps.length > 0 ? { nextSteps } : {}),
+        actions: [],
+        noAction: true,
+      }
+    }
+    throw new Error('ai_empty_actions')
+  }
   return { summary, ...(nextSteps && nextSteps.length > 0 ? { nextSteps } : {}), actions }
 }
 
@@ -773,6 +795,7 @@ export async function streamSpaceAgentModel(input: {
       body: JSON.stringify({
         model: connection.model,
         max_tokens: 16384,
+        temperature: 0.2,
         stream: true,
         system: systemPrompt,
         messages: cleanMessages.map((m) => ({ role: m.role, content: m.content })),
@@ -787,7 +810,7 @@ export async function streamSpaceAgentModel(input: {
       headers,
       body: JSON.stringify({
         model: connection.model,
-        temperature: 0.4,
+        temperature: 0.2,
         stream: true,
         messages: [
           { role: 'system', content: systemPrompt },
@@ -871,6 +894,7 @@ export async function applySpaceAgentPlan(
   plan: ParsedSpaceAgentPlan,
 ): Promise<{
   summary: string
+  noAction?: boolean
   portal: PortalConfig
   touchedPluginIds: string[]
   runtimes: Record<
@@ -901,6 +925,17 @@ export async function applySpaceAgentPlan(
   }>
 }> {
   const portal: PortalConfig = await loadEditablePortal(ctx.space.id, ctx.space.kind)
+  if (plan.actions.length === 0) {
+    return {
+      summary: plan.summary,
+      noAction: true,
+      ...(plan.nextSteps && plan.nextSteps.length > 0 ? { nextSteps: plan.nextSteps } : {}),
+      portal,
+      touchedPluginIds: [],
+      runtimes: {},
+      plugins: [],
+    }
+  }
   const touchedPluginIds: string[] = []
   const mountedPersonal: Array<{
     pluginId: string

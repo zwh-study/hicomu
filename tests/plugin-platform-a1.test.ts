@@ -317,15 +317,24 @@ describe('Phase A1: Plugin protocol v2 & sandbox runtime', () => {
     expect(darkOnlyHomeInLight.tone).toBeNull()
     expect(darkOnlyHomeInLight.baseBgColor).toBeNull()
 
-    // Home with transparent dynamic backdrop (e.g. stars) and no gradient -> solid dark base fallback
+    // Home with dynamic backdrop and default (auto) skin follows visitor's light/dark theme
     const backdropOnlyInLight = resolveSpaceVisual({
       skin: null,
       hasBackdrop: true,
       spaceKind: 'home',
       userTheme: 'light',
     })
-    expect(backdropOnlyInLight.tone).toBe('dark')
-    expect(backdropOnlyInLight.baseBgColor).toBe('#090d16')
+    expect(backdropOnlyInLight.tone).toBe('light')
+    expect(backdropOnlyInLight.baseBgColor).toBe('#f7f8fa')
+
+    const backdropOnlyInDark = resolveSpaceVisual({
+      skin: null,
+      hasBackdrop: true,
+      spaceKind: 'home',
+      userTheme: 'dark',
+    })
+    expect(backdropOnlyInDark.tone).toBe('dark')
+    expect(backdropOnlyInDark.baseBgColor).toBe('#090d16')
   })
 
   it('supports public library submission, review isolation, preview, fork, and explore authoring', async () => {

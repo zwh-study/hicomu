@@ -5,6 +5,7 @@ import {
   listChatMessagesPage,
   markChatRead,
   markChatReadUpTo,
+  recallChatMessage,
   sendChatMessage,
   unreadCount,
   unreadMentions,
@@ -24,7 +25,9 @@ function chatError(error: unknown, community: Space | null): Response {
   if (code === 'not_a_member') return community ? memberError(community) : apiError('not_a_member', '不是成员', 403)
   if (code === 'empty_message' || code === 'message_too_long') return apiError(code, '消息不合规', 400)
   if (code === 'invalid_media' || code === 'too_many_media') return apiError(code, '图片不合规', 400)
-  if (code === 'message_not_found') return apiError(code, '消息不存在', 400)
+  if (code === 'message_not_found') return apiError(code, '消息不存在', 404)
+  if (code === 'forbidden') return apiError(code, '只能撤回自己发送的消息', 403)
+  if (code === 'recall_expired') return apiError(code, '发送超过 5 分钟，无法撤回', 400)
   if (code === 'quote_too_long') return apiError(code, '引用内容过长', 400)
   if (code === 'invalid_community_id') return apiError('not_found', '社区不存在', 404)
   return apiError('internal_error', '操作失败', 500)
@@ -139,6 +142,44 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     }
     await markChatRead({ spaceId: id, username: user.username })
     return json({ ok: true })
+  } catch (error) {
+    return chatError(error, community)
+  }
+}
+
+/** Recall one's own message within 5 minutes of sending. */
+export async function DELETE(request: Request, context: { params: Promise<{ id: string }> }) {
+  try {
+    assertSameOrigin(request)
+  } catch {
+    return apiError('forbidden_origin', '来源不合法', 403)
+  }
+  let user
+  try {
+    user = await requireUserFromRequest(request)
+  } catch {
+    return apiError('unauthorized', '未登录', 401)
+  }
+
+  const url = new URL(request.url)
+  let messageId = url.searchParams.get('messageId') ?? ''
+  if (!messageId) {
+    try {
+      const parsed = (await request.json().catch(() => ({}))) as { messageId?: unknown }
+      if (typeof parsed?.messageId === 'string') messageId = parsed.messageId
+    } catch {
+      // Ignore invalid body; checked below.
+    }
+  }
+  if (!messageId) return apiError('invalid_input', '缺少消息 ID', 400)
+
+  let community: Space | null = null
+  try {
+    const { id } = await context.params
+    community = await getCommunityById(id)
+    if (!community || community.hiddenAt) return apiError('not_found', '社区不存在', 404)
+    const message = await recallChatMessage({ spaceId: id, username: user.username, messageId })
+    return json({ message })
   } catch (error) {
     return chatError(error, community)
   }

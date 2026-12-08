@@ -112,6 +112,7 @@ export default function CommunityPluginFrame({
   instanceConfig,
   hostTheme,
   defaultHeight = 320,
+  fixedHeight,
   permissions,
   allowExternalNav = false,
   mockHandler,
@@ -134,6 +135,8 @@ export default function CommunityPluginFrame({
   /** Explicit host light/dark tone when already known (avoids initial DOM race). */
   hostTheme?: 'light' | 'dark'
   defaultHeight?: number
+  /** Explicit user-configured height (px) that overrides auto-resize for `widget` mode. */
+  fixedHeight?: number
   /** Declared plugin permissions (used to gate `allow-popups` / `hic.ui.open`). */
   permissions?: Permission[]
   /** Explicit override allowing `allow-popups` and `hic.ui.open`. */
@@ -292,6 +295,7 @@ export default function CommunityPluginFrame({
       if (!data || typeof data !== 'object') return
 
       if (data.__hez_plugin === PLUGIN_MESSAGE_RESIZE && mode === 'widget') {
+        if (typeof fixedHeight === 'number' && fixedHeight > 0) return
         const h = typeof data.height === 'number' && Number.isFinite(data.height) ? data.height : 0
         if (h > 0) {
           setWidgetHeight(Math.max(64, Math.min(1600, Math.ceil(h))))
@@ -770,10 +774,15 @@ export default function CommunityPluginFrame({
     }
   }
 
+  const resolvedWidgetHeight =
+    typeof fixedHeight === 'number' && Number.isFinite(fixedHeight) && fixedHeight > 0
+      ? Math.max(64, Math.min(1600, Math.round(fixedHeight)))
+      : widgetHeight
+
   const iframeStyle: React.CSSProperties | undefined = isFullscreen
     ? { width: '100%', height: '100%', border: 0, display: 'block', colorScheme: 'normal', background: 'transparent' }
     : mode === 'widget'
-      ? { height: `${widgetHeight}px`, minHeight: '64px', width: '100%', border: 0, display: 'block', colorScheme: 'normal' }
+      ? { height: `${resolvedWidgetHeight}px`, minHeight: '64px', width: '100%', border: 0, display: 'block', colorScheme: 'normal' }
       : mode === 'backdrop'
         ? { width: '100%', height: '100%', border: 0, display: 'block', colorScheme: 'normal', background: 'transparent' }
         : mode === 'overlay'

@@ -6,6 +6,7 @@ import { ensureHomeForUser } from '@/lib/communities'
 import { listFriendUsernames } from '@/lib/dm'
 import { listApprovedCommunityPlugins } from '@/lib/community-plugins'
 import { LogoutButton } from '@/components/LogoutButton'
+import { RestartTourRow } from '@/components/RestartTourRow'
 import { Avatar } from '@/components/Avatar'
 
 const THEME_LABEL: Record<string, string> = { system: '跟随系统', light: '浅色', dark: '深色' }
@@ -121,6 +122,7 @@ export default async function MePage() {
             →
           </span>
         </Link>
+        <RestartTourRow />
       </div>
 
       <details style={{ marginTop: 20 }}>

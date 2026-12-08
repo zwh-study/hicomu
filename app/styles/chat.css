@@ -37,6 +37,15 @@
 }
 
 .hc-message-row { display: flex; align-items: flex-start; gap: 9px; max-width: 85%; }
+.hc-message-recalled {
+  align-self: center;
+  margin: 4px 0;
+  padding: 3px 10px;
+  font-size: 12px;
+  color: var(--hc-muted);
+  background: var(--hc-surface-subtle);
+  border-radius: 999px;
+}
 .hc-message-row-mine { flex-direction: row-reverse; margin-left: auto; }
 .hc-message-row-grouped { margin-top: -4px; }
 .hc-message-avatar-slot { flex: none; width: 40px; }

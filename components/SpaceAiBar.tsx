@@ -15,6 +15,7 @@ interface StoredAiSettings {
 
 export interface SpaceAiAppliedPayload {
   summary: string
+  noAction?: boolean
   portal: PortalConfig
   touchedPluginIds: string[]
   runtimes: Record<string, SerializedPluginRuntime>
@@ -117,10 +118,10 @@ export function SpaceAiBar({
   const activePreset = findAiPreset(settings.providerId)
   const currentKey = settings.keysByProvider[settings.providerId] ?? ''
 
-  function showNotice(text: string) {
+  function showNotice(text: string, durationMs = 6000) {
     setNoticeText(text)
     if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current)
-    noticeTimerRef.current = window.setTimeout(() => setNoticeText(''), 6000)
+    noticeTimerRef.current = window.setTimeout(() => setNoticeText(''), durationMs)
   }
 
   async function runConnectionTest() {
@@ -251,8 +252,12 @@ export function SpaceAiBar({
           } else if (ev === 'done') {
             const payload = parsed as unknown as SpaceAiAppliedPayload
             setHistory([...nextHistory, { role: 'assistant', content: payload.summary }])
-            onApplied(payload)
-            showNotice(payload.summary)
+            if (payload.noAction) {
+              showNotice(payload.summary, 10_000)
+            } else {
+              onApplied(payload)
+              showNotice(payload.summary)
+            }
           }
           currentEvent = 'message'
         }

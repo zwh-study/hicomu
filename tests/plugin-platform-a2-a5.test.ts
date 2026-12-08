@@ -391,4 +391,35 @@ describe('Phase A2–A5: AI presets, PAT auth, Authoring API & MCP Server', () =
     ) as { appliedCount: number }
     expect(patchBody.appliedCount).toBe(1)
   })
+
+  it('allows out-of-scope AI replies with empty actions without mutating the space', async () => {
+    const home = await createHome({ owner: 'alice', name: 'Alice Home' })
+
+    const refusalPlan = parseSpaceAgentPlan(
+      JSON.stringify({
+        summary: '抱歉，我无法帮你点外卖或调用外部支付服务，仅支持站内页面外观与小组件创作。',
+        nextSteps: ['做一个今日吃什么转盘', '做一个点餐记录便签'],
+        actions: [],
+      }),
+    )
+    expect(refusalPlan.noAction).toBe(true)
+    expect(refusalPlan.actions).toEqual([])
+
+    const plainRefusal = parseSpaceAgentPlan('抱歉，我只能在 HiComu 站内修改页面和插件，无法帮你点外卖。')
+    expect(plainRefusal.noAction).toBe(true)
+    expect(plainRefusal.actions).toEqual([])
+
+    expect(() => parseSpaceAgentPlan(JSON.stringify({ summary: '   ', actions: [] }))).toThrow(
+      'ai_empty_actions',
+    )
+
+    const applied = await applySpaceAgentPlan(
+      { space: home, actor: 'alice', portal: { modules: [] } },
+      refusalPlan,
+    )
+    expect(applied.noAction).toBe(true)
+    expect(applied.touchedPluginIds).toEqual([])
+    expect(applied.plugins).toEqual([])
+    expect(applied.summary).toContain('无法帮你点外卖')
+  })
 })

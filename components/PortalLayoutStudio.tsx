@@ -1274,19 +1274,69 @@ export function PortalLayoutStudio({
                           </select>
                         </label>
                         {module.mode === 'widget' ? (
-                          <label className="hc-checkbox">
-                            <input
-                              type="checkbox"
-                              checked={module.config.hideTitle === true}
-                              onChange={(event) =>
-                                update(index, (current) => ({
-                                  ...current,
-                                  config: { ...current.config, hideTitle: event.target.checked },
-                                }))
-                              }
-                            />
-                            隐藏外层标题框
-                          </label>
+                          <>
+                            <label className="hc-checkbox">
+                              <input
+                                type="checkbox"
+                                checked={module.config.hideTitle === true}
+                                onChange={(event) =>
+                                  update(index, (current) => ({
+                                    ...current,
+                                    config: { ...current.config, hideTitle: event.target.checked },
+                                  }))
+                                }
+                              />
+                              隐藏外层标题框
+                            </label>
+                            <label className="hc-field">
+                              沙箱高度 (px，留空自适应)
+                              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                                <input
+                                  className="hc-input"
+                                  type="number"
+                                  min={80}
+                                  max={1600}
+                                  step={10}
+                                  placeholder="自适应"
+                                  value={
+                                    typeof module.config.widgetHeight === 'number' &&
+                                    module.config.widgetHeight > 0
+                                      ? module.config.widgetHeight
+                                      : ''
+                                  }
+                                  onChange={(event) => {
+                                    const raw = event.target.value.trim()
+                                    const parsed = raw ? Number(raw) : NaN
+                                    update(index, (current) => {
+                                      const next = { ...current.config }
+                                      if (Number.isFinite(parsed) && parsed > 0) {
+                                        next.widgetHeight = Math.max(80, Math.min(1600, Math.round(parsed)))
+                                      } else {
+                                        delete next.widgetHeight
+                                      }
+                                      return { ...current, config: next }
+                                    })
+                                  }}
+                                />
+                                {typeof module.config.widgetHeight === 'number' &&
+                                module.config.widgetHeight > 0 ? (
+                                  <button
+                                    type="button"
+                                    className="hc-text-button"
+                                    onClick={() =>
+                                      update(index, (current) => {
+                                        const next = { ...current.config }
+                                        delete next.widgetHeight
+                                        return { ...current, config: next }
+                                      })
+                                    }
+                                  >
+                                    恢复自适应
+                                  </button>
+                                ) : null}
+                              </div>
+                            </label>
+                          </>
                         ) : null}
                         <SchemaForm
                           schema={plugin.configSchema}
@@ -1297,6 +1347,9 @@ export function PortalLayoutStudio({
                               config: {
                                 ...nextConfig,
                                 ...(current.config.hideTitle ? { hideTitle: true } : {}),
+                                ...(typeof current.config.widgetHeight === 'number' && current.config.widgetHeight > 0
+                                  ? { widgetHeight: current.config.widgetHeight }
+                                  : {}),
                                 ...(current.config.registeredOnly ? { registeredOnly: true } : {}),
                               },
                             }))

@@ -428,6 +428,25 @@ export function ChatRoom({
     }
   }
 
+  async function recallMessage(target: DMMessage) {
+    setError('')
+    try {
+      const res = await fetch(`/api/communities/${spaceId}/chat`, {
+        method: 'DELETE',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ messageId: target.id }),
+      })
+      if (!res.ok) {
+        setError(await errorText(res, '撤回失败'))
+        return
+      }
+      const data = (await res.json()) as { message: DMMessage }
+      setMessages((current) => current.map((m) => (m.id === data.message.id ? data.message : m)))
+    } catch {
+      setError('网络错误，无法撤回')
+    }
+  }
+
   return (
     <section className="hc-chat">
       <div className="hc-messages" ref={listRef}>
@@ -449,7 +468,9 @@ export function ChatRoom({
                 mentionedMe={Boolean(mentionedMe)}
                 grouped={isGroupedMessage(prev, message)}
                 spaceId={spaceId}
-                onOpenMenu={(point) => setMenu({ message, point })}
+                onOpenMenu={(point) => {
+                  if (!message.recalledAt) setMenu({ message, point })
+                }}
                 nameOf={nameOf}
                 profileOf={profileOf}
                 communitySlug={communitySlug}
@@ -623,6 +644,11 @@ export function ChatRoom({
             ...(menu.message.body.trim()
               ? [{ label: '转发', onSelect: () => setForwarding(menu.message) }]
               : []),
+            ...(menu.message.from === currentUser &&
+            !menu.message.recalledAt &&
+            Date.now() - menu.message.ts <= 5 * 60 * 1000
+              ? [{ label: '撤回', danger: true, onSelect: () => void recallMessage(menu.message) }]
+              : []),
           ]}
         />
       ) : null}
@@ -662,6 +688,13 @@ function Bubble({
   // Imported chat keeps the old display name even though storage points at the archive
   // account. It is a label only; avatars use a neutral colour.
   const senderName = message.legacyFrom ?? nameOf(message.from)
+  if (message.recalledAt) {
+    return (
+      <div data-message-id={message.id} className="hc-message-recalled">
+        {mine ? '你撤回了一条消息' : `${senderName} 撤回了一条消息`}
+      </div>
+    )
+  }
   const profile = message.legacyFrom
     ? { username: message.from, name: message.legacyFrom, avatarColor: '#94a3b8', avatarImage: null }
     : profileOf(message.from)

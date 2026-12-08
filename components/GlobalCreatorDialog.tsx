@@ -483,8 +483,11 @@ export function GlobalCreatorDialog({
                 onOpenDockByPluginId(last.id)
               }
             }
-            window.dispatchEvent(new CustomEvent('hicomu:creator-applied', { detail: parsed }))
-            router.refresh()
+            const noAction = parsed.noAction === true
+            if (!noAction) {
+              window.dispatchEvent(new CustomEvent('hicomu:creator-applied', { detail: parsed }))
+              router.refresh()
+            }
           }
         }
       }

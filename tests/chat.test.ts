@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createUser } from '../lib/users'
 import { addMember, createCommunity } from '../lib/communities'
-import { listChatMessages, listChatMessagesPage, sendChatMessage } from '../lib/chat'
+import { listChatMessages, listChatMessagesPage, MESSAGE_RECALL_WINDOW_MS, recallChatMessage, sendChatMessage } from '../lib/chat'
 
 let dir: string
 
@@ -162,5 +162,42 @@ describe('chat', () => {
     await expect(
       listChatMessagesPage({ spaceId: community.id, username: 'alice', beforeMessageId: 'nope' }),
     ).rejects.toThrow('message_not_found')
+  })
+
+  it('recalls own message within 5 minutes and rejects others or expired messages', async () => {
+    const community = await createCommunity({ owner: 'alice', name: 'Chat', slug: 'chat-recall' })
+    await addMember(community.id, 'bob')
+
+    const msg = await sendChatMessage({ spaceId: community.id, username: 'alice', body: '发错了' })
+    const oldMsg = await sendChatMessage({ spaceId: community.id, username: 'alice', body: '旧消息' })
+
+    // Other user cannot recall Alice's message
+    await expect(
+      recallChatMessage({ spaceId: community.id, username: 'bob', messageId: msg.id, now: msg.ts + 1000 }),
+    ).rejects.toThrow('forbidden')
+
+    // Expired after 5 minutes
+    await expect(
+      recallChatMessage({
+        spaceId: community.id,
+        username: 'alice',
+        messageId: oldMsg.id,
+        now: oldMsg.ts + MESSAGE_RECALL_WINDOW_MS + 1,
+      }),
+    ).rejects.toThrow('recall_expired')
+
+    // Within 5 minutes succeeds and clears body
+    const recalled = await recallChatMessage({
+      spaceId: community.id,
+      username: 'alice',
+      messageId: msg.id,
+      now: msg.ts + 60_000,
+    })
+    expect(recalled.recalledAt).toBe(msg.ts + 60_000)
+    expect(recalled.body).toBe('')
+
+    const listed = await listChatMessages({ spaceId: community.id, username: 'bob' })
+    expect(listed.find((m) => m.id === msg.id)?.body).toBe('')
+    expect(listed.find((m) => m.id === msg.id)?.recalledAt).toBe(msg.ts + 60_000)
   })
 })

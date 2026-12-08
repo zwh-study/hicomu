@@ -6,13 +6,19 @@ type PrefsFile = { prefs: Record<string, Prefs> }
 
 const THEMES: PrefTheme[] = ['system', 'light', 'dark']
 const DENSITIES: PrefDensity[] = ['comfortable', 'compact']
-const DEFAULT: Prefs = { theme: 'system', density: 'comfortable', explore: true, perSpace: {} }
+const DEFAULT: Prefs = {
+  theme: 'system',
+  density: 'comfortable',
+  explore: true,
+  onboardingDone: false,
+  perSpace: {},
+}
 
 const MAX_PER_COMMUNITY = 200
 const MAX_HIDDEN_MODULES = 50
 const MAX_PER_COMMUNITY_BYTES = 32 * 1024
 
-export type PrefsPatch = Partial<Pick<Prefs, 'theme' | 'density' | 'explore'>> & {
+export type PrefsPatch = Partial<Pick<Prefs, 'theme' | 'density' | 'explore' | 'onboardingDone'>> & {
   perSpace?: Prefs['perSpace']
 }
 
@@ -28,6 +34,9 @@ function validatePatch(patch: PrefsPatch): void {
   if (patch.theme !== undefined && !THEMES.includes(patch.theme)) throw new Error('invalid_prefs')
   if (patch.density !== undefined && !DENSITIES.includes(patch.density)) throw new Error('invalid_prefs')
   if (patch.explore !== undefined && typeof patch.explore !== 'boolean') throw new Error('invalid_prefs')
+  if (patch.onboardingDone !== undefined && typeof patch.onboardingDone !== 'boolean') {
+    throw new Error('invalid_prefs')
+  }
   if (patch.perSpace !== undefined) {
     const map = patch.perSpace
     if (typeof map !== 'object' || map === null || Array.isArray(map)) throw new Error('invalid_prefs')
@@ -79,6 +88,7 @@ export async function updatePrefs(username: string, patch: PrefsPatch): Promise<
       theme: patch.theme ?? current.theme,
       density: patch.density ?? current.density,
       explore: patch.explore ?? current.explore,
+      onboardingDone: patch.onboardingDone ?? current.onboardingDone ?? false,
       perSpace,
     }
     data.prefs[username] = next

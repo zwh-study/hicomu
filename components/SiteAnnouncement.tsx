@@ -16,11 +16,15 @@ const DISMISS_PREFIX = 'hicomu-announcement-dismissed:'
  * card follows the current community theme (and personal dark mode) without its own
  * palette. Dismissal is per revision (`updatedAt`), so a new announcement pops again.
  */
-export function SiteAnnouncement() {
+export function SiteAnnouncement({ paused = false }: { paused?: boolean }) {
   const [announcement, setAnnouncement] = useState<Announcement | null>(null)
   const [open, setOpen] = useState(false)
 
   useEffect(() => {
+    if (paused) {
+      setOpen(false)
+      return
+    }
     let alive = true
     async function fetchAnnouncement() {
       try {
@@ -47,9 +51,9 @@ export function SiteAnnouncement() {
       alive = false
       window.clearInterval(timer)
     }
-  }, [])
+  }, [paused])
 
-  if (!announcement || !open) return null
+  if (paused || !announcement || !open) return null
 
   function dismiss() {
     try {

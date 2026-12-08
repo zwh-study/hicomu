@@ -22,6 +22,14 @@ export async function appendJsonl(file: string, value: unknown): Promise<void> {
   await fs.appendFile(file, JSON.stringify(value) + '\n', 'utf8')
 }
 
+export async function writeJsonlAtomic(file: string, items: unknown[]): Promise<void> {
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`
+  const body = items.length > 0 ? items.map((item) => JSON.stringify(item)).join('\n') + '\n' : ''
+  await fs.writeFile(tmp, body, 'utf8')
+  await fs.rename(tmp, file)
+}
+
 export async function readJsonl<T>(file: string): Promise<T[]> {
   try {
     const raw = await fs.readFile(file, 'utf8')

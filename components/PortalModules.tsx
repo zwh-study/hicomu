@@ -317,6 +317,11 @@ export function PortalModuleView({
       )
     }
     const hideHeader = module.config.hideTitle === true
+    const rawWidgetHeight = module.config.widgetHeight
+    const fixedHeight =
+      typeof rawWidgetHeight === 'number' && Number.isFinite(rawWidgetHeight) && rawWidgetHeight > 0
+        ? Math.max(64, Math.min(1600, Math.round(rawWidgetHeight)))
+        : undefined
     return (
       <section className={hideHeader ? 'hc-plugin-widget-bare' : 'hc-card hc-plugin-widget-card'}>
         {!hideHeader ? (
@@ -335,6 +340,7 @@ export function PortalModuleView({
           pluginId={module.plugin.id}
           mode="widget"
           defaultHeight={defaultHeight}
+          fixedHeight={fixedHeight}
           libSources={rt.libSources}
           embedDomains={rt.embedDomains}
           permissions={module.plugin.permissions}

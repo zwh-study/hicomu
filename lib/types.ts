@@ -472,6 +472,8 @@ export interface DMMessage {
   mentions?: string[]
   /** Optional structured plugin card (`chat-card`) attached by a plugin via Action Gate. */
   card?: ChatPluginCard
+  /** Set when the sender recalls the message within the 5-minute window. */
+  recalledAt?: number
 }
 
 export interface DMThread {
@@ -504,6 +506,8 @@ export interface Prefs {
   density: PrefDensity
   /** Whether the public-content feed (探索) is shown on the 社区 landing page. */
   explore: boolean
+  /** Whether the user has completed or skipped the in-site onboarding tour. */
+  onboardingDone?: boolean
   perSpace: Record<string, { theme?: PrefTheme; density?: PrefDensity; hiddenModules?: string[] }>
 }
 

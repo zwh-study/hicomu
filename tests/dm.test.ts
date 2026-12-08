@@ -4,7 +4,8 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createUser } from '../lib/users'
 import { addMember, createCommunity, leaveCommunity } from '../lib/communities'
-import { addFriend, areFriends, listDMMessages, listDMMessagesPage, listThreads, openDM, pairKey, sendDM } from '../lib/dm'
+import { addFriend, areFriends, listDMMessages, listDMMessagesPage, listThreads, openDM, pairKey, recallDMMessage, sendDM } from '../lib/dm'
+import { MESSAGE_RECALL_WINDOW_MS } from '../lib/chat'
 import { listContacts } from '../lib/contacts'
 
 let dir: string
@@ -214,5 +215,39 @@ describe('dm details', () => {
     await expect(
       listDMMessagesPage({ threadId, viewer: 'eve', limit: 2 }),
     ).rejects.toThrow('forbidden')
+  })
+
+  it('recalls own DM within 5 minutes, updates thread preview, and rejects expired or foreign recalls', async () => {
+    const community = await createCommunity({ owner: 'alice', name: 'DM Recall', slug: 'dm-recall' })
+    await addMember(community.id, 'bob')
+    const { threadId } = await openDM({ from: 'alice', to: 'bob' })
+
+    const first = await sendDM({ from: 'alice', to: 'bob', body: '第一句' })
+    const latest = await sendDM({ from: 'alice', to: 'bob', body: '撤回这句' })
+
+    await expect(
+      recallDMMessage({ threadId, username: 'bob', messageId: latest.id, now: latest.ts + 1000 }),
+    ).rejects.toThrow('forbidden')
+
+    await expect(
+      recallDMMessage({
+        threadId,
+        username: 'alice',
+        messageId: first.id,
+        now: first.ts + MESSAGE_RECALL_WINDOW_MS + 1,
+      }),
+    ).rejects.toThrow('recall_expired')
+
+    const recalled = await recallDMMessage({
+      threadId,
+      username: 'alice',
+      messageId: latest.id,
+      now: latest.ts + 30_000,
+    })
+    expect(recalled.recalledAt).toBe(latest.ts + 30_000)
+    expect(recalled.body).toBe('')
+
+    const threads = await listThreads('bob')
+    expect(threads.find((t) => t.id === threadId)?.lastBody).toBe('撤回了一条消息')
   })
 })
