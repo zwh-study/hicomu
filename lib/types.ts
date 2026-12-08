@@ -213,6 +213,7 @@ export type Permission =
   | 'chat.send'
   | 'dm.send'
   | 'visitor.write'
+  | 'nav.external'
 
 export type PluginScope = 'home' | 'community' | 'personal' | 'both'
 

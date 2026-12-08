@@ -33,12 +33,15 @@ export async function GET(request: Request, context: { params: Promise<{ spaceId
     }
     if (!canRead) return new Response('Not Found', { status: 404 })
 
+    const urlObj = new URL(request.url)
+    const wantDownload = urlObj.searchParams.get('download') === '1'
     const cacheControl = `${isPublic ? 'public' : 'private'}, max-age=31536000, immutable`
-    const common = {
+    const common: Record<string, string> = {
       'x-content-type-options': 'nosniff',
       'accept-ranges': 'bytes',
       // Public-space media may be cached by shared caches; restricted media stays private.
       'cache-control': cacheControl,
+      ...(wantDownload ? { 'content-disposition': 'attachment' } : {}),
     }
 
     // Audio seeking needs `206 Partial Content`; the browser will not keep a whole 20MB
@@ -95,6 +98,7 @@ export async function GET(request: Request, context: { params: Promise<{ spaceId
         // `readMedia` derives the MIME from the stored extension; `nosniff` stops the
         // browser from second-guessing it based on bytes.
         'content-type': media.mime,
+        ...(!wantDownload && media.mime === 'application/pdf' ? { 'content-disposition': 'inline' } : {}),
       },
     })
   } catch {

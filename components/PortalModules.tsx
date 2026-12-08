@@ -337,6 +337,7 @@ export function PortalModuleView({
           defaultHeight={defaultHeight}
           libSources={rt.libSources}
           embedDomains={rt.embedDomains}
+          permissions={module.plugin.permissions}
           instanceConfig={module.config}
         />
       </section>

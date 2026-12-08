@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useRouter } from 'next/navigation'
 import {
   PLUGIN_MESSAGE_BUS,
   PLUGIN_MESSAGE_CALL,
@@ -17,7 +18,7 @@ import {
   formatThemeVarsCss,
   type PluginRenderMode,
 } from '@/lib/plugin-runtime'
-import type { SpaceKind } from '@/lib/types'
+import type { Permission, SpaceKind } from '@/lib/types'
 
 const MIRRORED_THEME_VARS = [
   '--hc-primary',
@@ -111,6 +112,8 @@ export default function CommunityPluginFrame({
   instanceConfig,
   hostTheme,
   defaultHeight = 320,
+  permissions,
+  allowExternalNav = false,
   mockHandler,
   onRuntimeError,
   onRpcLog,
@@ -131,6 +134,10 @@ export default function CommunityPluginFrame({
   /** Explicit host light/dark tone when already known (avoids initial DOM race). */
   hostTheme?: 'light' | 'dark'
   defaultHeight?: number
+  /** Declared plugin permissions (used to gate `allow-popups` / `hic.ui.open`). */
+  permissions?: Permission[]
+  /** Explicit override allowing `allow-popups` and `hic.ui.open`. */
+  allowExternalNav?: boolean
   /** Optional local draft handler used by Studio preview so plugins work interactively. */
   mockHandler?: (method: string, params: Record<string, unknown>) => Promise<unknown> | unknown
   onRuntimeError?: (error: PluginRuntimeErrorInfo) => void
@@ -139,7 +146,9 @@ export default function CommunityPluginFrame({
   /** Called when a `skin` or `backdrop` plugin invokes `hic.theme.setSkin(patch)`. */
   onSkinChange?: (patch: Record<string, unknown> | null) => void
 }) {
+  const router = useRouter()
   const frameRef = useRef<HTMLIFrameElement>(null)
+  const canExternalNav = Boolean(allowExternalNav || permissions?.includes('nav.external'))
   const wrapRef = useRef<HTMLDivElement>(null)
   const initialConfigRef = useRef(instanceConfig)
   const [widgetHeight, setWidgetHeight] = useState<number>(defaultHeight)
@@ -149,6 +158,11 @@ export default function CommunityPluginFrame({
   const [bridgeReady, setBridgeReady] = useState(false)
   const [runtimeError, setRuntimeError] = useState<PluginRuntimeErrorInfo | null>(null)
   const [pendingGate, setPendingGate] = useState<PendingActionGate | null>(null)
+  const [previewMedia, setPreviewMedia] = useState<{
+    url: string
+    title: string
+    kind: 'pdf' | 'image'
+  } | null>(null)
   const [gateBusy, setGateBusy] = useState(false)
   const [gateErr, setGateErr] = useState('')
   const windowRef = useRef({ start: 0, count: 0 })
@@ -181,6 +195,7 @@ export default function CommunityPluginFrame({
       instanceConfig: initialConfigRef.current,
       autoResize: mode === 'widget',
       mode,
+      hostOrigin: typeof window !== 'undefined' ? window.location.origin : undefined,
     })
     // Intentionally exclude instanceConfig & hostTheme: live edits/theme changes push via postMessage without reload.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -496,6 +511,37 @@ export default function CommunityPluginFrame({
         return
       }
 
+      // Admin-permitted external or internal navigation (`hic.ui.open`)
+      if (method === 'ui.open') {
+        if (!canExternalNav) {
+          reply(frame, rid, { ok: false, error: '插件未获得外部/站内跳转权限（nav.external）' })
+          return
+        }
+        const rawUrl = typeof params.url === 'string' ? params.url.trim() : ''
+        if (!rawUrl || rawUrl.length > 2048) {
+          reply(frame, rid, { ok: false, error: '链接格式无效' })
+          return
+        }
+        const isInternal = rawUrl.startsWith('/') && !rawUrl.startsWith('//')
+        if (!isInternal) {
+          try {
+            const parsed = new URL(rawUrl)
+            if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+              reply(frame, rid, { ok: false, error: '仅支持 http/https 或站内相对路径' })
+              return
+            }
+          } catch {
+            reply(frame, rid, { ok: false, error: '链接格式无效' })
+            return
+          }
+          window.open(rawUrl, '_blank', 'noopener,noreferrer')
+        } else {
+          router.push(rawUrl)
+        }
+        reply(frame, rid, { ok: true, result: { ok: true, url: rawUrl, internal: isInternal } })
+        return
+      }
+
       // User-initiated media file picker & upload (`hic.media.upload`)
       if (method === 'media.upload') {
         const uploadEndpoint =
@@ -512,7 +558,10 @@ export default function CommunityPluginFrame({
         }
         const input = document.createElement('input')
         input.type = 'file'
-        input.accept = typeof params.accept === 'string' && params.accept.trim() ? params.accept.trim() : 'image/*'
+        input.accept =
+          typeof params.accept === 'string' && params.accept.trim()
+            ? params.accept.trim()
+            : 'image/*,application/pdf,.pdf'
         let settled = false
         const finishCancel = () => {
           if (settled) return
@@ -534,14 +583,59 @@ export default function CommunityPluginFrame({
               fd.set('file', file)
               const res = await fetch(uploadEndpoint, { method: 'POST', body: fd })
               const data = (await res.json().catch(() => null)) as Record<string, unknown> | null
-              if (res.ok && data) reply(frame, rid, { ok: true, result: data })
-              else reply(frame, rid, { ok: false, error: (data?.message as string) || '上传失败' })
+              if (res.ok && data) {
+                const relUrl = typeof data.url === 'string' ? data.url : ''
+                const fullUrl = relUrl ? new URL(relUrl, window.location.origin).href : undefined
+                reply(frame, rid, {
+                  ok: true,
+                  result: {
+                    ...data,
+                    ...(fullUrl ? { fullUrl } : {}),
+                    name: file.name,
+                    mime: file.type,
+                  },
+                })
+              } else {
+                reply(frame, rid, { ok: false, error: (data?.message as string) || '上传失败' })
+              }
             } catch {
               reply(frame, rid, { ok: false, error: '上传失败' })
             }
           })()
         })
         input.click()
+        return
+      }
+
+      // Host-native media/PDF viewer modal (`hic.media.preview`)
+      if (method === 'media.preview') {
+        const rawUrl = typeof params.url === 'string' ? params.url.trim() : ''
+        if (!rawUrl || rawUrl.length > 2048) {
+          reply(frame, rid, { ok: false, error: '无效的文件地址' })
+          return
+        }
+        let safePath = ''
+        try {
+          const parsed = new URL(rawUrl, window.location.origin)
+          if (parsed.origin !== window.location.origin || !parsed.pathname.startsWith('/api/media/')) {
+            reply(frame, rid, { ok: false, error: '仅支持预览本站空间内已上传的媒体文件' })
+            return
+          }
+          safePath = parsed.pathname + parsed.search
+        } catch {
+          reply(frame, rid, { ok: false, error: '无效的文件地址' })
+          return
+        }
+        const mime = typeof params.mime === 'string' ? params.mime.toLowerCase() : ''
+        const isPdf = mime === 'application/pdf' || safePath.toLowerCase().split('?')[0].endsWith('.pdf')
+        const previewTitle =
+          typeof params.title === 'string' && params.title.trim()
+            ? params.title.trim().slice(0, 120)
+            : isPdf
+              ? 'PDF 预览'
+              : '图片预览'
+        setPreviewMedia({ url: safePath, title: previewTitle, kind: isPdf ? 'pdf' : 'image' })
+        reply(frame, rid, { ok: true, result: { opened: true } })
         return
       }
 
@@ -603,7 +697,7 @@ export default function CommunityPluginFrame({
       roomEsRef.current?.close()
       roomEsRef.current = null
     }
-  }, [allowApi, mockHandler, mode, onClose, onRpcLog, onRuntimeError, onSkinChange, pluginId, spaceId, spaceKind])
+  }, [allowApi, canExternalNav, mockHandler, mode, onClose, onRpcLog, onRuntimeError, onSkinChange, pluginId, router, spaceId, spaceKind])
 
   function cancelActionGate() {
     if (!pendingGate || gateBusy) return
@@ -731,7 +825,11 @@ export default function CommunityPluginFrame({
         srcDoc={bridgeReady ? srcDoc : undefined}
         onLoad={pushTheme}
         // Opaque origin: never add `allow-same-origin`.
-        sandbox="allow-scripts allow-pointer-lock"
+        sandbox={
+          canExternalNav
+            ? 'allow-scripts allow-pointer-lock allow-popups allow-popups-to-escape-sandbox'
+            : 'allow-scripts allow-pointer-lock'
+        }
         allowFullScreen
         referrerPolicy="no-referrer"
       />
@@ -789,6 +887,96 @@ export default function CommunityPluginFrame({
                     {gateBusy ? '发送中…' : '确认发送'}
                   </button>
                 </div>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
+      {previewMedia && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              className="hc-plib-modal-mask"
+              role="dialog"
+              aria-modal="true"
+              aria-label={previewMedia.title}
+              style={{ zIndex: 10000 }}
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setPreviewMedia(null)
+              }}
+            >
+              <div
+                className="hc-card"
+                style={{
+                  width: previewMedia.kind === 'pdf' ? 'min(960px, 94vw)' : 'min(820px, 92vw)',
+                  height: previewMedia.kind === 'pdf' ? 'min(86vh, 860px)' : 'auto',
+                  maxHeight: '90vh',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                  padding: 14,
+                  overflow: 'hidden',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <strong style={{ fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {previewMedia.title}
+                  </strong>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <a
+                      className="hc-text-button"
+                      href={previewMedia.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      新窗口打开
+                    </a>
+                    <a
+                      className="hc-text-button"
+                      href={`${previewMedia.url}${previewMedia.url.includes('?') ? '&' : '?'}download=1`}
+                      download={previewMedia.title}
+                    >
+                      下载
+                    </a>
+                    <button
+                      type="button"
+                      className="hc-button"
+                      style={{ padding: '4px 12px', fontSize: 12 }}
+                      onClick={() => setPreviewMedia(null)}
+                    >
+                      关闭
+                    </button>
+                  </div>
+                </div>
+                {previewMedia.kind === 'pdf' ? (
+                  <iframe
+                    src={previewMedia.url}
+                    title={previewMedia.title}
+                    style={{
+                      flex: 1,
+                      width: '100%',
+                      border: '1px solid var(--hc-border)',
+                      borderRadius: 10,
+                      background: '#fff',
+                    }}
+                  />
+                ) : (
+                  <div style={{ overflow: 'auto', display: 'flex', justifyContent: 'center' }}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={previewMedia.url}
+                      alt={previewMedia.title}
+                      style={{ maxWidth: '100%', maxHeight: '76vh', borderRadius: 10, objectFit: 'contain' }}
+                    />
+                  </div>
+                )}
               </div>
             </div>,
             document.body,

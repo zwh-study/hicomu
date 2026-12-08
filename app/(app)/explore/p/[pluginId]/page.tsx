@@ -39,6 +39,7 @@ export default async function ExplorePluginPage({
         mode="page"
         libSources={rt.libSources}
         embedDomains={rt.plugin.embedDomains}
+        permissions={rt.plugin.permissions}
         instanceConfig={mergedConfig}
       />
     </section>

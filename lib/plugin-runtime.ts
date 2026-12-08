@@ -47,6 +47,8 @@ export interface BuildPluginSrcDocOptions {
   autoResize?: boolean
   /** Render surface mode exposed via `hic.ui.mode`. */
   mode?: PluginRenderMode
+  /** Host origin (e.g. `http://121.41.230.183:3000`) allowed for same-site media/PDF preview. */
+  hostOrigin?: string
 }
 
 const CSS_VAR_NAME_RE = /^--hc-[a-z0-9-]+$/
@@ -81,18 +83,33 @@ export function formatThemeVarsCss(
   return lines.length > 0 ? `:root{${lines.join(';')}}` : ''
 }
 
-export function buildPluginCsp(embedDomains?: string[]): string {
+function sanitizeOrigin(raw?: string): string | null {
+  if (typeof raw !== 'string' || !raw.trim()) return null
+  try {
+    const parsed = new URL(raw.trim())
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+    return parsed.origin
+  } catch {
+    return null
+  }
+}
+
+export function buildPluginCsp(embedDomains?: string[], hostOrigin?: string): string {
   const allowedDomains = normalizeEmbedDomains(embedDomains)
-  const frameSrc =
-    allowedDomains.length > 0
-      ? `frame-src ${allowedDomains.map((d) => `https://${d}`).join(' ')}`
-      : "frame-src 'none'"
+  const safeOrigin = sanitizeOrigin(hostOrigin)
+  const frameSources = [
+    ...(safeOrigin ? [safeOrigin] : []),
+    ...allowedDomains.map((d) => `https://${d}`),
+  ]
+  const frameSrc = frameSources.length > 0 ? `frame-src ${frameSources.join(' ')}` : "frame-src 'none'"
+  const imgSrc = safeOrigin ? `img-src data: blob: https: ${safeOrigin}` : 'img-src data: blob: https:'
+  const mediaSrc = safeOrigin ? `media-src data: blob: https: ${safeOrigin}` : 'media-src data: blob: https:'
   return [
     "default-src 'none'",
     "script-src 'unsafe-inline'",
     "style-src 'unsafe-inline'",
-    "img-src data: blob: https:",
-    "media-src data: blob: https:",
+    imgSrc,
+    mediaSrc,
     "font-src data:",
     "connect-src 'none'",
     frameSrc,
@@ -297,7 +314,8 @@ function buildSdkScript(options: BuildPluginSrcDocOptions): string {
       mode: renderMode,
       resize: function (height) { reportHeight(height); },
       close: function () { post({ __hez_plugin: '${PLUGIN_MESSAGE_CLOSE}' }); },
-      fullscreen: function (enable) { return call('ui.fullscreen', { enable: enable }); }
+      fullscreen: function (enable) { return call('ui.fullscreen', { enable: enable }); },
+      open: function (url) { return call('ui.open', { url: url }); }
     },
     store: {
       get: function (key) { return call('store.get', { key: key }); },
@@ -331,7 +349,8 @@ function buildSdkScript(options: BuildPluginSrcDocOptions): string {
       send: function (input) { return call('dm.send', input || {}); }
     },
     media: {
-      upload: function (options) { return call('media.upload', options || {}); }
+      upload: function (options) { return call('media.upload', options || {}); },
+      preview: function (options) { return call('media.preview', options || {}); }
     },
     room: {
       join: function () { return call('room.join'); },
@@ -398,7 +417,7 @@ function buildSdkScript(options: BuildPluginSrcDocOptions): string {
 const RESET_CSS = `html,body{margin:0;padding:0;background:transparent;color:var(--hc-text,#141820);font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}*,*::before,*::after{box-sizing:border-box}`
 
 function injection(options: BuildPluginSrcDocOptions): string {
-  const csp = buildPluginCsp(options.embedDomains)
+  const csp = buildPluginCsp(options.embedDomains, options.hostOrigin)
   const themeCss = formatThemeVarsCss(options.themeVars, options.colorScheme)
   const libsHtml = (options.libSources ?? [])
     .filter((src) => typeof src === 'string' && src.length > 0)

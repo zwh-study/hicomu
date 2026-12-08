@@ -46,6 +46,7 @@ export default async function HomePluginPage({
         mode="page"
         libSources={runtime.libSources}
         embedDomains={runtime.plugin.embedDomains}
+        permissions={runtime.plugin.permissions}
         instanceConfig={mergedConfig}
       />
     </section>

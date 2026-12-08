@@ -563,6 +563,10 @@ export async function submitCommunityPlugin(
     throw new Error('invalid_icon')
   }
   const permissions = normalizePermissions(input.permissions)
+  if (permissions.includes('nav.external')) {
+    const actorUser = await findUser(input.actor)
+    if (!actorUser || !isSiteAdmin(actorUser)) throw new Error('admin_only_permission')
+  }
 
   const registry = await loadRegistry()
   const existing = input.pluginId ? registry.plugins[input.pluginId] : undefined
@@ -705,6 +709,10 @@ export async function saveAuthorPlugin(input: SaveAuthorPluginInput): Promise<{
       ? input.icon
       : 'puzzle'
   const permissions = normalizePermissions(input.permissions)
+  if (permissions.includes('nav.external')) {
+    const actorUser = await findUser(input.actor)
+    if (!actorUser || !isSiteAdmin(actorUser)) throw new Error('admin_only_permission')
+  }
   const libs = normalizePluginLibs(input.libs)
   const embedDomains = normalizeEmbedDomains(input.embedDomains)
   const configSchema = parseConfigSchema(input.configSchema) as unknown as Record<string, unknown>

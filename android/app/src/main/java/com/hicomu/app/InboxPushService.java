@@ -114,7 +114,8 @@ public class InboxPushService extends Service {
                 : new Notification.Builder(this);
 
         Notification notification = builder
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_stat_hicomu)
+                .setColor(0xFF2563EB)
                 .setContentTitle(getString(R.string.notif_service_title))
                 .setContentText(getString(R.string.notif_service_text))
                 .setContentIntent(pi)
@@ -292,7 +293,8 @@ public class InboxPushService extends Service {
                 : new Notification.Builder(this);
 
         Notification notification = builder
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_stat_hicomu)
+                .setColor(0xFF2563EB)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setAutoCancel(true)

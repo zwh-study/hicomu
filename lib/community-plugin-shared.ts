@@ -56,6 +56,7 @@ export const COMMUNITY_PLUGIN_PERMISSIONS: Permission[] = [
   'chat.send',
   'dm.send',
   'visitor.write',
+  'nav.external',
 ]
 
 export const PLUGIN_PERMISSION_LABELS: Record<string, string> = {
@@ -70,6 +71,7 @@ export const PLUGIN_PERMISSION_LABELS: Record<string, string> = {
   'chat.send': '在群聊发送消息（需确认）',
   'dm.send': '向私友/成员发私信（需确认）',
   'visitor.write': '允许家访客写入互动/留言',
+  'nav.external': '允许打开外部链接与站内跳转（仅管理员可授予）',
 }
 
 export const PLUGIN_SCOPES: PluginScope[] = ['home', 'community', 'personal', 'both']

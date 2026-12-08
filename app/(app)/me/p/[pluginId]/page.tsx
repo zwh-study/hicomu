@@ -25,6 +25,7 @@ export default async function PersonalPluginPage({
         mode="page"
         libSources={rt.libSources}
         embedDomains={rt.manifest.embedDomains}
+        permissions={rt.manifest.permissions}
       />
     </section>
   )

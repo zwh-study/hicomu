@@ -175,6 +175,27 @@ export async function runPluginCall(context: PluginCallContext): Promise<unknown
               : 'visitor'),
       }
 
+    case 'ui.open': {
+      if (!manifest.permissions.includes('nav.external')) {
+        forbidden('插件未获得外部/站内跳转权限（nav.external）')
+      }
+      const rawUrl = typeof params.url === 'string' ? params.url.trim() : ''
+      if (!rawUrl || rawUrl.length > 2048) throw new PluginCallError('链接格式无效')
+      const isInternal = rawUrl.startsWith('/') && !rawUrl.startsWith('//')
+      if (!isInternal) {
+        let parsed: URL
+        try {
+          parsed = new URL(rawUrl)
+        } catch {
+          throw new PluginCallError('链接格式无效')
+        }
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+          throw new PluginCallError('仅支持 http/https 或站内相对路径跳转')
+        }
+      }
+      return { ok: true, url: rawUrl, internal: isInternal }
+    }
+
     case 'config.get':
       return context.install.config
 

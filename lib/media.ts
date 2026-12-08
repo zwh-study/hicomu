@@ -12,9 +12,12 @@ const ALLOWED_IMAGES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/
 // Music uploads share the space media directory (and its access checks) but get their
 // own type set and a larger ceiling.
 const ALLOWED_AUDIO = new Set(['audio/mpeg', 'audio/mp4', 'audio/ogg', 'audio/wav', 'audio/flac'])
-const ALLOWED = new Set([...ALLOWED_IMAGES, ...ALLOWED_AUDIO])
+// PDF documents share the same space media directory, quota and access checks.
+const ALLOWED_DOCS = new Set(['application/pdf'])
+const ALLOWED = new Set([...ALLOWED_IMAGES, ...ALLOWED_AUDIO, ...ALLOWED_DOCS])
 const MAX_BYTES = 6 * 1024 * 1024
 const MAX_AUDIO_BYTES = 20 * 1024 * 1024
+const MAX_DOC_BYTES = 30 * 1024 * 1024
 const COMMUNITY_QUOTA_BYTES = 200 * 1024 * 1024
 
 const EXT: Record<string, string> = {
@@ -27,6 +30,7 @@ const EXT: Record<string, string> = {
   'audio/ogg': 'ogg',
   'audio/wav': 'wav',
   'audio/flac': 'flac',
+  'application/pdf': 'pdf',
 }
 
 const MIME_BY_EXT: Record<string, string> = {
@@ -39,6 +43,7 @@ const MIME_BY_EXT: Record<string, string> = {
   ogg: 'audio/ogg',
   wav: 'audio/wav',
   flac: 'audio/flac',
+  pdf: 'application/pdf',
 }
 
 // Browsers label the same container with several MIME spellings; normalise before the
@@ -52,11 +57,12 @@ function canonicalMime(value: string): string | null {
   if (mime === 'audio/ogg' || mime === 'application/ogg') return 'audio/ogg'
   if (mime === 'audio/x-wav' || mime === 'audio/wave' || mime === 'audio/wav') return 'audio/wav'
   if (mime === 'audio/flac' || mime === 'audio/x-flac') return 'audio/flac'
+  if (mime === 'application/pdf' || mime === 'application/x-pdf') return 'application/pdf'
   return ALLOWED_IMAGES.has(mime) ? mime : null
 }
 
 // Filenames we hand out are `<uuid>.<ext>`; anything else never touches the filesystem.
-const FILE_RE = /^[a-f0-9-]+\.(png|jpg|webp|gif|mp3|m4a|ogg|wav|flac)$/i
+const FILE_RE = /^[a-f0-9-]+\.(png|jpg|webp|gif|mp3|m4a|ogg|wav|flac|pdf)$/i
 const COMMUNITY_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export const MEDIA_MAX_BYTES = MAX_BYTES
@@ -111,6 +117,7 @@ function sniff(bytes: Buffer): string | null {
     return 'audio/wav'
   }
   if (bytes.length >= 4 && bytes.toString('ascii', 0, 4) === 'fLaC') return 'audio/flac'
+  if (bytes.length >= 5 && bytes.toString('ascii', 0, 5) === '%PDF-') return 'application/pdf'
   return null
 }
 
@@ -148,7 +155,11 @@ async function writeImage(
 ): Promise<string> {
   const canonical = canonicalMime(mime)
   if (!canonical || !ALLOWED.has(canonical)) throw new Error('unsupported_media')
-  const maxBytes = ALLOWED_AUDIO.has(canonical) ? MAX_AUDIO_BYTES : MAX_BYTES
+  const maxBytes = ALLOWED_DOCS.has(canonical)
+    ? MAX_DOC_BYTES
+    : ALLOWED_AUDIO.has(canonical)
+      ? MAX_AUDIO_BYTES
+      : MAX_BYTES
   if (bytes.length > maxBytes) throw new Error('media_too_large')
   if (sniff(bytes) !== canonical) throw new Error('unsupported_media')
 
