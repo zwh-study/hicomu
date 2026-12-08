@@ -88,9 +88,38 @@ describe('markdown', () => {
     expect(html).toContain('&lt;script&gt;')
     expect(html).not.toContain('<script>')
   })
+
+  it('preserves leading spaces in markdown paragraphs', () => {
+    const html = renderMarkdown('  第一段缩进\n  第二行缩进\n\n　　全角缩进')
+    expect(html).toContain('<p>  第一段缩进<br>  第二行缩进</p>')
+    expect(html).toContain('<p>　　全角缩进</p>')
+  })
 })
 
 describe('blog plugin', () => {
+  it('preserves leading spaces on the first line when creating and updating a blog post', async () => {
+    const community = await spaceWithBlog()
+    const created = await createBlogPost({
+      community,
+      plugin: getPlugin('blog'),
+      author: alice,
+      title: '缩进测试',
+      body: '\n  首行缩进\n    次行缩进\n',
+      media: [],
+      visibility: 'members',
+    })
+    expect(created.body).toBe('  首行缩进\n    次行缩进')
+
+    const updated = await updateBlogPost({
+      community,
+      item: created,
+      actor: alice,
+      title: '缩进测试',
+      body: '　　全角缩进\n  半角缩进',
+    })
+    expect(updated.body).toBe('　　全角缩进\n  半角缩进')
+  })
+
   it('likes and comments through the kernel', async () => {
     const community = await spaceWithBlog()
     await addMember(community.id, 'bob')

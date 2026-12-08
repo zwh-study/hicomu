@@ -152,6 +152,15 @@ export function canModerateSpace(
   return canModerate(space, membership)
 }
 
+function normalizeBody(raw: string, format?: 'plain' | 'markdown'): string {
+  if (format === 'markdown') {
+    // Keep leading horizontal whitespace on the first non-empty line for paragraph indentation,
+    // while still stripping leading blank lines and trailing whitespace.
+    return raw.replace(/^(?:[ \t\u3000]*\r?\n)+/, '').replace(/\s+$/, '')
+  }
+  return raw.trim()
+}
+
 export async function createContent(input: {
   community: Space
   plugin: PluginManifest
@@ -169,7 +178,7 @@ export async function createContent(input: {
   /** Republishing the same blog elsewhere: all copies share one original id. */
   originalId?: string
 }): Promise<Content> {
-  const body = input.body.trim()
+  const body = normalizeBody(input.body, input.format)
   if (!body) throw new Error('empty_content')
   if (Buffer.byteLength(body, 'utf8') > MAX_BODY_LENGTH) throw new Error('content_too_long')
   // The write gate belongs to the kernel: a home is written only by its owner. Routes
@@ -248,7 +257,8 @@ export async function updateContent(input: {
   assertSameCommunity(input.community, input.item)
   // Authorship is what grants edit rights — an anonymised record still belongs to its author.
   if (input.item.authorUsername !== input.actor.username) throw new Error('forbidden')
-  const body = input.body.trim()
+  const format = input.format === 'markdown' ? 'markdown' : input.format === 'plain' ? 'plain' : undefined
+  const body = normalizeBody(input.body, format ?? input.item.format)
   if (!body) throw new Error('empty_content')
   if (Buffer.byteLength(body, 'utf8') > MAX_BODY_LENGTH) throw new Error('content_too_long')
   let title: string | undefined
@@ -257,7 +267,6 @@ export async function updateContent(input: {
     if (!title) throw new Error('empty_title')
     if ([...title].length > MAX_TITLE_LENGTH) throw new Error('title_too_long')
   }
-  const format = input.format === 'markdown' ? 'markdown' : input.format === 'plain' ? 'plain' : undefined
   let category: string | undefined
   if (input.category !== undefined) {
     if (typeof input.category !== 'string') throw new Error('invalid_category')

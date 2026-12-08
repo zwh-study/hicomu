@@ -173,7 +173,7 @@
 }
 .hc-markdown h2 { font-size: 1.25rem; margin-top: 1.7em; color: var(--hc-primary-ink); }
 .hc-markdown h3 { font-size: 1.08rem; margin-top: 1.4em; }
-.hc-markdown p { margin: 0 0 14px; }
+.hc-markdown p { margin: 0 0 14px; white-space: pre-wrap; }
 .hc-markdown ul, .hc-markdown ol { margin: 0 0 14px; padding-left: 1.45em; }
 .hc-markdown li { margin: 5px 0; }
 .hc-markdown blockquote {
