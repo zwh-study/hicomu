@@ -1114,6 +1114,7 @@ export async function updatePluginInLibrary(input: {
   description?: string
   version?: string
   surfaceKinds?: PluginSurfaceKind[]
+  permissions?: unknown
   libs?: unknown
   embedDomains?: unknown
   configSchema?: unknown
@@ -1162,6 +1163,10 @@ export async function updatePluginInLibrary(input: {
     throw new Error('version_pending')
   }
 
+  const permissions =
+    input.permissions !== undefined
+      ? normalizePermissions(input.permissions)
+      : existing.manifest.permissions
   const libs =
     input.libs !== undefined ? normalizePluginLibs(input.libs) : existing.manifest.libs ?? []
   const embedDomains =
@@ -1187,6 +1192,7 @@ export async function updatePluginInLibrary(input: {
     name,
     description,
     surfaces,
+    permissions,
     libs,
     embedDomains,
     configSchema,

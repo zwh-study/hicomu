@@ -2,16 +2,18 @@
 
 import { useEffect, useState } from 'react'
 import {
+  COMMUNITY_PLUGIN_PERMISSIONS,
   DEFAULT_EMBED_DOMAINS,
   PLUGIN_LIB_CATALOG,
   PLUGIN_LIB_IDS,
+  PLUGIN_PERMISSION_LABELS,
   defaultConfigFromSchema,
   normalizeEmbedDomains,
   parseConfigSchema,
   type PluginSurfaceKind,
 } from '@/lib/community-plugin-shared'
 import type { PluginRenderMode } from '@/lib/plugin-runtime'
-import type { PluginLibId } from '@/lib/types'
+import type { Permission, PluginLibId } from '@/lib/types'
 import CommunityPluginFrame from './CommunityPluginFrame'
 import { SchemaForm } from './SchemaForm'
 
@@ -201,6 +203,7 @@ export function PluginEditModal({
   const [description, setDescription] = useState('')
   const [note, setNote] = useState('')
   const [surfaceKinds, setSurfaceKinds] = useState<PluginSurfaceKind[]>(['home-widget'])
+  const [permissions, setPermissions] = useState<Permission[]>([])
   const [libs, setLibs] = useState<PluginLibId[]>([])
   const [embedText, setEmbedText] = useState('')
   const [code, setCode] = useState(isCreate ? STARTER_HTML : '')
@@ -248,6 +251,13 @@ export function PluginEditModal({
         const kinds = extractSurfaceKinds(payload.surfaces)
         setSurfaceKinds(kinds)
         setPreviewMode(defaultPreviewMode(kinds))
+        setPermissions(
+          Array.isArray(payload.permissions)
+            ? payload.permissions.filter((p): p is Permission =>
+                COMMUNITY_PLUGIN_PERMISSIONS.includes(p as Permission),
+              )
+            : [],
+        )
         setLibs(payload.libs)
         setEmbedText(payload.embedDomains.join(', '))
         setCode(payload.code)
@@ -388,6 +398,7 @@ export function PluginEditModal({
             description: description.trim() || name.trim(),
             version: version.trim() || undefined,
             surfaceKinds,
+            permissions,
             libs,
             embedDomains,
             configSchema: parsedSchema,
@@ -465,6 +476,7 @@ export function PluginEditModal({
           description: description.trim() || name.trim(),
           version: version.trim() || undefined,
           surfaceKinds,
+          permissions,
           libs,
           embedDomains,
           configSchema: parsedSchema,
@@ -690,6 +702,30 @@ export function PluginEditModal({
                           onChange={() => toggleSurface(opt.key)}
                         />
                         {opt.label}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="hc-pedit-surfaces">
+                  <span className="hc-hint" style={{ fontSize: 12 }}>
+                    插件权限
+                  </span>
+                  <div className="hc-pedit-checks">
+                    {COMMUNITY_PLUGIN_PERMISSIONS.map((perm) => (
+                      <label key={perm} className="hc-checkbox">
+                        <input
+                          type="checkbox"
+                          checked={permissions.includes(perm)}
+                          onChange={() =>
+                            setPermissions((prev) =>
+                              prev.includes(perm)
+                                ? prev.filter((item) => item !== perm)
+                                : [...prev, perm],
+                            )
+                          }
+                        />
+                        {PLUGIN_PERMISSION_LABELS[perm]}
                       </label>
                     ))}
                   </div>

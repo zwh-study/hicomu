@@ -10,17 +10,19 @@ interface Announcement {
 }
 
 const DISMISS_PREFIX = 'hicomu-announcement-dismissed:'
-const RESTART_COUNTDOWN_SECONDS = 10
+const RESTART_RELOAD_SECONDS = 10
 
 /**
- * Site-wide announcement popup + default 10s restart countdown notice.
+ * Site-wide announcement popup + default 10s deploy/restart countdown notice.
  * Lives inside the shell's `--hc-*` variables, so the card follows the current
  * community theme (and personal dark mode) without its own palette.
  */
 export function SiteAnnouncement({ paused = false }: { paused?: boolean }) {
   const [announcement, setAnnouncement] = useState<Announcement | null>(null)
   const [open, setOpen] = useState(false)
-  const [restartCountdown, setRestartCountdown] = useState<number | null>(null)
+  const [preRestartSeconds, setPreRestartSeconds] = useState<number | null>(null)
+  const [preRestartDismissed, setPreRestartDismissed] = useState(false)
+  const [reloadCountdown, setReloadCountdown] = useState<number | null>(null)
   const initialBootIdRef = useRef<string | null>(null)
   const restartNotifiedBootRef = useRef<string | null>(null)
 
@@ -37,6 +39,7 @@ export function SiteAnnouncement({ paused = false }: { paused?: boolean }) {
         const data = (await res.json().catch(() => null)) as {
           announcement?: unknown
           bootId?: unknown
+          restartInSeconds?: unknown
         } | null
         if (!alive) return
 
@@ -48,9 +51,18 @@ export function SiteAnnouncement({ paused = false }: { paused?: boolean }) {
             restartNotifiedBootRef.current !== data.bootId
           ) {
             restartNotifiedBootRef.current = data.bootId
-            setRestartCountdown(RESTART_COUNTDOWN_SECONDS)
+            setPreRestartSeconds(null)
+            setPreRestartDismissed(false)
+            setReloadCountdown(RESTART_RELOAD_SECONDS)
             return
           }
+        }
+
+        if (typeof data?.restartInSeconds === 'number') {
+          setPreRestartSeconds(data.restartInSeconds)
+        } else {
+          setPreRestartSeconds(null)
+          setPreRestartDismissed(false)
         }
 
         const item = data?.announcement as Announcement | null | undefined
@@ -68,7 +80,7 @@ export function SiteAnnouncement({ paused = false }: { paused?: boolean }) {
       }
     }
     void fetchAnnouncement()
-    const timer = window.setInterval(fetchAnnouncement, 10_000)
+    const timer = window.setInterval(fetchAnnouncement, 3_000)
     const onVisibility = () => {
       if (document.visibilityState === 'visible') void fetchAnnouncement()
     }
@@ -81,25 +93,75 @@ export function SiteAnnouncement({ paused = false }: { paused?: boolean }) {
   }, [paused])
 
   useEffect(() => {
-    if (restartCountdown === null) return
-    if (restartCountdown <= 0) {
+    if (preRestartSeconds === null || preRestartSeconds <= 0) return
+    const timer = window.setTimeout(() => {
+      setPreRestartSeconds((prev) => (prev === null || prev <= 0 ? prev : prev - 1))
+    }, 1000)
+    return () => window.clearTimeout(timer)
+  }, [preRestartSeconds])
+
+  useEffect(() => {
+    if (reloadCountdown === null) return
+    if (reloadCountdown <= 0) {
       window.location.reload()
       return
     }
     const timer = window.setTimeout(() => {
-      setRestartCountdown((prev) => (prev === null ? null : prev - 1))
+      setReloadCountdown((prev) => (prev === null ? null : prev - 1))
     }, 1000)
     return () => window.clearTimeout(timer)
-  }, [restartCountdown])
+  }, [reloadCountdown])
 
   if (paused) return null
 
-  if (restartCountdown !== null) {
+  if (preRestartSeconds !== null && !preRestartDismissed) {
+    return (
+      <div className="hc-ann-mask" onClick={() => setPreRestartDismissed(true)}>
+        <div
+          className="hc-ann-card"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="hc-ann-pre-restart-title"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <header className="hc-ann-head">
+            <span className="hc-ann-kicker">站点公告 · 即将重启</span>
+            <button
+              type="button"
+              className="hc-ann-close"
+              onClick={() => setPreRestartDismissed(true)}
+              aria-label="关闭提醒"
+            >
+              ×
+            </button>
+          </header>
+          <h2 id="hc-ann-pre-restart-title" className="hc-ann-title">
+            {preRestartSeconds > 0 ? `站点将在 ${preRestartSeconds} 秒后重启更新` : '站点正在重启更新…'}
+          </h2>
+          <p className="hc-ann-body">
+            {preRestartSeconds > 0
+              ? `系统即将执行更新部署（倒计时 ${preRestartSeconds} 秒），请及时保存正在编辑的内容。`
+              : '站点正在重新启动，完成后将自动提示刷新页面。'}
+          </p>
+          <footer className="hc-ann-foot">
+            <span className="hc-hint" style={{ margin: 0 }}>
+              {preRestartSeconds > 0 ? `倒计时 ${preRestartSeconds}s` : '重启中'}
+            </span>
+            <button type="button" className="hc-button" onClick={() => setPreRestartDismissed(true)}>
+              知道了
+            </button>
+          </footer>
+        </div>
+      </div>
+    )
+  }
+
+  if (reloadCountdown !== null) {
     function dismissRestart() {
       if (restartNotifiedBootRef.current) {
         initialBootIdRef.current = restartNotifiedBootRef.current
       }
-      setRestartCountdown(null)
+      setReloadCountdown(null)
     }
 
     return (
@@ -112,7 +174,7 @@ export function SiteAnnouncement({ paused = false }: { paused?: boolean }) {
           onClick={(event) => event.stopPropagation()}
         >
           <header className="hc-ann-head">
-            <span className="hc-ann-kicker">站点公告 · 重启提醒</span>
+            <span className="hc-ann-kicker">站点公告 · 重启完成</span>
             <button type="button" className="hc-ann-close" onClick={dismissRestart} aria-label="关闭提醒">
               ×
             </button>
@@ -121,14 +183,14 @@ export function SiteAnnouncement({ paused = false }: { paused?: boolean }) {
             站点服务已重启
           </h2>
           <p className="hc-ann-body">
-            站点刚刚完成重启更新，为确保页面与功能正常使用，将在 {restartCountdown} 秒后自动刷新页面。
+            站点刚刚完成重启更新，为确保页面与功能正常使用，将在 {reloadCountdown} 秒后自动刷新页面。
           </p>
           <footer className="hc-ann-foot">
             <button type="button" className="hc-text-button" onClick={dismissRestart}>
               稍后手动刷新
             </button>
             <button type="button" className="hc-button" onClick={() => window.location.reload()}>
-              立即刷新 ({restartCountdown}s)
+              立即刷新 ({reloadCountdown}s)
             </button>
           </footer>
         </div>

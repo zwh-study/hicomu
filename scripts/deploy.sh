@@ -27,6 +27,7 @@ PORT="${PORT:-3000}"
 BRANCH="${BRANCH:-main}"
 LOG="${LOG:-/tmp/hicomu-server.log}"
 PID_FILE="${PID_FILE:-/tmp/hicomu.pid}"
+RESTART_WAIT="${RESTART_WAIT:-10}"
 
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
@@ -119,6 +120,28 @@ if [ ! -d node_modules ] || { [ -n "${BEFORE:-}" ] && [ -n "${AFTER:-}" ] && ! g
   say "安装依赖（npm ci）"
   npm ci --no-audit --no-fund
   ok "依赖已安装"
+fi
+
+# ── 2.5 通知在线用户 10 秒后重启 ──────────────────────────────────────
+OLD_PID="$(port_pid)"
+if [ -n "${OLD_PID}" ] && [ "${RESTART_WAIT}" -gt 0 ] 2>/dev/null && command -v curl >/dev/null 2>&1; then
+  DEPLOY_TOKEN="$(node -e "
+    const fs = require('fs'), crypto = require('crypto');
+    let secret = process.env.SESSION_SECRET || '';
+    if (!secret && fs.existsSync('.env.local')) {
+      const m = fs.readFileSync('.env.local', 'utf8').match(/^SESSION_SECRET=(.*)$/m);
+      if (m) secret = m[1].trim().replace(/^['\"]|['\"]$/g, '');
+    }
+    if (secret) console.log(crypto.createHmac('sha256', secret).update('deploy:restart').digest('hex'));
+  " 2>/dev/null || true)"
+  if [ -n "${DEPLOY_TOKEN}" ] && curl -fsS -X POST "http://127.0.0.1:${PORT}/api/announcement" \
+      -H "content-type: application/json" \
+      -H "x-deploy-token: ${DEPLOY_TOKEN}" \
+      -d "{\"seconds\":${RESTART_WAIT}}" >/dev/null 2>&1; then
+    say "已向在线用户发送默认重启公告（等待 ${RESTART_WAIT} 秒倒计时）"
+    sleep "${RESTART_WAIT}"
+    ok "倒计时结束"
+  fi
 fi
 
 # ── 3. 停服 ───────────────────────────────────────────────────────────

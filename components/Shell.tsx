@@ -113,6 +113,7 @@ export function Shell({
   const [creatorMode, setCreatorMode] = useState(false)
   const [creatorOpen, setCreatorOpen] = useState(false)
   const [creatorBusy, setCreatorBusy] = useState(false)
+  const [spaceCreatorOpen, setSpaceCreatorOpen] = useState(true)
   const [creatorFocus, setCreatorFocus] = useState<{ id: string; name: string } | null>(null)
   const [toneVeil, setToneVeil] = useState<{
     dir: 'dark-to-light' | 'light-to-dark'
@@ -161,7 +162,20 @@ export function Shell({
     }
   }, [personalDocks])
 
+  useEffect(() => {
+    const onState = (e: Event) => {
+      const detail = (e as CustomEvent<{ open?: boolean }>).detail
+      if (typeof detail?.open === 'boolean') setSpaceCreatorOpen(detail.open)
+    }
+    window.addEventListener('hicomu:space-creator-state', onState)
+    return () => window.removeEventListener('hicomu:space-creator-state', onState)
+  }, [])
+
   function toggleCreatorMode() {
+    if (inLayoutStudio) {
+      window.dispatchEvent(new CustomEvent('hicomu:toggle-space-creator'))
+      return
+    }
     if (creatorMode && !creatorOpen) {
       setCreatorOpen(true)
       return
@@ -266,6 +280,7 @@ export function Shell({
     : null
   const switchSpace = current ?? selected
   const isExplore = pathname === '/explore' || pathname.startsWith('/explore/')
+  const inLayoutStudio = /^\/(?:c\/[^/]+|h\/[^/]+|explore)\/settings\/layout(?:\/|$)/.test(pathname || '')
   const styleSpace = isExplore && exploreSpace ? exploreSpace : switchSpace
 
   // Entering a community confirms it: persist it so the theme follows on the personal
@@ -395,9 +410,9 @@ export function Shell({
               <div className="hc-topbar-right">
                 <button
                   type="button"
-                  className={`hc-creator-toggle${creatorMode ? ' hc-creator-toggle-active' : ''}`}
+                  className={`hc-creator-toggle${(inLayoutStudio ? spaceCreatorOpen : creatorMode) ? ' hc-creator-toggle-active' : ''}`}
                   onClick={toggleCreatorMode}
-                  title="开启 AI 创作助手，装扮当前空间或生成小组件"
+                  title="开启或关闭 AI 创作模式"
                 >
                   {creatorBusy && (!creatorMode || !creatorOpen) ? (
                     <span className="hc-aibar-dot" aria-hidden="true" style={{ marginRight: 5 }} />
@@ -490,7 +505,7 @@ export function Shell({
           })}
         </div>
       ) : null}
-      {user ? (
+      {user && !inLayoutStudio ? (
         <GlobalCreatorDialog
           active={creatorMode}
           open={creatorOpen}

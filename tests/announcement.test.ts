@@ -10,7 +10,8 @@ import {
 } from '../lib/announcement'
 import { createUser } from '../lib/users'
 import { signSession } from '../lib/auth'
-import { GET as getAnnouncementRoute } from '../app/api/announcement/route'
+import { expectedDeployToken } from '../lib/boot'
+import { GET as getAnnouncementRoute, POST as postAnnouncementRoute } from '../app/api/announcement/route'
 
 let dir: string
 
@@ -97,5 +98,27 @@ describe('site announcement', () => {
       announcement: { title: '仅注册可见公告', body: '欢迎注册用户', enabled: true },
       bootId: guestJson.bootId,
     })
+
+    // deploy.sh triggers a 10s pre-restart countdown notice via x-deploy-token
+    const triggerRes = await postAnnouncementRoute(
+      new Request('http://localhost/api/announcement', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-deploy-token': expectedDeployToken(),
+        },
+        body: JSON.stringify({ seconds: 10 }),
+      }),
+    )
+    expect(triggerRes.status).toBe(200)
+    const afterTrigger = (await (
+      await getAnnouncementRoute(
+        new Request('http://localhost/api/announcement', {
+          headers: { cookie: `hicomu_session=${token}` },
+        }),
+      )
+    ).json()) as { restartInSeconds: number | null }
+    expect(afterTrigger.restartInSeconds).toBeGreaterThan(0)
+    expect(afterTrigger.restartInSeconds).toBeLessThanOrEqual(10)
   })
 })

@@ -1,8 +1,10 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { AI_PROVIDER_PRESETS, findAiPreset } from '@/lib/ai-presets'
 import type { PortalConfig } from '@/lib/types'
+import { PluginEditModal } from './PluginEditModal'
 import type { SerializedPluginRuntime } from './SpacePluginLayers'
 
 interface StoredAiSettings {
@@ -109,14 +111,15 @@ function readSpaceMessages(spaceId: string): SpaceCreatorMessage[] {
 }
 
 /**
- * Space layout studio creator bar.
- * Shares the same multi-turn creator dialog experience as `GlobalCreatorDialog`,
- * adapted to the wide studio bottom container so entering layout studio puts the
- * user directly in creation mode for this space.
+ * Space layout studio bottom AI bar.
+ * Keeps the slim fixed-bottom pill bar style while embedding full Creator Dialog
+ * capabilities (multi-turn history, starters, nextSteps, patchCount, continue-editing,
+ * source code modal, undo, and model config) directly in an expandable drawer above it.
  */
 export function SpaceAiBar({
   spaceId,
   spaceName,
+  isSiteAdmin = false,
   focusedPluginId,
   focusedPluginName,
   onFocusPlugin,
@@ -127,6 +130,7 @@ export function SpaceAiBar({
 }: {
   spaceId: string
   spaceName?: string
+  isSiteAdmin?: boolean
   focusedPluginId?: string
   focusedPluginName?: string
   onFocusPlugin?: (pluginId: string | undefined) => void
@@ -135,11 +139,22 @@ export function SpaceAiBar({
   onUndo: () => void
   onApplied: (payload: SpaceAiAppliedPayload) => void
 }) {
+  const router = useRouter()
   const [settings, setSettings] = useState<StoredAiSettings>(() =>
     readSettings(siteAiDefault.configured),
   )
-  const [panelOpen, setPanelOpen] = useState(false)
+  const [barVisible, setBarVisible] = useState(true)
+  const [panelOpen, setPanelOpen] = useState(true)
   const [configOpen, setConfigOpen] = useState(false)
+  const [mcpOpen, setMcpOpen] = useState(false)
+  const [mcpTab, setMcpTab] = useState<'json' | 'cli' | 'prompt'>('json')
+  const [mcpTokens, setMcpTokens] = useState<
+    Array<{ id: string; name: string; prefix: string; lastUsedAt: number | null }>
+  >([])
+  const [mcpToken, setMcpToken] = useState('')
+  const [mcpBusy, setMcpBusy] = useState(false)
+  const [mcpCopied, setMcpCopied] = useState('')
+  const [editingPluginId, setEditingPluginId] = useState<string | null>(null)
   const [input, setInput] = useState('')
   const [messages, setMessages] = useState<SpaceCreatorMessage[]>(() => readSpaceMessages(spaceId))
   const [busy, setBusy] = useState(false)
@@ -177,6 +192,22 @@ export function SpaceAiBar({
     const el = listRef.current
     if (el) el.scrollTop = el.scrollHeight
   }, [panelOpen, messages, statusText])
+
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('hicomu:space-creator-state', { detail: { open: barVisible } }))
+  }, [barVisible])
+
+  useEffect(() => {
+    function onToggle() {
+      setBarVisible((prev) => {
+        const next = !prev
+        if (next) setPanelOpen(true)
+        return next
+      })
+    }
+    window.addEventListener('hicomu:toggle-space-creator', onToggle)
+    return () => window.removeEventListener('hicomu:toggle-space-creator', onToggle)
+  }, [])
 
   useEffect(() => {
     return () => {
@@ -234,6 +265,106 @@ export function SpaceAiBar({
     abortRef.current = null
     setBusy(false)
     setStatusText('')
+  }
+
+  async function loadMcpTokens() {
+    try {
+      const res = await fetch('/api/me/tokens')
+      if (!res.ok) return
+      const data = (await res.json().catch(() => null)) as {
+        tokens?: Array<{ id: string; name: string; prefix: string; lastUsedAt: number | null }>
+      } | null
+      if (Array.isArray(data?.tokens)) setMcpTokens(data.tokens)
+    } catch {
+      // Ignore network errors.
+    }
+  }
+
+  async function mintMcpToken() {
+    if (mcpBusy) return
+    setMcpBusy(true)
+    setErrorText('')
+    try {
+      const res = await fetch('/api/me/tokens', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: `Antigravity MCP (${new Date().toLocaleDateString()})` }),
+      })
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean
+        token?: string
+        message?: string
+      } | null
+      if (!res.ok || !data?.ok || !data.token) {
+        setErrorText(data?.message || '生成绑定令牌失败')
+        return
+      }
+      setMcpToken(data.token)
+      await loadMcpTokens()
+    } catch {
+      setErrorText('网络异常，无法生成令牌')
+    } finally {
+      setMcpBusy(false)
+    }
+  }
+
+  async function revokeMcpToken(id: string) {
+    try {
+      const res = await fetch(`/api/me/tokens?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
+      if (res.ok) await loadMcpTokens()
+    } catch {
+      // Ignore errors.
+    }
+  }
+
+  function mcpEndpointUrl(): string {
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000'
+    return `${origin}/api/mcp`
+  }
+
+  function currentMcpSnippet(): string {
+    const url = mcpEndpointUrl()
+    const tok = mcpToken || (mcpTab === 'cli' ? '<你的令牌>' : '<点击上方生成绑定令牌>')
+    if (mcpTab === 'cli') {
+      return [
+        '# Claude Code 一键绑定：',
+        `claude mcp add --transport http hicomu "${url}" --header "Authorization: Bearer ${tok}"`,
+        '',
+        '# Codex / 其他支持远程 HTTP MCP 的 CLI：',
+        `# URL: ${url}`,
+        `# Header: Authorization: Bearer ${tok}`,
+      ].join('\n')
+    }
+    if (mcpTab === 'prompt') {
+      return [
+        '请帮我写一个可以在 HiComu 中直接运行的单文件 HTML 插件（包含 <!doctype html>、<style> 和 <script>）。',
+        '要求：',
+        '1. 不使用外部 CDN，所有样式和逻辑写在同一份 HTML 内。',
+        '2. 界面适配宿主变量：var(--hc-text), var(--hc-surface), var(--hc-border), var(--hc-primary), var(--hc-radius)。',
+        '3. 可使用宿主 SDK（window.hic，均为异步 Promise）：',
+        '   - hic.me.get() / hic.space.get()',
+        '   - hic.store.get(key) / hic.store.set(key, stringValue)',
+        '   - hic.content.list({ limit }) / hic.content.create({ title, body, anonymous })',
+        '   - hic.config.get() / hic.config.onChange(cb)',
+        '4. 我想做的插件需求是：',
+        '（在这里写下你的想法，写完把整段 HTML 复制回 HiComu「公共插件库 -> 新建插件」粘贴即可）',
+      ].join('\n')
+    }
+    return JSON.stringify(
+      { mcpServers: { hicomu: { url, headers: { Authorization: `Bearer ${tok}` } } } },
+      null,
+      2,
+    )
+  }
+
+  async function copyMcpConfig() {
+    try {
+      await navigator.clipboard.writeText(currentMcpSnippet())
+      setMcpCopied('已复制到剪贴板')
+      window.setTimeout(() => setMcpCopied(''), 3000)
+    } catch {
+      setMcpCopied('请手动选中下方内容复制')
+    }
   }
 
   async function sendPrompt(promptText: string) {
@@ -369,86 +500,281 @@ export function SpaceAiBar({
     }
   }
 
+  if (!barVisible) {
+    return editingPluginId ? (
+      <PluginEditModal
+        pluginId={editingPluginId}
+        defaultSpaceId={spaceId}
+        isSiteAdmin={isSiteAdmin}
+        onClose={() => setEditingPluginId(null)}
+        onSaved={() => router.refresh()}
+      />
+    ) : null
+  }
+
   return (
-    <div className="hc-aibar-anchor">
-      {!panelOpen && busy && statusText ? (
-        <div className="hc-aibar-toast hc-aibar-toast-live" role="status">
-          <span className="hc-aibar-dot" aria-hidden="true" />
-          <span>{statusText}</span>
-        </div>
-      ) : !panelOpen && errorText ? (
-        <div className="hc-aibar-toast hc-aibar-toast-err" role="alert">
-          <span>{errorText}</span>
-          <button type="button" className="hc-aibar-dismiss" onClick={() => setErrorText('')}>
-            关闭
-          </button>
-        </div>
-      ) : !panelOpen && noticeText ? (
-        <div className="hc-aibar-toast hc-aibar-toast-ok" role="status">
-          <span>{noticeText}</span>
-        </div>
-      ) : null}
-
-      <section className="hc-card hc-aibar-panel" aria-label="空间创作对话">
-        <header className="hc-creator-head">
-          <div className="hc-creator-title">
-            <span className="hc-creator-badge">✦ 创作对话</span>
-            <span className="hc-hint" style={{ margin: 0 }}>
-              {spaceName ? `目标：${spaceName}` : '当前空间'}
-            </span>
+    <>
+      <div className="hc-aibar-anchor">
+        {/* Subtle floating status / feedback pill directly above the bar */}
+        {!panelOpen && busy && statusText ? (
+          <div className="hc-aibar-toast hc-aibar-toast-live" role="status">
+            <span className="hc-aibar-dot" aria-hidden="true" />
+            <span>{statusText}</span>
           </div>
-          <div className="hc-creator-head-actions">
-            {canUndo && !busy ? (
-              <button type="button" className="hc-text-button" onClick={onUndo} title="撤销上一步改动">
-                撤销
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className={`hc-text-button${configOpen ? ' hc-creator-btn-active' : ''}`}
-              onClick={() => setConfigOpen((v) => !v)}
-            >
-              模型
-            </button>
-            {messages.length > 0 ? (
-              <button
-                type="button"
-                className="hc-text-button"
-                onClick={() => setMessages([])}
-                disabled={busy}
-              >
-                清空
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="hc-text-button"
-              onClick={() => setPanelOpen((v) => !v)}
-            >
-              {panelOpen ? '收起对话' : `展开对话${messages.length > 0 ? ` (${messages.length})` : ''}`}
+        ) : !panelOpen && errorText ? (
+          <div className="hc-aibar-toast hc-aibar-toast-err" role="alert">
+            <span>{errorText}</span>
+            <button type="button" className="hc-aibar-dismiss" onClick={() => setErrorText('')}>
+              关闭
             </button>
           </div>
-        </header>
-
-        {focusedPluginId ? (
-          <div className="hc-creator-focus">
-            <span>
-              正在修改插件：<strong>{focusedPluginName || focusedPluginId}</strong>
-            </span>
-            {onFocusPlugin ? (
-              <button
-                type="button"
-                className="hc-text-button"
-                onClick={() => onFocusPlugin(undefined)}
-              >
-                退出聚焦
-              </button>
-            ) : null}
+        ) : !panelOpen && noticeText ? (
+          <div className="hc-aibar-toast hc-aibar-toast-ok" role="status">
+            <span>{noticeText}</span>
           </div>
         ) : null}
 
+        {/* Expandable Creator Conversation Drawer */}
+        {panelOpen ? (
+          <div className="hc-aibar-popover" role="region" aria-label="创作对话记录">
+            <div className="hc-aibar-popover-head">
+              <div className="hc-creator-title">
+                <span className="hc-creator-badge">✦ 创作对话</span>
+                <span className="hc-hint" style={{ margin: 0 }}>
+                  {spaceName ? `目标：${spaceName}` : '当前空间'}
+                </span>
+              </div>
+              <div className="hc-creator-head-actions">
+                <button
+                  type="button"
+                  className="hc-text-button"
+                  disabled={busy}
+                  onClick={() => {
+                    setMessages([])
+                    onFocusPlugin?.(undefined)
+                    setErrorText('')
+                  }}
+                >
+                  新对话
+                </button>
+                <button
+                  type="button"
+                  className={`hc-text-button${mcpOpen ? ' hc-creator-btn-active' : ''}`}
+                  onClick={() => {
+                    const next = !mcpOpen
+                    setMcpOpen(next)
+                    if (next) {
+                      setConfigOpen(false)
+                      void loadMcpTokens()
+                    }
+                  }}
+                  title="生成 Antigravity / Claude Code 等外部 IDE 的 MCP 连接配置"
+                >
+                  MCP 绑定
+                </button>
+                <button
+                  type="button"
+                  className="hc-text-button"
+                  onClick={() => {
+                    setPanelOpen(false)
+                    setMcpOpen(false)
+                  }}
+                >
+                  关闭
+                </button>
+              </div>
+            </div>
+
+            {mcpOpen ? (
+              <div className="hc-creator-config">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <strong style={{ fontSize: 12.5 }}>外部 AI 工具连接（免装本地脚本）</strong>
+                  <button
+                    type="button"
+                    className="hc-button hc-button-sm"
+                    disabled={mcpBusy}
+                    onClick={() => void mintMcpToken()}
+                  >
+                    {mcpBusy ? '生成中…' : mcpToken ? '重新生成令牌' : '生成绑定令牌'}
+                  </button>
+                </div>
+                <div className="hc-creator-targets">
+                  <button
+                    type="button"
+                    className={`hc-layer-pill${mcpTab === 'json' ? ' hc-layer-pill-active' : ''}`}
+                    onClick={() => setMcpTab('json')}
+                  >
+                    Antigravity / Trae / Cursor
+                  </button>
+                  <button
+                    type="button"
+                    className={`hc-layer-pill${mcpTab === 'cli' ? ' hc-layer-pill-active' : ''}`}
+                    onClick={() => setMcpTab('cli')}
+                  >
+                    Claude / Codex
+                  </button>
+                  <button
+                    type="button"
+                    className={`hc-layer-pill${mcpTab === 'prompt' ? ' hc-layer-pill-active' : ''}`}
+                    onClick={() => setMcpTab('prompt')}
+                  >
+                    DeepSeek / WorkBuddy / 网页 AI
+                  </button>
+                </div>
+                <p className="hc-hint" style={{ margin: 0, fontSize: 11.5 }}>
+                  {mcpTab === 'prompt'
+                    ? '如果使用的工具不支持远程 MCP，直接复制这段提示词发给任意 AI，拿到 HTML 后到「公共插件库 -> 新建插件」粘贴即可。'
+                    : '无需下载任何代码仓库！先点右上角生成令牌，再把下方配置/命令粘贴到对应 AI 工具的 MCP 设置里即可直连。'}
+                </p>
+                <pre className="hc-creator-mcp-code">{currentMcpSnippet()}</pre>
+                <div className="hc-aibar-popover-foot">
+                  <button type="button" className="hc-text-button" onClick={() => void copyMcpConfig()}>
+                    {mcpTab === 'prompt' ? '复制开发提示词' : '一键复制'}
+                  </button>
+                  {mcpCopied ? <span className="hc-hint" style={{ margin: 0 }}>{mcpCopied}</span> : null}
+                </div>
+                {mcpTokens.length > 0 ? (
+                  <div className="hc-creator-mcp-tokens">
+                    <span className="hc-hint" style={{ margin: 0, fontSize: 11 }}>
+                      已签发令牌（{mcpTokens.length}）：
+                    </span>
+                    {mcpTokens.slice(0, 4).map((t) => (
+                      <div key={t.id} className="hc-creator-mcp-token-row">
+                        <span>
+                          {t.name} (<code>{t.prefix}…</code>)
+                        </span>
+                        <button
+                          type="button"
+                          className="hc-text-button"
+                          onClick={() => void revokeMcpToken(t.id)}
+                        >
+                          吊销
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {focusedPluginId ? (
+              <div className="hc-creator-focus">
+                <span>
+                  正在修改插件：<strong>{focusedPluginName || focusedPluginId}</strong>
+                </span>
+                {onFocusPlugin ? (
+                  <button
+                    type="button"
+                    className="hc-text-button"
+                    onClick={() => onFocusPlugin(undefined)}
+                  >
+                    退出聚焦
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+
+            <div className="hc-creator-messages" ref={listRef}>
+              {messages.length === 0 ? (
+                <div className="hc-creator-empty">
+                  <p className="hc-hint" style={{ margin: 0 }}>
+                    {`正在对「${spaceName || '当前空间'}」进行实时装扮与插件创作，对话结果将直接应用到画布。`}
+                  </p>
+                  <div className="hc-creator-starters">
+                    {SPACE_STARTERS.map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        className="hc-creator-starter"
+                        onClick={() => void sendPrompt(s)}
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                messages.map((m) => (
+                  <div key={m.id} className={`hc-creator-msg hc-creator-msg-${m.role}`}>
+                    <div className="hc-creator-bubble">
+                      {m.patchCount && m.patchCount > 0 ? (
+                        <span className="hc-hint" style={{ display: 'block', marginBottom: 4, fontSize: 11 }}>
+                          ✦ 局部精确修补 {m.patchCount} 处（未重写整份代码）
+                        </span>
+                      ) : null}
+                      {m.content}
+                    </div>
+                    {m.touchedPlugins && m.touchedPlugins.length > 0 ? (
+                      <div className="hc-creator-msg-actions">
+                        {m.touchedPlugins.map((tp) => (
+                          <div key={tp.id} className="hc-creator-plugin-chip">
+                            <span>{tp.name}</span>
+                            {onFocusPlugin ? (
+                              <button
+                                type="button"
+                                className="hc-text-button"
+                                onClick={() => onFocusPlugin(tp.id)}
+                              >
+                                继续改
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              className="hc-text-button"
+                              onClick={() => setEditingPluginId(tp.id)}
+                            >
+                              源码
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                    {m.nextSteps && m.nextSteps.length > 0 ? (
+                      <div className="hc-creator-next-steps">
+                        {m.nextSteps.map((step) => (
+                          <button
+                            key={step}
+                            type="button"
+                            className="hc-layer-pill"
+                            disabled={busy}
+                            onClick={() => void sendPrompt(step)}
+                          >
+                            {step}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                ))
+              )}
+              {busy && statusText ? (
+                <div className="hc-creator-status">
+                  <span className="hc-aibar-dot" aria-hidden="true" />
+                  <span>{statusText}</span>
+                </div>
+              ) : null}
+              {errorText ? (
+                <div className="hc-creator-error">
+                  <span>{errorText}</span>
+                  <button type="button" className="hc-text-button" onClick={() => setErrorText('')}>
+                    关闭
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        {/* Clean Model Config Popover */}
         {configOpen ? (
-          <div className="hc-creator-config" role="dialog" aria-label="AI 模型配置">
+          <div className="hc-aibar-popover" role="dialog" aria-label="AI 模型配置">
+            <div className="hc-aibar-popover-head">
+              <strong>模型设置</strong>
+              <button type="button" className="hc-text-button" onClick={() => setConfigOpen(false)}>
+                完成
+              </button>
+            </div>
+
             {siteAiDefault.configured ? (
               <label className="hc-checkbox">
                 <input
@@ -545,131 +871,77 @@ export function SpaceAiBar({
           </div>
         ) : null}
 
-        {panelOpen ? (
-          <div className="hc-creator-messages" ref={listRef}>
-            {messages.length === 0 ? (
-              <div className="hc-creator-empty">
-                <p className="hc-hint" style={{ margin: 0 }}>
-                  {`正在对「${spaceName || '当前空间'}」进行实时装扮与插件创作，对话结果将直接应用到画布。`}
-                </p>
-                <div className="hc-creator-starters">
-                  {SPACE_STARTERS.map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      className="hc-creator-starter"
-                      onClick={() => void sendPrompt(s)}
-                    >
-                      {s}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              messages.map((m) => (
-                <div key={m.id} className={`hc-creator-msg hc-creator-msg-${m.role}`}>
-                  <div className="hc-creator-bubble">
-                    {m.patchCount && m.patchCount > 0 ? (
-                      <span className="hc-hint" style={{ display: 'block', marginBottom: 4, fontSize: 11 }}>
-                        ✦ 局部精确修补 {m.patchCount} 处（未重写整份代码）
-                      </span>
-                    ) : null}
-                    {m.content}
-                  </div>
-                  {m.touchedPlugins && m.touchedPlugins.length > 0 ? (
-                    <div className="hc-creator-msg-actions">
-                      {m.touchedPlugins.map((tp) => (
-                        <div key={tp.id} className="hc-creator-plugin-chip">
-                          <span>{tp.name}</span>
-                          {onFocusPlugin ? (
-                            <button
-                              type="button"
-                              className="hc-text-button"
-                              onClick={() => onFocusPlugin(tp.id)}
-                            >
-                              继续改
-                            </button>
-                          ) : null}
-                        </div>
-                      ))}
-                    </div>
-                  ) : null}
-                  {m.nextSteps && m.nextSteps.length > 0 ? (
-                    <div className="hc-creator-next-steps">
-                      {m.nextSteps.map((step) => (
-                        <button
-                          key={step}
-                          type="button"
-                          className="hc-layer-pill"
-                          disabled={busy}
-                          onClick={() => void sendPrompt(step)}
-                        >
-                          {step}
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
-              ))
-            )}
-            {busy && statusText ? (
-              <div className="hc-creator-status">
-                <span className="hc-aibar-dot" aria-hidden="true" />
-                <span>{statusText}</span>
-              </div>
-            ) : null}
-            {errorText ? (
-              <div className="hc-creator-error">
-                <span>{errorText}</span>
-                <button type="button" className="hc-text-button" onClick={() => setErrorText('')}>
-                  关闭
-                </button>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-
+        {/* Minimalist Fixed Bottom Command Bar */}
         <form
-          className="hc-creator-form"
+          className="hc-aibar"
           onSubmit={(e) => {
             e.preventDefault()
             void sendPrompt(input)
           }}
         >
-          <textarea
-            className="hc-input hc-creator-textarea"
-            rows={3}
+          <input
+            className="hc-aibar-input"
+            type="text"
             disabled={busy}
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault()
-                void sendPrompt(input)
-              }
-            }}
             placeholder={
               focusedPluginId
-                ? `告诉 AI 如何修改「${focusedPluginName || focusedPluginId}」（Enter 发送，Shift+Enter 换行）`
-                : '描述你想如何装扮当前空间，或加个什么小部件（Enter 发送，Shift+Enter 换行）…'
+                ? `告诉 AI 如何修改「${focusedPluginName || focusedPluginId}」…`
+                : '告诉 AI 你想怎样改变这个页面（如：背景换成星空毛玻璃、加一个读书打卡卡片）'
             }
           />
-          <div className="hc-creator-form-foot">
-            <span className="hc-hint" style={{ margin: 0 }}>
-              Enter 发送 · Shift+Enter 换行
-            </span>
-            {busy ? (
-              <button type="button" className="hc-button hc-button-secondary" onClick={stopStreaming}>
-                停止
-              </button>
-            ) : (
-              <button type="submit" className="hc-button" disabled={!input.trim()}>
-                发送
-              </button>
-            )}
-          </div>
+
+          {canUndo && !busy ? (
+            <button
+              type="button"
+              className="hc-aibar-icon-btn"
+              onClick={onUndo}
+              title="撤销上一步改动"
+            >
+              撤销
+            </button>
+          ) : null}
+
+          <button
+            type="button"
+            className={`hc-aibar-icon-btn${panelOpen ? ' hc-aibar-icon-btn-active' : ''}`}
+            onClick={() => setPanelOpen((v) => !v)}
+            title="展开/收起创作对话记录与快捷灵感"
+          >
+            对话{messages.length > 0 ? ` (${messages.length})` : ''}
+          </button>
+
+          <button
+            type="button"
+            className={`hc-aibar-icon-btn${configOpen ? ' hc-aibar-icon-btn-active' : ''}`}
+            onClick={() => setConfigOpen((v) => !v)}
+            title="配置 AI 模型与 API Key"
+          >
+            模型
+          </button>
+
+          {busy ? (
+            <button type="button" className="hc-aibar-send hc-aibar-stop" onClick={stopStreaming}>
+              停止
+            </button>
+          ) : (
+            <button type="submit" className="hc-aibar-send" disabled={!input.trim()}>
+              应用
+            </button>
+          )}
         </form>
-      </section>
-    </div>
+      </div>
+
+      {editingPluginId ? (
+        <PluginEditModal
+          pluginId={editingPluginId}
+          defaultSpaceId={spaceId}
+          isSiteAdmin={isSiteAdmin}
+          onClose={() => setEditingPluginId(null)}
+          onSaved={() => router.refresh()}
+        />
+      ) : null}
+    </>
   )
 }

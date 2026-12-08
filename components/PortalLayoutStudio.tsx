@@ -1569,6 +1569,7 @@ export function PortalLayoutStudio({
       <SpaceAiBar
         spaceId={space.id}
         spaceName={space.name}
+        isSiteAdmin={false}
         focusedPluginId={focusedPluginId}
         focusedPluginName={
           focusedPluginId ? liveCustomPlugins.find((p) => p.id === focusedPluginId)?.name : undefined

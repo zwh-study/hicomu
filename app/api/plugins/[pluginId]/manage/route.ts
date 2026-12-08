@@ -169,6 +169,7 @@ export async function PATCH(
       description: typeof body.description === 'string' ? body.description : undefined,
       version: typeof body.version === 'string' ? body.version : undefined,
       surfaceKinds: surfaceKinds && surfaceKinds.length > 0 ? surfaceKinds : undefined,
+      permissions: body.permissions,
       libs: body.libs,
       embedDomains: body.embedDomains,
       configSchema: body.configSchema,
