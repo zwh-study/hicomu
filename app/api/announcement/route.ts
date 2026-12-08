@@ -2,14 +2,21 @@ import { apiError, assertSameOrigin, json } from '../../../lib/http'
 import { requireUserFromRequest, userFromRequest } from '../../../lib/session'
 import { isSiteAdmin } from '../../../lib/users'
 import { activeAnnouncement, saveAnnouncement } from '../../../lib/announcement'
+import { SERVER_BOOT_ID } from '../../../lib/boot'
 
 /** Only signed-in (registered) users see site announcements; guests get null. */
 export async function GET(request: Request) {
   const user = await userFromRequest(request)
   if (!user) {
-    return json({ announcement: null }, { headers: { 'Cache-Control': 'no-store' } })
+    return json(
+      { announcement: null, bootId: SERVER_BOOT_ID },
+      { headers: { 'Cache-Control': 'no-store' } },
+    )
   }
-  return json({ announcement: await activeAnnouncement() }, { headers: { 'Cache-Control': 'no-store' } })
+  return json(
+    { announcement: await activeAnnouncement(), bootId: SERVER_BOOT_ID },
+    { headers: { 'Cache-Control': 'no-store' } },
+  )
 }
 
 /** Only a site admin may publish or edit the announcement. */

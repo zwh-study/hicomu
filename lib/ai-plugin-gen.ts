@@ -46,6 +46,7 @@ export function buildHiComuSdkGuide(): string {
 - 默认禁止外部网络请求 (\`connect-src 'none'\`)，但可通过 \`embedDomains\` 放行音乐/媒体外链 iframe（如 ${DEFAULT_EMBED_DOMAINS.slice(0, 5).join(', ')}）。
 - 宿主会自动注入以下设计变量（支持明暗主题自动切换）：
   \`--hc-primary\`, \`--hc-primary-ink\`, \`--hc-primary-soft\`, \`--hc-primary-tint\`, \`--hc-bg\`, \`--hc-surface\`, \`--hc-surface-elevated\`, \`--hc-text\`, \`--hc-ink-2\`, \`--hc-ink-3\`, \`--hc-border\`, \`--hc-border-strong\`, \`--hc-radius\`。
+- **色彩对比度硬性要求**：正文必须使用 \`var(--hc-text)\` / \`var(--hc-ink-2)\`，避免文字颜色与 \`--hc-primary\`、\`--hc-bg\` 或 \`--hc-surface\` 相近重合导致看不清；在 \`--hc-primary\` 背景上只放高对比度反白文字。
 
 ## 2. 内置本地库 (\`libs\`)
 声明后宿主从本地直接注入，无需 CDN：
@@ -66,7 +67,7 @@ ${libsDoc}
 - \`hic.ui.fullscreen(enable?)\` → 切换或设置插件全屏展示（桌面端优先原生 Fullscreen API，移动端/iOS 自动降级全视口沉浸）
 - \`hic.ui.open(url)\` → 打开站内路径（如 \`/explore\`）或外部 \`https://\` 链接（需管理员授予 \`nav.external\` 权限；有该权限时 \`<a target="_blank">\` 也可直接跳出沙箱）
 - \`hic.store.get(key)\` / \`set(key, stringValue)\` / \`remove(key)\` / \`clear()\` / \`usage()\` → 空间内插件专属 KV 存储（5MB，值必须是字符串，对象请 JSON.stringify）
-- \`hic.content.list({ limit, before })\` / \`create({ title, body, anonymous })\` / \`update({ id, title, body })\` / \`delete(id)\` → 需 \`content.read\` / \`content.write\` 权限（若插件用于“家”且希望来访好友也能留言/匿名投稿，需额外声明 \`visitor.write\` 权限；同插件 \`home-widget\` 与 \`page\` 共享数据）
+- \`hic.content.list({ limit, before })\` / \`create({ title, body, anonymous })\` / \`update({ id, title, body })\` / \`delete(id)\` → 需 \`content.read\` / \`content.write\` 权限（若插件用于“家”或“浏览页/探索页”且希望来访用户也能留言/互动/投稿，需额外声明 \`visitor.write\` 权限；同插件 \`home-widget\` 与 \`page\` 共享数据）
 - \`hic.room.join()\` / \`leave()\` / \`setPresence(stateObj)\` / \`emit(eventType, payload)\` / \`onPresence((players) => ...)\` / \`onEvent((ev) => ...)\` → 轻量房间实时广播与多人同屏状态（每个玩家拥有独立状态槽不互相覆盖，适合实时弹幕、RPG 走位互动、协作白板）
 - \`hic.media.upload({ accept? })\` → 唤起宿主文件选择框上传图片（≤6MB）、音频（≤20MB）或 PDF（≤30MB）到当前空间媒体库并返回 \`{ url, fullUrl, bytes, name, mime }\`
 - \`hic.media.preview({ url, title?, mime? })\` → 在宿主层弹出原生 PDF 阅读器或高清图片预览浮层（带新窗口打开与下载按钮，仅限本站 \`/api/media/...\` 资源）

@@ -282,7 +282,9 @@ export function PortalLayoutStudio({
   const addOptions: AddOption[] = liveCatalog
     .filter(
       (plugin) =>
-        (plugin.id !== 'music' || !hasMusic) && (plugin.id !== 'explore' || !hasExplore),
+        (plugin.id !== 'music' || !hasMusic) &&
+        (plugin.id !== 'explore' || !hasExplore) &&
+        (!isCommunityPluginId(plugin.id) || installed.has(plugin.id)),
     )
     .map((plugin) => ({
       key: `${plugin.id}:${moduleModesFor(plugin.id)[0]}`,
@@ -417,6 +419,11 @@ export function PortalLayoutStudio({
 
     if (Object.keys(payload.runtimes).length > 0) {
       setLiveRuntimes((prev) => ({ ...prev, ...payload.runtimes }))
+    }
+
+    if (payload.touchedPluginIds.length > 0) {
+      setInstalled((prev) => new Set([...prev, ...payload.touchedPluginIds]))
+      setEnabled((prev) => new Set([...prev, ...payload.touchedPluginIds]))
     }
 
     if (payload.plugins.length > 0) {
@@ -822,7 +829,11 @@ export function PortalLayoutStudio({
           </div>
         ) : null}
         <p className="hc-hint">{saving ? '保存中…' : '改动会自动保存'}</p>
-        <Link className="hc-text-button" href="/plugins" style={{ alignSelf: 'flex-start', padding: '2px 0' }}>
+        <Link
+          className="hc-text-button"
+          href={`/plugins?spaceId=${encodeURIComponent(space.id)}`}
+          style={{ alignSelf: 'flex-start', padding: '2px 0' }}
+        >
           逛公共插件库 →
         </Link>
         {message ? (
@@ -1557,7 +1568,12 @@ export function PortalLayoutStudio({
 
       <SpaceAiBar
         spaceId={space.id}
+        spaceName={space.name}
         focusedPluginId={focusedPluginId}
+        focusedPluginName={
+          focusedPluginId ? liveCustomPlugins.find((p) => p.id === focusedPluginId)?.name : undefined
+        }
+        onFocusPlugin={setFocusedPluginId}
         siteAiDefault={siteAiDefault}
         canUndo={undoStack.length > 0}
         onUndo={handleUndo}

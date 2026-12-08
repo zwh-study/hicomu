@@ -1,7 +1,13 @@
 import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/session'
 import { getCommunityBySlug, getMembership, loadMembers, loadSpaces } from '@/lib/communities'
-import { listApprovedCommunityPluginEntries } from '@/lib/community-plugins'
+import {
+  currentApprovedVersion,
+  effectivePublishTier,
+  listCommunityPluginRecords,
+  manifestForVersion,
+} from '@/lib/community-plugins'
+import { isCommunityPluginId } from '@/lib/plugin-catalog'
 import { listInvites, listJoinRequests } from '@/lib/joins'
 import { joinPluginId, loadCommunityManifest } from '@/lib/plugins/host'
 import { listReports } from '@/lib/reports'
@@ -47,27 +53,39 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
     displayName: users.get(request.username)?.displayName ?? request.username,
   }))
 
-  // Community plugin library: approved, site-reviewed plugins that any community may
-  // install. Official plugins keep their existing module/join entry points.
-  const [entries, spaces] = await Promise.all([
-    listApprovedCommunityPluginEntries(),
+  // Show all community/personal/public plugins installed in this community so admins can
+  // enable, disable, upgrade, or uninstall them without loading the entire public catalog.
+  const [records, spaces] = await Promise.all([
+    listCommunityPluginRecords(),
     loadSpaces(),
   ])
+  const recordById = new Map(records.map((record) => [record.id, record] as const))
   const spaceNames = new Map(spaces.map((space) => [space.id, space.name] as const))
-  const pluginLibrary = entries.map(({ manifest: plugin, originSpaceId, authorUsername }) => {
-    const install = manifest.plugins.find((item) => item.id === plugin.id)
-    return {
-      id: plugin.id,
-      name: plugin.name,
-      description: plugin.description,
-      version: plugin.version,
-      authorName: users.get(authorUsername)?.displayName ?? authorUsername,
-      originName: spaceNames.get(originSpaceId) ?? '',
-      installed: Boolean(install),
-      enabled: install?.enabled ?? false,
-      installedVersion: install?.version ?? '',
-      updatable: Boolean(install) && install?.version !== plugin.version,
-    }
+  const pluginLibrary = manifest.plugins.flatMap((install) => {
+    if (!isCommunityPluginId(install.id)) return []
+    const record = recordById.get(install.id)
+    if (!record || record.delistedAt) return []
+    const tier = effectivePublishTier(record)
+    const publicOnly = tier === 'site' && record.originSpaceId !== community.id
+    const resolved = manifestForVersion(record, undefined, { publicOnly })
+    const latestVersion =
+      resolved?.version ?? currentApprovedVersion(record)?.version ?? install.version
+    const meta = resolved ?? record.manifest
+    return [
+      {
+        id: install.id,
+        name: meta.name,
+        description: meta.description,
+        version: latestVersion,
+        authorName: users.get(record.authorUsername)?.displayName ?? record.authorUsername,
+        originName: spaceNames.get(record.originSpaceId) ?? '',
+        tier,
+        installed: true,
+        enabled: install.enabled,
+        installedVersion: install.version,
+        updatable: install.version !== latestVersion,
+      },
+    ]
   })
 
   return (

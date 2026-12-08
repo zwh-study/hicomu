@@ -320,6 +320,7 @@ ${ctx.focusedPlugin.code.slice(0, 24000)}
 ${buildHiComuSdkGuide()}
 
 ## 当前页面实时状态
+- 当前空间主题配色 theme: ${JSON.stringify(ctx.space.theme)}
 - 当前皮肤 skin: ${JSON.stringify(ctx.portal.skin ?? null)}
 - 当前动态背景 backdrop: ${JSON.stringify(ctx.portal.backdrop ?? null)}
 - 当前浮层/彩蛋 overlays: ${JSON.stringify(ctx.portal.overlays ?? [])}
@@ -434,8 +435,9 @@ ${ctx.focusedPlugin.code.slice(0, 24000)}
 
 准则：
 1. 界面克制优雅，默认使用 \`var(--hc-*)\` 令牌自然融入页面，不要堆砌花哨无关装饰。
-2. 任何单文件插件代码必须高质量、零语法错误、无外部 CDN、且响应 \`hic.config.get()\` 和 \`hic.config.onChange\`。
-3. 如果用户只要求改外观（如背景色、渐变、毛玻璃、圆角、字体），优先用轻量秒生效的 \`update_skin\`，不要小题大做写 iframe。
+2. **文字与主题色对比度（非常重要）**：绝对避免字体颜色与当前空间主题色（\`theme.primary\` / \`theme.bg\` / \`theme.surface\`）或背景渐变相近/重合导致文字看不清！正文优先用 \`var(--hc-text)\`、\`var(--hc-ink-2)\`，卡片底用 \`var(--hc-surface)\`；切勿把 \`color: var(--hc-primary)\` 直接放在 \`background: var(--hc-primary)\` 上，也不要在同色系背景上使用低对比文字。若修改皮肤或 \`customVars\` / \`customVarsDark\`，务必保证深底浅字、浅底深字。
+3. 任何单文件插件代码必须高质量、零语法错误、无外部 CDN、且响应 \`hic.config.get()\` 和 \`hic.config.onChange\`。
+4. 如果用户只要求改外观（如背景色、渐变、毛玻璃、圆角、字体），优先用轻量秒生效的 \`update_skin\`，不要小题大做写 iframe。
 4. 遇到较大项目（如游戏、复杂应用）时，先做精简可运行的核心骨架，并在 JSON 顶层可选附带 \`"nextSteps": ["+ 扩展功能1", "+ 扩展功能2"]\`，方便用户分步叠加。`
 }
 

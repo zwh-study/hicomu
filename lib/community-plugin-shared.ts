@@ -70,7 +70,7 @@ export const PLUGIN_PERMISSION_LABELS: Record<string, string> = {
   'friends.read': '读取我的私友列表',
   'chat.send': '在群聊发送消息（需确认）',
   'dm.send': '向私友/成员发私信（需确认）',
-  'visitor.write': '允许家访客写入互动/留言',
+  'visitor.write': '允许访客写入互动/留言（家 / 浏览页）',
   'nav.external': '允许打开外部链接与站内跳转（仅管理员可授予）',
 }
 

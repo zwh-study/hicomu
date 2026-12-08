@@ -130,19 +130,19 @@ function errorMessage(error: unknown): string {
   return '操作失败'
 }
 
-function requireSpaceWriter(context: PluginCallContext, allowHomeVisitor = false): void {
+function requireSpaceWriter(context: PluginCallContext, allowVisitor = false): void {
+  const visitorWriteAllowed =
+    allowVisitor &&
+    context.manifest.kind === 'community' &&
+    context.manifest.permissions.includes('visitor.write')
+
   if (context.space.kind === 'home' && context.space.ownerUsername !== context.viewer.username) {
-    if (
-      allowHomeVisitor &&
-      context.manifest.kind === 'community' &&
-      context.manifest.permissions.includes('visitor.write')
-    ) {
-      return
-    }
+    if (visitorWriteAllowed) return
     forbidden('只有家的主人可以写入数据')
   }
   if (context.space.kind === 'explore' && !isSiteAdmin(context.viewer)) {
-    forbidden('只有站点管理员可以写入探索页数据')
+    if (visitorWriteAllowed) return
+    forbidden('只有站点管理员可以写入探索页数据（若需访客留言/互动，请为插件开启「允许访客写入互动/留言」权限）')
   }
 }
 

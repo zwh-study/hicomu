@@ -81,7 +81,10 @@ describe('site announcement', () => {
 
     const guestRes = await getAnnouncementRoute(new Request('http://localhost/api/announcement'))
     expect(guestRes.status).toBe(200)
-    expect(await guestRes.json()).toEqual({ announcement: null })
+    const guestJson = (await guestRes.json()) as { announcement: unknown; bootId: string }
+    expect(guestJson.announcement).toBeNull()
+    expect(typeof guestJson.bootId).toBe('string')
+    expect(guestJson.bootId.length).toBeGreaterThan(0)
 
     const token = encodeURIComponent(signSession('alice'))
     const authedRes = await getAnnouncementRoute(
@@ -92,6 +95,7 @@ describe('site announcement', () => {
     expect(authedRes.status).toBe(200)
     expect(await authedRes.json()).toMatchObject({
       announcement: { title: '仅注册可见公告', body: '欢迎注册用户', enabled: true },
+      bootId: guestJson.bootId,
     })
   })
 })

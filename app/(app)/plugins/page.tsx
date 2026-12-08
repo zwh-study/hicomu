@@ -53,7 +53,7 @@ function spaceViewPath(space: { kind: string; slug: string }): string {
 export default async function PublicPluginsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string }>
+  searchParams: Promise<{ tab?: string; spaceId?: string }>
 }) {
   const [user, resolvedSearch, records, installCounts, allSpaces, allUsers] = await Promise.all([
     optionalUser(),
@@ -189,6 +189,7 @@ export default async function PublicPluginsPage({
         signedIn={Boolean(user)}
         isSiteAdmin={isSiteAdmin(user)}
         initialTab={initialTab}
+        initialSpaceId={resolvedSearch.spaceId}
         publicPlugins={publicPlugins}
         authoredPlugins={authoredPlugins}
         spaces={manageableSpaces}

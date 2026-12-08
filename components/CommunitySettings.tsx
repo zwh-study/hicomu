@@ -23,6 +23,7 @@ export interface CommunityPluginRow {
   version: string
   authorName: string
   originName: string
+  tier?: 'site' | 'space' | 'private'
   installed: boolean
   enabled: boolean
   installedVersion: string
@@ -265,21 +266,21 @@ export function CommunitySettings({
         setError(await errorText(res, '插件操作失败'))
         return
       }
-      setLibrary((current) =>
-        current.map((entry) => {
+      setLibrary((current) => {
+        if (action === 'uninstall') {
+          return current.filter((entry) => entry.id !== row.id)
+        }
+        return current.map((entry) => {
           if (entry.id !== row.id) return entry
           if (action === 'install') {
             return { ...entry, installed: true, enabled: true, installedVersion: entry.version, updatable: false }
-          }
-          if (action === 'uninstall') {
-            return { ...entry, installed: false, enabled: false, installedVersion: '', updatable: false }
           }
           if (action === 'upgrade') {
             return { ...entry, installedVersion: entry.version, updatable: false }
           }
           return { ...entry, enabled: action === 'enable' }
-        }),
-      )
+        })
+      })
       setMessage(
         action === 'install'
           ? '插件已安装'
@@ -382,17 +383,17 @@ export function CommunitySettings({
       ) : null}
 
       <section className="hc-card">
-        <h2 className="hc-section-title">社区插件库</h2>
+        <h2 className="hc-section-title">已安装插件</h2>
         <p className="hc-hint">
-          全站审核通过的公共插件。安装后可在「主页布局与主题」里摆放或设为动态背景。
+          这里管理当前社区已安装的个人插件与公共库插件（启用、停用、升级或卸载）。
         </p>
         <p style={{ margin: '0 0 10px' }}>
-          <Link className="hc-text-button" href="/plugins">
-            打开公共插件库（可视化预览与发现）→
+          <Link className="hc-text-button" href={`/plugins?spaceId=${encodeURIComponent(community.id)}`}>
+            前往公共插件库（浏览、预览与安装更多插件）→
           </Link>
         </p>
         {library.length === 0 ? (
-          <p className="hc-hint">还没有通过审核的社区插件。</p>
+          <p className="hc-hint">当前社区还没有安装任何扩展插件，可点击上方链接前往公共插件库挑选安装。</p>
         ) : (
           <ul className="hc-plain-list">
             {library.map((row) => (
@@ -404,6 +405,7 @@ export function CommunitySettings({
                   <span className="hc-hint">{row.description}</span>
                   <span className="hc-hint">
                     {row.authorName}
+                    {row.tier === 'private' ? ' · 个人插件' : row.tier === 'space' ? ' · 本社区插件' : ' · 公共插件库'}
                     {row.originName ? ` · ${row.originName}` : ''}
                   </span>
                 </span>

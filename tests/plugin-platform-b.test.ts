@@ -2,8 +2,8 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createUser, findUser } from '../lib/users'
-import { addMember, createCommunity, createHome } from '../lib/communities'
+import { createAdminUser, createUser, findUser } from '../lib/users'
+import { addMember, createCommunity, createHome, ensureExploreSpace } from '../lib/communities'
 import { addFriend } from '../lib/dm'
 import { signSession } from '../lib/auth'
 import { saveAuthorPlugin } from '../lib/community-plugins'
@@ -16,6 +16,7 @@ import { POST as communityCallRoute } from '../app/api/communities/[id]/plugins/
 import { POST as personalMountRoute } from '../app/api/me/personal-plugins/route'
 import { POST as personalCallRoute } from '../app/api/me/personal-plugins/[pluginId]/call/route'
 import { POST as homeCallRoute } from '../app/api/homes/[id]/plugins/[pluginId]/call/route'
+import { POST as exploreCallRoute } from '../app/api/explore/plugins/[pluginId]/call/route'
 import { POST as roomPostRoute } from '../app/api/plugins/room/route'
 import { loadPluginLibSources } from '../lib/plugin-libs'
 import { getRoomSnapshot } from '../lib/plugin-room'
@@ -333,6 +334,48 @@ describe('Phase B: Kernel data access, Action Gate, Personal scope, Shell & Scen
     expect(listJson.result.items).toHaveLength(1)
     expect(listJson.result.items[0].body).toBe('偷偷夸你一句')
     expect(listJson.result.items[0].anonymous).toBe(true)
+
+    // Non-admin visitor can also write to an explore plugin if it declares `visitor.write`.
+    await createAdminUser({
+      username: 'siteadmin',
+      password: 'password123',
+      displayName: 'SiteAdmin',
+      avatarColor: '#10b981',
+    })
+    const explore = await ensureExploreSpace()
+    const exploreGuestbook = await saveAuthorPlugin({
+      actor: 'siteadmin',
+      spaceId: explore.id,
+      publishTier: 'space',
+      name: '浏览页留言板',
+      description: '访客留言',
+      permissions: ['content.read', 'content.write', 'visitor.write'],
+      surfaceKinds: ['home-widget'],
+      code: '<div>guestbook</div>',
+    })
+    await installPlugin(explore.id, exploreGuestbook.pluginId)
+
+    const exploreWriteRes = await exploreCallRoute(
+      send(
+        `/api/explore/plugins/${exploreGuestbook.pluginId}/call`,
+        'POST',
+        { method: 'content.create', params: { body: '浏览页打卡！' } },
+        cookieFor('bob'),
+      ),
+      { params: Promise.resolve({ pluginId: exploreGuestbook.pluginId }) },
+    )
+    expect(exploreWriteRes.status).toBe(200)
+
+    const exploreStoreRes = await exploreCallRoute(
+      send(
+        `/api/explore/plugins/${exploreGuestbook.pluginId}/call`,
+        'POST',
+        { method: 'store.set', params: { key: 'msg-bob', value: 'hello' } },
+        cookieFor('bob'),
+      ),
+      { params: Promise.resolve({ pluginId: exploreGuestbook.pluginId }) },
+    )
+    expect(exploreStoreRes.status).toBe(200)
     expect(listJson.result.items[0].author ?? null).toBeNull()
 
     const storeSetRes = await homeCallRoute(

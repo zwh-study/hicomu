@@ -105,6 +105,7 @@ export function PublicPluginLibrary({
   signedIn,
   isSiteAdmin,
   initialTab,
+  initialSpaceId,
   publicPlugins,
   authoredPlugins: initialAuthored,
   spaces: initialSpaces,
@@ -118,6 +119,7 @@ export function PublicPluginLibrary({
   signedIn: boolean
   isSiteAdmin: boolean
   initialTab: 'public' | 'mine'
+  initialSpaceId?: string
   publicPlugins: PublicPluginItem[]
   authoredPlugins: AuthoredPluginItem[]
   spaces: ManageableSpaceItem[]
@@ -135,7 +137,11 @@ export function PublicPluginLibrary({
   const [sortBy, setSortBy] = useState<'popular' | 'latest'>('popular')
 
   const [spaces, setSpaces] = useState<ManageableSpaceItem[]>(initialSpaces)
-  const [selectedSpaceId, setSelectedSpaceId] = useState<string>(initialSpaces[0]?.id ?? '')
+  const [selectedSpaceId, setSelectedSpaceId] = useState<string>(() =>
+    initialSpaceId && initialSpaces.some((s) => s.id === initialSpaceId)
+      ? initialSpaceId
+      : initialSpaces[0]?.id ?? '',
+  )
   const [publicList, setPublicList] = useState<PublicPluginItem[]>(publicPlugins)
   const [authored, setAuthored] = useState<AuthoredPluginItem[]>(initialAuthored)
   const [personalTabIds, setPersonalTabIds] = useState<string[]>(initialPersonalTabIds)

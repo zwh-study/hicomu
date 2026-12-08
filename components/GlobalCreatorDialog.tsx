@@ -895,7 +895,7 @@ export function GlobalCreatorDialog({
         >
           <textarea
             className="hc-input hc-creator-textarea"
-            rows={2}
+            rows={3}
             disabled={busy}
             value={input}
             onChange={(e) => setInput(e.target.value)}
