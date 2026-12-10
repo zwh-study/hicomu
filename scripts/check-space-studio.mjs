@@ -1,7 +1,7 @@
 // Run only with an isolated HiComu data directory and an already running instance.
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -12,9 +12,10 @@ assert(BASE_URL && CHROME_BIN && HICOMU_DATA_DIR && HICOMU_STUDIO_SMOKE === 'iso
 const base = new URL(BASE_URL).origin
 const invite = execFileSync(process.execPath, ['scripts/mint-invite.mjs'], { encoding: 'utf8' }).trim()
 const username = `studio_${Date.now().toString(36)}`
+const password = 'isolated-smoke-pass-123'
 const signup = await fetch(`${base}/api/auth/register`, {
   method: 'POST', headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ username, password: 'isolated-smoke-pass-123', invite }),
+  body: JSON.stringify({ username, password, invite }),
 })
 assert.equal(signup.status, 201, await signup.text())
 const [cookie] = signup.headers.get('set-cookie').split(';')
@@ -85,14 +86,95 @@ try {
   const studio = `${home}/settings/layout`
   await call('Network.enable')
   await call('Network.setCookie', { url: base, name: cookie.slice(0, separator), value: cookie.slice(separator + 1) })
+  const appearance = `document.querySelector('.hc-settings-appearance')`
+  const trigger = button('外观设置')
+  const panel = `document.getElementById(${trigger}?.getAttribute('aria-controls'))`
+  const categories = () => js(`[...${panel}.querySelectorAll('button[aria-pressed]')].map(b => b.textContent.trim())`)
+  const previewOffset = () => js(`document.querySelector('.hc-studio-canvas').getBoundingClientRect().top - ${appearance}.getBoundingClientRect().top`)
+  async function checkAppearance(expectedCategories) {
+    await wait(`!!${appearance} && Object.keys(${appearance}).some(k=>k.startsWith('__reactProps$'))`, 'Appearance did not hydrate')
+    assert.equal(await js(`${appearance}.getBoundingClientRect().height`), 48, 'Closed appearance toolbar must be 48px')
+    assert.equal(await js(`${appearance}.querySelectorAll('button').length`), 1, 'Expected one closed appearance control')
+    assert.equal(await js(`!!${appearance}.querySelector('input:not([hidden]), textarea')`), false, 'A form renders before opening')
+    assert.equal(await js(`${trigger}?.getAttribute('aria-expanded')`), 'false')
+    const before = await previewOffset()
+    await js(`${trigger}.focus()`)
+    await key('Enter', 'Enter', 13)
+    await wait(`${trigger}.getAttribute('aria-expanded') === 'true' && !!${panel}`, 'Keyboard could not open appearance')
+    assert.deepEqual(await categories(), expectedCategories)
+    assert.equal(await js(`${panel}.querySelector('[aria-pressed="true"]').textContent`), '基本信息')
+    assert.equal(await previewOffset(), before, 'Opening appearance moved the preview')
+    assert(await js(`(() => { const r = ${panel}.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= ${trigger}.getBoundingClientRect().bottom })()`), 'The popover does not fit below the trigger')
+    await click('主题')
+    await wait(`!!${panel}?.querySelector('input[type=color]')`, 'Theme form did not replace basic info')
+    assert.equal(await js(`!!${panel}.querySelector('textarea')`), false, 'More than one form is shown')
+    assert.equal(await previewOffset(), before, 'Changing category moved the preview')
+    await js(`${panel}.querySelector('button[aria-pressed="true"]').focus()`)
+    await key('Escape', 'Escape', 27)
+    await wait(`${trigger}.getAttribute('aria-expanded') === 'false'`, 'Escape did not close appearance')
+    assert(await js(`document.activeElement === ${trigger}`), 'Escape did not restore focus to the trigger')
+    await click('外观设置')
+    await wait(`${trigger}.getAttribute('aria-expanded') === 'true'`, 'Appearance did not reopen')
+    await js(`document.querySelector('.hc-page-title').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`)
+    await wait(`${trigger}.getAttribute('aria-expanded') === 'false'`, 'Outside pointer interaction did not close appearance')
+    assert.equal(await previewOffset(), before, 'Dismissing appearance moved the preview')
+  }
+
+  const communitySlug = `studio-${Date.now().toString(36)}`
+  const createCommunity = await fetch(`${base}/api/communities`, {
+    method: 'POST', headers: { 'content-type': 'application/json', cookie },
+    body: JSON.stringify({ name: '浮层验收社区', slug: communitySlug, visibility: 'private' }),
+  })
+  const created = await createCommunity.json()
+  assert.equal(createCommunity.status, 201, JSON.stringify(created))
+  const communityStudio = `/c/${communitySlug}/settings/layout`
+  await go(communityStudio)
+  await wait(`!!${button('跳过引导')}`, 'Onboarding did not become ready')
+  await click('跳过引导')
+  await wait(`!${button('跳过引导')}`, 'Onboarding did not close')
+  await checkAppearance(['基本信息', '头像', '主题', '样式'])
+  await call('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: true })
+  await checkAppearance(['基本信息', '头像', '主题', '样式'])
+  await call('Emulation.clearDeviceMetricsOverride')
+
+  await click('外观设置')
+  const intro = `${panel}.querySelector('textarea')`
+  await js(`${intro}.focus()`)
+  await call('Input.insertText', { text: '浮层内的未保存草稿' })
+  await click('样式')
+  await wait(`!!${button('保存样式')}`, 'Style editor did not open in the same panel')
+  await click('外观设置')
+  await wait(`${trigger}.getAttribute('aria-expanded') === 'false'`, 'Trigger did not close appearance')
+  await click('外观设置')
+  await wait(`${intro}?.value === '浮层内的未保存草稿'`, 'The draft was lost after switching or closing')
+  await click('保存基本信息')
+  await wait(`${panel}.querySelector('[role=status]')?.textContent === '基本信息已保存'`, 'Appearance save did not report success')
+  await click('头像')
+  await wait(`!!${panel}.querySelector('input[type=file]')`, 'Avatar upload is not available')
+  await js(`(() => {
+    const input = ${panel}.querySelector('input[type=file]')
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 16
+    canvas.getContext('2d').fillRect(0, 0, 16, 16)
+    const bytes = Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0))
+    const files = new DataTransfer()
+    files.items.add(new File([bytes], 'avatar.png', { type: 'image/png' }))
+    input.files = files.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  })()`)
+  await wait(`!!${button('移除图片')}`, 'Uploaded avatar did not appear')
+  await click('移除图片')
+  await wait(`${panel}.querySelector('[role=status]')?.textContent === '已恢复为主题色头像'`, 'Removing the avatar did not report success')
+  const community = await fetch(`${base}/api/communities/${created.community.id}`, { headers: { cookie } }).then(r => r.json())
+  assert.equal(community.community.intro, '浮层内的未保存草稿')
+  assert.equal(community.community.avatarImage ?? null, null)
+
   await go(home)
   assert.equal(await js(`!!document.querySelector('.hc-portal-grid')`), false, 'Legacy home changed before opt-in')
   await go(studio)
+  await checkAppearance(['基本信息', '主题'])
   await wait(`${cells}.length >= 2`, 'Unified canvas did not show both modules')
   await wait(`Object.keys(${cells}[0]).some(k=>k.startsWith('__reactProps$'))`, 'Canvas did not hydrate')
-  await wait(`!!${button('跳过引导')}`, 'Onboarding did not become ready')
-  await js(`${button('跳过引导')}?.click()`)
-  await wait(`!${button('跳过引导')}`, 'Onboarding did not close')
   assert.equal(await js(`!!${button('管理模块')}`), false, 'A second editor is still accessible')
 
   async function dialogRoundTrip(mobile) {
@@ -185,7 +267,22 @@ try {
   await wait(`!!document.querySelector('.hc-portal-remove-dialog[open]')`, 'Removal is not confirmed in the studio dialog')
   await click('确认移除')
   await wait(`${cells}.length===3 && !!${button('恢复旧排布')}`, 'Removal did not update the unified canvas')
-  console.log('Studio smoke passed: dual publication, keyboard/drag, dialog geometry and focus at desktop/mobile, add/edit/duplicate/remove, mobile-only hide, visitor isolation.')
+  // Promote only the disposable account in the isolated fixture, then obtain an admin session.
+  const usersPath = path.join(HICOMU_DATA_DIR, 'users.json')
+  const users = JSON.parse(await readFile(usersPath, 'utf8'))
+  users.users.find(user => user.username === username).siteRole = 'admin'
+  await writeFile(`${usersPath}.tmp`, JSON.stringify(users))
+  await rename(`${usersPath}.tmp`, usersPath)
+  const login = await fetch(`${base}/api/auth/login`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  })
+  assert.equal(login.status, 200, await login.text())
+  const session = login.headers.get('set-cookie').split(';')[0]
+  await call('Network.setCookie', { url: base, name: cookie.slice(0, separator), value: session.slice(separator + 1) })
+  await go('/explore/settings/layout')
+  await checkAppearance(['基本信息', '主题'])
+  console.log('Studio smoke passed: 48px appearance popover for community, home and explore; no preview shift on desktop/mobile; keyboard, drafts, save and avatar; existing canvas and publication flows.')
 } finally {
   ws?.close()
   if (chrome.exitCode === null) {
