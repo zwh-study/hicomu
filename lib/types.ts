@@ -175,6 +175,7 @@ export interface SpaceSkinConfig {
 export interface PortalConfig {
   preset?: PortalPreset
   modules: PortalModule[]
+  layouts?: PortalLayouts
   /** Optional space backdrop layer (Phase A). */
   backdrop?: SpaceBackdropConfig | null
   /** Optional floating overlays / easter-eggs (Phase A). */
@@ -182,6 +183,19 @@ export interface PortalConfig {
   /** Optional deep theme skin variables (Phase A). */
   skin?: SpaceSkinConfig | null
 }
+
+export type PortalDevice = 'desktop' | 'mobile'
+
+export interface PortalPlacement {
+  moduleId: string
+  x: number
+  y: number
+  w: number
+  h: number
+  presentation?: 'entry'
+}
+
+export type PortalLayouts = Record<PortalDevice, PortalPlacement[]>
 
 export interface SpaceManifest {
   plugins: PluginInstall[]

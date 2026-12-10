@@ -1,4 +1,6 @@
+import { isDeepStrictEqual } from 'node:util'
 import { blogCommentCounts, blogExcerpt, listBlogPosts } from './blog'
+import { parsePortalLayouts } from './portal-layout'
 import { likeInfo } from './blog-social'
 import { listContentView } from './content'
 import { listQaQuestions } from './qa'
@@ -26,6 +28,7 @@ import {
   normalizePortalConfig,
   parsePortalConfig,
 } from './portal-config'
+import type { ResolvedPortalModuleKind } from './portal-config'
 import type { ResolvedPortalModule } from './portal-config'
 import type { ContentView, Membership, PluginManifest, PortalConfig, Space, User } from './types'
 
@@ -45,6 +48,7 @@ export {
   effectivePreset,
   isPortalPreset,
   layoutFromPortal,
+  legacyPortalModules,
   makeModule,
   moduleModesFor,
   normalizePortalConfig,
@@ -64,7 +68,10 @@ function ensureHeaderInstall(manifest: Awaited<ReturnType<typeof loadCommunityMa
 }
 
 export async function savePortalConfig(spaceId: string, raw: unknown, actor: string): Promise<PortalConfig> {
-  const portal = parsePortalConfig(raw)
+  // Full saves predate grid edits; ignore layout data from a stale client.
+  const portal = parsePortalConfig(raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? { ...raw, layouts: undefined }
+    : raw)
   // The UI catalogs are per kind; enforce the same rule on the server so a crafted
   // request cannot put the site-wide explore feed into a community/home.
   const space = await getSpaceById(spaceId)
@@ -78,6 +85,8 @@ export async function savePortalConfig(spaceId: string, raw: unknown, actor: str
     // identity module remains a first-class, toggleable plugin afterwards. Explore has a
     // fixed page head and deliberately excludes the space-header module from its catalog.
     if (space.kind !== 'explore') ensureHeaderInstall(manifest)
+    const latestLayouts = normalizePortalConfig(manifest.portal)?.layouts
+    if (latestLayouts) portal.layouts = parsePortalLayouts(latestLayouts, portal.modules, true)
     manifest.portal = portal
     // Keep the legacy string list authoritative for templates and old readers. The
     // ordered modules come first; everything else already in layout (chat, join plugins,
@@ -96,6 +105,41 @@ export async function savePortalConfig(spaceId: string, raw: unknown, actor: str
     meta: { preset: portal.preset ?? null, moduleCount: portal.modules.length },
   })
   return portal
+}
+
+export function portalSnapshot(manifest: Awaited<ReturnType<typeof loadCommunityManifest>>, kind: ResolvedPortalModuleKind): PortalConfig {
+  const stored = isStoredPortal(manifest.portal) ? normalizePortalConfig(manifest.portal) : null
+  return stored ?? {
+    ...(manifest.portal?.preset ? { preset: manifest.portal.preset } : {}),
+    modules: legacyPortalModules(manifest, kind),
+  }
+}
+
+/** Layout-only writes never change module config, installs, or the legacy order. */
+export async function savePortalLayouts(spaceId: string, actor: string, input: unknown): Promise<PortalConfig> {
+  if (!input || typeof input !== 'object' || !('expected' in input) || !('layouts' in input)) {
+    throw new Error('invalid_portal')
+  }
+  const space = await getSpaceById(spaceId)
+  if (!space || space.kind === 'explore') throw new Error('invalid_portal')
+  const expected = parsePortalConfig(input.expected)
+  const saved = await withLock(p.spaceManifest(spaceId), async () => {
+    const manifest = await loadCommunityManifest(spaceId)
+    const current = portalSnapshot(manifest, space.kind)
+    if (!isDeepStrictEqual(current, expected)) throw new Error('portal_conflict')
+    current.layouts = parsePortalLayouts(input.layouts, current.modules)
+    manifest.portal = current
+    await saveCommunityManifest(spaceId, manifest)
+    return current
+  })
+  await appendCommunityAudit(spaceId, {
+    actor,
+    action: 'portal.update',
+    targetType: 'portal',
+    targetId: spaceId,
+    meta: { moduleCount: saved.modules.length },
+  })
+  return saved
 }
 
 /**

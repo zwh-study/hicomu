@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { officialPlugins } from './plugins/registry'
 import { textBlockText } from './text-block'
+import { parsePortalLayouts } from './portal-layout'
 import {
   DEFAULT_PORTAL_LIMIT,
   MAX_MODULE_CONFIG_BYTES,
@@ -302,7 +303,7 @@ function parseSkin(raw: unknown): SpaceSkinConfig | null | undefined {
 }
 
 /** Strict parser for writes. Unknown plugins/modes fail the whole config. */
-export function parsePortalConfig(raw: unknown): PortalConfig {
+export function parsePortalConfig(raw: unknown, readStored = false): PortalConfig {
   if (!isRecord(raw)) throw new Error('invalid_portal')
   if (raw.preset !== undefined && !isPortalPreset(raw.preset)) throw new Error('invalid_portal')
   if (!Array.isArray(raw.modules) || raw.modules.length > MAX_PORTAL_MODULES) {
@@ -321,19 +322,28 @@ export function parsePortalConfig(raw: unknown): PortalConfig {
   const backdrop = parseBackdrop(raw.backdrop)
   const overlays = parseOverlays(raw.overlays)
   const skin = parseSkin(raw.skin)
+  let layouts: PortalConfig['layouts']
+  if (raw.layouts !== undefined) {
+    try {
+      layouts = parsePortalLayouts(raw.layouts, modules, readStored)
+    } catch (error) {
+      if (!readStored) throw error
+    }
+  }
   return {
     ...(isPortalPreset(raw.preset) ? { preset: raw.preset } : {}),
     modules,
     ...(backdrop !== undefined ? { backdrop } : {}),
     ...(overlays !== undefined ? { overlays } : {}),
     ...(skin !== undefined ? { skin } : {}),
+    ...(layouts !== undefined ? { layouts } : {}),
   }
 }
 
 /** Tolerant loader for manifests/templates: a malformed config falls back to legacy. */
 export function normalizePortalConfig(raw: unknown): PortalConfig | null {
   try {
-    return parsePortalConfig(raw)
+    return parsePortalConfig(raw, true)
   } catch {
     return null
   }
