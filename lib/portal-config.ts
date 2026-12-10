@@ -330,9 +330,22 @@ export function parsePortalConfig(raw: unknown, readStored = false): PortalConfi
       if (!readStored) throw error
     }
   }
+  const published = raw.publishedLayout
+  if (!readStored && published !== undefined && published !== 'legacy' && published !== 'grid') throw new Error('invalid_portal')
+  const snapshot = raw.legacySnapshot
+  let legacySnapshot: PortalConfig['legacySnapshot']
+  if (snapshot !== undefined) {
+    if (isRecord(snapshot) && (snapshot.source === 'pre_grid' || snapshot.source === 'compatibility') &&
+      Array.isArray(snapshot.moduleIds) && snapshot.moduleIds.length <= MAX_PORTAL_MODULES &&
+      snapshot.moduleIds.every((id) => typeof id === 'string' && MODULE_ID_RE.test(id))) {
+      legacySnapshot = { source: snapshot.source, moduleIds: [...new Set<string>(snapshot.moduleIds)] }
+    } else if (!readStored) throw new Error('invalid_portal')
+  }
   return {
     ...(isPortalPreset(raw.preset) ? { preset: raw.preset } : {}),
     modules,
+    ...(published === 'legacy' || (published === 'grid' && layouts) ? { publishedLayout: published } : {}),
+    ...(legacySnapshot ? { legacySnapshot } : {}),
     ...(backdrop !== undefined ? { backdrop } : {}),
     ...(overlays !== undefined ? { overlays } : {}),
     ...(skin !== undefined ? { skin } : {}),

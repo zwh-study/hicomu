@@ -2,7 +2,7 @@ import { apiError, assertSameOrigin, json } from '../../../../../lib/http'
 import { requireUserFromRequest } from '../../../../../lib/session'
 import { getCommunityById, getMembership } from '../../../../../lib/communities'
 import { loadCommunityManifest } from '../../../../../lib/plugins/host'
-import { savePortalConfig, savePortalLayouts } from '../../../../../lib/portal'
+import { publishPortalLayout, savePortalConfig, savePortalLayouts } from '../../../../../lib/portal'
 
 async function managerAccess(spaceId: string, username: string): Promise<'ok' | 'forbidden' | 'not_found'> {
   const community = await getCommunityById(spaceId)
@@ -50,7 +50,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     return apiError('unauthorized', '未登录', 401)
   }
 
-  let body: { portal?: unknown; layoutEdit?: unknown }
+  let body: { portal?: unknown; layoutEdit?: unknown; publishLayout?: unknown }
   try {
     const parsed = (await request.json()) as unknown
     if (!parsed || typeof parsed !== 'object') return apiError('invalid_input', '请求格式错误', 400)
@@ -64,9 +64,11 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     const access = await managerAccess(id, user.username)
     if (access === 'not_found') return apiError('not_found', '社区不存在', 404)
     if (access === 'forbidden') return apiError('forbidden', '没有权限', 403)
-    const portal = 'layoutEdit' in body
-      ? await savePortalLayouts(id, user.username, body.layoutEdit)
-      : await savePortalConfig(id, body.portal, user.username)
+    const portal = 'publishLayout' in body
+      ? await publishPortalLayout(id, user.username, body.publishLayout)
+      : 'layoutEdit' in body
+        ? await savePortalLayouts(id, user.username, body.layoutEdit)
+        : await savePortalConfig(id, body.portal, user.username)
     return json({ portal })
   } catch (error) {
     const code = (error as Error).message

@@ -176,12 +176,21 @@ export interface PortalConfig {
   preset?: PortalPreset
   modules: PortalModule[]
   layouts?: PortalLayouts
+  /** Visitor-facing selection, independent of any saved grid. */
+  publishedLayout?: PortalPublication
+  legacySnapshot?: PortalLegacySnapshot
   /** Optional space backdrop layer (Phase A). */
   backdrop?: SpaceBackdropConfig | null
   /** Optional floating overlays / easter-eggs (Phase A). */
   overlays?: SpaceOverlayConfig[]
   /** Optional deep theme skin variables (Phase A). */
   skin?: SpaceSkinConfig | null
+}
+
+export type PortalPublication = 'legacy' | 'grid'
+export interface PortalLegacySnapshot {
+  source: 'pre_grid' | 'compatibility'
+  moduleIds: string[]
 }
 
 export type PortalDevice = 'desktop' | 'mobile'

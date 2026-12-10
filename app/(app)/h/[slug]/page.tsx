@@ -5,8 +5,9 @@ import { ensureHomeForUser, getHomeBySlug } from '@/lib/communities'
 import { homeAccess } from '@/lib/visibility'
 import { loadCommunityManifest, loadSpacePluginRuntimes } from '@/lib/plugins/host'
 import { spacePluginMap } from '@/lib/community-plugins'
-import { normalizePortalConfig, resolvePortalModules } from '@/lib/portal-config'
-import { loadPortalStreams } from '@/lib/portal'
+import { resolvePortalModules } from '@/lib/portal-config'
+import { loadPortalStreams, portalSnapshot } from '@/lib/portal'
+import { publishedPortalView } from '@/lib/portal-layout'
 import { findUser } from '@/lib/users'
 import { BackLink } from '@/components/BackLink'
 import { PortalModules } from '@/components/PortalModules'
@@ -53,7 +54,6 @@ export default async function HomePage({
   const manifest = await loadCommunityManifest(home.id)
   const customPlugins = await spacePluginMap(home.id, user.username)
   const blogEnabled = manifest.plugins.some((install) => install.id === 'blog' && install.enabled)
-  const layouts = normalizePortalConfig(manifest.portal)?.layouts
   const modules = resolvePortalModules(manifest, [], 'home', customPlugins)
   const streams = await loadPortalStreams({
     community: home,
@@ -62,9 +62,12 @@ export default async function HomePage({
     modules,
   })
 
+  const portal = portalSnapshot(manifest, 'home')
+  const published = publishedPortalView(portal, modules)
+  const layouts = published.layout === 'grid' ? portal.layouts : undefined
   const runtimeIds = new Set<string>()
   if (!safeMode) {
-    for (const m of modules) {
+    for (const m of published.modules) {
       if (m.mode === 'widget') runtimeIds.add(m.plugin.id)
     }
   }
@@ -109,7 +112,7 @@ export default async function HomePage({
         basePath={basePath} owner={owner} blogEnabled={blogEnabled} canWrite={isOwner}
         pluginRuntimes={pluginRuntimes} safeMode={safeMode} /> : <PortalModules
         space={home}
-        modules={modules}
+        modules={published.modules}
         streams={streams}
         basePath={basePath}
         owner={owner}

@@ -6,7 +6,8 @@ import { spacePluginMap } from '@/lib/community-plugins'
 import { communityAccess, joinAccessFor } from '@/lib/visibility'
 import { joinPluginForSpace } from '@/lib/joins'
 import { getPrefs } from '@/lib/prefs'
-import { loadPortalStreams, normalizePortalConfig, resolvePortalModules } from '@/lib/portal'
+import { loadPortalStreams, portalSnapshot, resolvePortalModules } from '@/lib/portal'
+import { publishedPortalView } from '@/lib/portal-layout'
 import { CommunityHome } from '@/components/CommunityHome'
 import { JoinCard, type JoinMode } from '@/components/JoinCard'
 import type { SerializedPluginRuntime } from '@/components/SpacePluginLayers'
@@ -90,9 +91,11 @@ export default async function CommunityPage({
     modules,
   })
 
+  const portal = portalSnapshot(manifest, 'community')
+  const published = publishedPortalView(portal, modules)
   const runtimeIds = new Set<string>()
   if (!safeMode) {
-    for (const m of modules) {
+    for (const m of published.modules) {
       if (m.mode === 'widget') runtimeIds.add(m.plugin.id)
     }
   }
@@ -114,9 +117,9 @@ export default async function CommunityPage({
       community={community}
       membership={membership}
       memberCount={members.length}
-      modules={modules}
+      modules={published.modules}
       allModules={allModules}
-      layouts={normalizePortalConfig(manifest.portal)?.layouts}
+      layouts={published.layout === 'grid' ? portal.layouts : undefined}
       streams={streams}
       prefs={prefs}
       blogEnabled={blogEnabled}

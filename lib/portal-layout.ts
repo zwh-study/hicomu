@@ -1,5 +1,5 @@
 import type { ResolvedPortalModule } from './portal-config'
-import type { PortalDevice, PortalLayouts, PortalModule, PortalPlacement } from './types'
+import type { PortalConfig, PortalDevice, PortalLayouts, PortalLegacySnapshot, PortalModule, PortalPlacement, PortalPublication } from './types'
 
 export const PORTAL_COLUMNS: Record<PortalDevice, number> = { desktop: 12, mobile: 4 }
 export const PORTAL_MAX_ROWS = 200
@@ -49,6 +49,27 @@ export function parsePortalLayouts(raw: unknown, modules: readonly PortalModule[
     }
   }
   return layouts
+}
+
+export function portalLegacySnapshot(portal: PortalConfig): PortalLegacySnapshot {
+  return portal.legacySnapshot ?? {
+    source: portal.layouts ? 'compatibility' : 'pre_grid',
+    moduleIds: portal.modules.map((module) => module.id),
+  }
+}
+
+export function portalPublication(portal: PortalConfig): PortalPublication {
+  return portal.layouts && portal.publishedLayout !== 'legacy' ? 'grid' : 'legacy'
+}
+
+export function publishedPortalView(portal: PortalConfig, visible: readonly ResolvedPortalModule[]): { layout: PortalPublication; modules: ResolvedPortalModule[] } {
+  const layout = portalPublication(portal)
+  if (layout === 'grid' || !portal.legacySnapshot) return { layout, modules: [...visible] }
+  const byId = new Map(visible.map((module) => [module.id, module]))
+  return { layout, modules: portal.legacySnapshot.moduleIds.flatMap((id) => {
+    const module = byId.get(id)
+    return module ? [module] : []
+  }) }
 }
 
 export function moduleHasEntry(module: ResolvedPortalModule): boolean {

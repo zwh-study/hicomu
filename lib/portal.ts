@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import { blogCommentCounts, blogExcerpt, listBlogPosts } from './blog'
-import { parsePortalLayouts } from './portal-layout'
+import { parsePortalLayouts, portalLegacySnapshot } from './portal-layout'
 import { likeInfo } from './blog-social'
 import { listContentView } from './content'
 import { listQaQuestions } from './qa'
@@ -70,7 +70,7 @@ function ensureHeaderInstall(manifest: Awaited<ReturnType<typeof loadCommunityMa
 export async function savePortalConfig(spaceId: string, raw: unknown, actor: string): Promise<PortalConfig> {
   // Full saves predate grid edits; ignore layout data from a stale client.
   const portal = parsePortalConfig(raw && typeof raw === 'object' && !Array.isArray(raw)
-    ? { ...raw, layouts: undefined }
+    ? { ...raw, layouts: undefined, legacySnapshot: undefined, publishedLayout: undefined }
     : raw)
   // The UI catalogs are per kind; enforce the same rule on the server so a crafted
   // request cannot put the site-wide explore feed into a community/home.
@@ -85,8 +85,12 @@ export async function savePortalConfig(spaceId: string, raw: unknown, actor: str
     // identity module remains a first-class, toggleable plugin afterwards. Explore has a
     // fixed page head and deliberately excludes the space-header module from its catalog.
     if (space.kind !== 'explore') ensureHeaderInstall(manifest)
-    const latestLayouts = normalizePortalConfig(manifest.portal)?.layouts
-    if (latestLayouts) portal.layouts = parsePortalLayouts(latestLayouts, portal.modules, true)
+    const latest = normalizePortalConfig(manifest.portal)
+    if (latest?.layouts) {
+      portal.layouts = parsePortalLayouts(latest.layouts, portal.modules, true)
+      portal.legacySnapshot = portalLegacySnapshot(latest)
+    } else if (latest?.legacySnapshot) portal.legacySnapshot = latest.legacySnapshot
+    if (latest?.publishedLayout) portal.publishedLayout = latest.publishedLayout
     manifest.portal = portal
     // Keep the legacy string list authoritative for templates and old readers. The
     // ordered modules come first; everything else already in layout (chat, join plugins,
@@ -123,15 +127,42 @@ export async function savePortalLayouts(spaceId: string, actor: string, input: u
   if (!input || typeof input !== 'object' || !('expected' in input) || !('layouts' in input)) {
     throw new Error('invalid_portal')
   }
+  return updatePortalSnapshot(spaceId, actor, input.expected, (current) => {
+    if (input.layouts === null) {
+      if (!current.layouts) throw new Error('invalid_portal')
+      current.legacySnapshot = portalLegacySnapshot(current)
+      current.publishedLayout = 'legacy'
+      return
+    }
+    const layouts = parsePortalLayouts(input.layouts, current.modules)
+    current.legacySnapshot = portalLegacySnapshot(current)
+    if (!current.layouts) current.publishedLayout = 'grid'
+    current.layouts = layouts
+  })
+}
+
+export async function publishPortalLayout(spaceId: string, actor: string, input: unknown): Promise<PortalConfig> {
+  if (!input || typeof input !== 'object' || !('expected' in input) || !('target' in input) ||
+    (input.target !== 'legacy' && input.target !== 'grid')) throw new Error('invalid_portal')
+  const target = input.target
+  return updatePortalSnapshot(spaceId, actor, input.expected, (current) => {
+    if (!current.layouts && !current.legacySnapshot) throw new Error('invalid_portal')
+    if (target === 'grid' && !current.layouts) throw new Error('invalid_portal')
+    current.legacySnapshot = portalLegacySnapshot(current)
+    current.publishedLayout = target
+  })
+}
+
+async function updatePortalSnapshot(spaceId: string, actor: string, rawExpected: unknown,
+  edit: (portal: PortalConfig) => void): Promise<PortalConfig> {
   const space = await getSpaceById(spaceId)
   if (!space || space.kind === 'explore') throw new Error('invalid_portal')
-  const expected = parsePortalConfig(input.expected)
+  const expected = parsePortalConfig(rawExpected)
   const saved = await withLock(p.spaceManifest(spaceId), async () => {
     const manifest = await loadCommunityManifest(spaceId)
     const current = portalSnapshot(manifest, space.kind)
     if (!isDeepStrictEqual(current, expected)) throw new Error('portal_conflict')
-    if (input.layouts === null) delete current.layouts
-    else current.layouts = parsePortalLayouts(input.layouts, current.modules)
+    edit(current)
     manifest.portal = current
     await saveCommunityManifest(spaceId, manifest)
     return current

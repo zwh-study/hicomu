@@ -6,9 +6,10 @@ import { PATCH as patchCommunity } from '../app/api/communities/[id]/portal/rout
 import { PATCH as patchHome } from '../app/api/homes/[id]/portal/route'
 import { signSession } from '../lib/auth'
 import { addMember, createCommunity, createHome } from '../lib/communities'
-import { loadCommunityManifest, saveCommunityManifest } from '../lib/plugins/host'
-import { legacyPortalModules, normalizePortalConfig, savePortalConfig } from '../lib/portal'
+import { installPlugin, loadCommunityManifest, saveCommunityManifest } from '../lib/plugins/host'
+import { legacyPortalModules, normalizePortalConfig, resolvePortalModules, savePortalConfig } from '../lib/portal'
 import { createUser } from '../lib/users'
+import { portalLegacySnapshot, publishedPortalView } from '../lib/portal-layout'
 
 let dir: string
 const header = { id: 'header', pluginId: 'space-header', mode: 'header', limit: 1, config: {} } as const
@@ -94,14 +95,45 @@ it('rejects_stale_layout_write', async () => {
   expect((await loadCommunityManifest(space.id)).portal?.layouts).toEqual(layouts)
 })
 
-it('can revert a confirmed layout to the legacy list without deleting modules', async () => {
+it('restore_and_republish_preserve_saved_grid', async () => {
   const space = await community()
   const expected = await savePortalConfig(space.id, { modules: [header, intro] }, 'alice')
-  const init = await patch('communities', space.id, { layoutEdit: { expected, layouts: { desktop: [place], mobile: [] } } })
+  const layout = { desktop: [place], mobile: [] }
+  const init = await patch('communities', space.id, { layoutEdit: { expected, layouts: layout } })
   expect(init.status).toBe(200)
   const current = (await init.json()).portal
-  expect((await patch('communities', space.id, { layoutEdit: { expected: current, layouts: null } })).status).toBe(200)
-  expect((await loadCommunityManifest(space.id)).portal).toEqual(expected)
+  expect(current.legacySnapshot).toEqual({ source: 'pre_grid', moduleIds: ['header', 'intro'] })
+  expect(current.publishedLayout).toBe('grid')
+  const restore = await patch('communities', space.id, { publishLayout: { expected: current, target: 'legacy' } })
+  expect(restore.status).toBe(200)
+  const restored = (await restore.json()).portal
+  expect(restored).toMatchObject({ layouts: layout, modules: expected.modules, publishedLayout: 'legacy', legacySnapshot: current.legacySnapshot })
+  expect((await patch('communities', space.id, { publishLayout: { expected: current, target: 'grid' } })).status).toBe(409)
+  const latest = { desktop: [{ ...place, x: 4 }], mobile: [place] }
+  const edit = await patch('communities', space.id, { layoutEdit: { expected: restored, layouts: latest } })
+  const drafted = (await edit.json()).portal
+  expect(drafted).toMatchObject({ publishedLayout: 'legacy', layouts: latest })
+  expect((await patch('communities', space.id, { publishLayout: { expected: drafted, target: 'grid' } })).status).toBe(200)
+  expect((await loadCommunityManifest(space.id)).portal).toMatchObject({ publishedLayout: 'grid', layouts: latest, legacySnapshot: current.legacySnapshot })
+})
+
+it('backfills_compatibility_snapshot_once and filters removed or hidden modules on restore', async () => {
+  const space = await community()
+  await installPlugin(space.id, 'text-block')
+  const old = await savePortalConfig(space.id, { modules: [intro, header] }, 'alice')
+  const manifest = await loadCommunityManifest(space.id)
+  const expected = { ...old, layouts: { desktop: [place], mobile: [] } }
+  await saveCommunityManifest(space.id, { ...manifest, portal: expected })
+  expect(portalLegacySnapshot(expected)).toEqual({ source: 'compatibility', moduleIds: ['intro', 'header'] })
+  expect((await loadCommunityManifest(space.id)).portal?.legacySnapshot).toBeUndefined()
+  const restored = await patch('communities', space.id, { publishLayout: { expected, target: 'legacy' } })
+  expect(restored.status).toBe(200)
+  await savePortalConfig(space.id, { modules: [header, intro] }, 'alice')
+  const after = await loadCommunityManifest(space.id)
+  expect(after.portal?.legacySnapshot?.moduleIds).toEqual(['intro', 'header'])
+  expect(publishedPortalView(after.portal!, resolvePortalModules(after)).modules.map((m) => m.id)).toEqual(['intro', 'header'])
+  expect(publishedPortalView(after.portal!, resolvePortalModules(after, ['intro'])).modules.map((m) => m.id)).toEqual(['header'])
+  expect(after.plugins).toEqual(manifest.plugins)
 })
 
 it('preserves layouts on ordinary saves and removes references to deleted modules', async () => {
