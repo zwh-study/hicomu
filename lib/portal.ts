@@ -109,10 +109,13 @@ export async function savePortalConfig(spaceId: string, raw: unknown, actor: str
 
 export function portalSnapshot(manifest: Awaited<ReturnType<typeof loadCommunityManifest>>, kind: ResolvedPortalModuleKind): PortalConfig {
   const stored = isStoredPortal(manifest.portal) ? normalizePortalConfig(manifest.portal) : null
-  return stored ?? {
+  if (stored) return stored
+  const fallback = {
     ...(manifest.portal?.preset ? { preset: manifest.portal.preset } : {}),
     modules: legacyPortalModules(manifest, kind),
   }
+  // Some pre-instance manifests already have space appearance settings.
+  return normalizePortalConfig({ ...manifest.portal, ...fallback, layouts: undefined }) ?? fallback
 }
 
 /** Layout-only writes never change module config, installs, or the legacy order. */

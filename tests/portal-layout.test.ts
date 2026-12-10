@@ -56,6 +56,20 @@ it('legacy_has_no_layouts and opts in without changing installed plugins', async
   expect(after.portal).toMatchObject({ ...expected, layouts })
 })
 
+it('preserves appearance when a pre-instance home opts into the grid', async () => {
+  const space = await community()
+  const manifest = await loadCommunityManifest(space.id)
+  const skin = { primary: '#f97316' }
+  // The old format stores a portal list but no stable instance IDs.
+  manifest.portal = { modules: manifest.portal!.modules.map((module) => ({ ...module, id: '' })), skin }
+  await saveCommunityManifest(space.id, manifest)
+  const before = await loadCommunityManifest(space.id)
+  const expected = { modules: legacyPortalModules(before, 'community'), skin }
+  const response = await patch('communities', space.id, { layoutEdit: { expected, layouts: empty } })
+  expect(response.status).toBe(200)
+  expect((await loadCommunityManifest(space.id)).portal?.skin).toEqual(skin)
+})
+
 it('rejects_invalid_placement', async () => {
   const space = await community()
   const expected = await savePortalConfig(space.id, { modules: [header, intro] }, 'alice')
