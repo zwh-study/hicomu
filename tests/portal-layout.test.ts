@@ -80,6 +80,16 @@ it('rejects_stale_layout_write', async () => {
   expect((await loadCommunityManifest(space.id)).portal?.layouts).toEqual(layouts)
 })
 
+it('can revert a confirmed layout to the legacy list without deleting modules', async () => {
+  const space = await community()
+  const expected = await savePortalConfig(space.id, { modules: [header, intro] }, 'alice')
+  const init = await patch('communities', space.id, { layoutEdit: { expected, layouts: { desktop: [place], mobile: [] } } })
+  expect(init.status).toBe(200)
+  const current = (await init.json()).portal
+  expect((await patch('communities', space.id, { layoutEdit: { expected: current, layouts: null } })).status).toBe(200)
+  expect((await loadCommunityManifest(space.id)).portal).toEqual(expected)
+})
+
 it('preserves layouts on ordinary saves and removes references to deleted modules', async () => {
   const space = await community()
   const expected = await savePortalConfig(space.id, { modules: [header, intro] }, 'alice')

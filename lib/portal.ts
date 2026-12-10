@@ -127,7 +127,8 @@ export async function savePortalLayouts(spaceId: string, actor: string, input: u
     const manifest = await loadCommunityManifest(spaceId)
     const current = portalSnapshot(manifest, space.kind)
     if (!isDeepStrictEqual(current, expected)) throw new Error('portal_conflict')
-    current.layouts = parsePortalLayouts(input.layouts, current.modules)
+    if (input.layouts === null) delete current.layouts
+    else current.layouts = parsePortalLayouts(input.layouts, current.modules)
     manifest.portal = current
     await saveCommunityManifest(spaceId, manifest)
     return current

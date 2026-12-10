@@ -30,6 +30,8 @@ import {
 } from '@/lib/portal-modules'
 import type {
   PluginManifest,
+  PortalConfig,
+  PortalLayouts,
   PortalModule,
   PortalModuleMode,
   PortalPreset,
@@ -43,6 +45,7 @@ import type {
 import type { PortalStream } from '@/lib/portal'
 import type { ResolvedPortalModule } from '@/lib/portal-config'
 import { PortalModuleView } from './PortalModules'
+import { PortalLayoutControls } from './PortalLayoutControls'
 import { SchemaForm } from './SchemaForm'
 import { SpaceLayerEditor } from './SpaceLayerEditor'
 import { SpacePluginLayers, type SerializedPluginRuntime } from './SpacePluginLayers'
@@ -113,6 +116,7 @@ export function PortalLayoutStudio({
   blogEnabled,
   initialModules,
   initialPreset,
+  initialPortal,
   catalog,
   installedIds,
   enabledIds,
@@ -134,6 +138,7 @@ export function PortalLayoutStudio({
   blogEnabled: boolean
   initialModules: PortalModule[]
   initialPreset?: PortalPreset
+  initialPortal?: PortalConfig
   /** Every module-capable plugin, installed or not; adding one installs it. */
   catalog: PluginManifest[]
   installedIds: string[]
@@ -264,6 +269,12 @@ export function PortalLayoutStudio({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const presetRef = useRef<PortalPreset | undefined>(initialPreset)
+  const savedPortal = useRef(initialPortal)
+  const [savedLayouts, setSavedLayouts] = useState(initialPortal?.layouts)
+  const [showGrid, setShowGrid] = useState(Boolean(initialPortal?.layouts))
+  const [layoutSaving, setLayoutSaving] = useState(false)
+  const layoutSavingRef = useRef(false)
+  const [layoutUndo, setLayoutUndo] = useState<Array<PortalLayouts | null>>([])
   const router = useRouter()
 
   useEffect(() => {
@@ -294,7 +305,7 @@ export function PortalLayoutStudio({
     }))
 
   async function flush() {
-    if (savingRef.current) return
+    if (savingRef.current || layoutSavingRef.current) return
     const task = pending.current
     if (!task) {
       setSaving(false)
@@ -334,6 +345,9 @@ export function PortalLayoutStudio({
         )
         return
       }
+      const result = (await res.json()) as { portal: PortalConfig }
+      savedPortal.current = result.portal
+      setSavedLayouts(result.portal.layouts)
       setMessage('已自动保存')
       // Refresh stream slices and the saved module props; local order stays put.
       router.refresh()
@@ -343,6 +357,39 @@ export function PortalLayoutStudio({
       savingRef.current = false
       if (pending.current) void flush()
       else setSaving(false)
+    }
+  }
+
+  async function saveLayouts(layouts: PortalLayouts | null, undo = false): Promise<boolean> {
+    if (savingRef.current || layoutSavingRef.current || pending.current || !savedPortal.current) return false
+    const expected = savedPortal.current
+    layoutSavingRef.current = true
+    setLayoutSaving(true)
+    setError('')
+    try {
+      const res = await fetch(`${apiBase}/portal`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ layoutEdit: { expected, layouts } }),
+      })
+      const result = (await res.json()) as { portal?: PortalConfig; message?: string }
+      if (!res.ok || !result.portal) {
+        setError(result.message ?? '保存布局失败，请稍后再试')
+        return false
+      }
+      savedPortal.current = result.portal
+      setSavedLayouts(result.portal.layouts)
+      setLayoutUndo((history) => undo ? history.slice(0, -1) : [...history.slice(-14), expected.layouts ?? null])
+      setMessage('已保存布局')
+      router.refresh()
+      return true
+    } catch {
+      setError('网络异常，布局草稿未保存')
+      return false
+    } finally {
+      layoutSavingRef.current = false
+      setLayoutSaving(false)
+      if (pending.current) void flush()
     }
   }
 
@@ -468,6 +515,8 @@ export function PortalLayoutStudio({
     }
 
     const nextPortal = payload.portal
+    savedPortal.current = nextPortal
+    setSavedLayouts(nextPortal.layouts)
     modulesRef.current = nextPortal.modules
     presetRef.current = nextPortal.preset
     backdropRef.current = nextPortal.backdrop ?? null
@@ -896,6 +945,25 @@ export function PortalLayoutStudio({
             if ((event.target as Element | null)?.closest('a')) event.preventDefault()
           }}
         >
+        {initialPortal && (
+          <div className="hc-portal-layout-toolbar">
+            <button type="button" className="hc-text-button" disabled={layoutSaving} onClick={() => setShowGrid((open) => !open)}>
+              {showGrid ? '管理模块' : '快速开始与双端布局'}
+            </button>
+            {showGrid && layoutUndo.length > 0 && (
+              <button type="button" className="hc-text-button" disabled={saving || layoutSaving} onClick={() => void saveLayouts(layoutUndo.at(-1) ?? null, true)}>撤销布局变更</button>
+            )}
+          </div>
+        )}
+        {initialPortal && showGrid ? (
+          <PortalLayoutControls saved={savedLayouts} busy={saving || layoutSaving} onSave={saveLayouts}
+            space={space} basePath={basePath} streams={streams} memberCount={memberCount} owner={owner}
+            blogEnabled={blogEnabled} canWrite showEmpty pluginRuntimes={liveRuntimes}
+            modules={modules.flatMap(({ pluginId, ...module }) => {
+              const plugin = catalogById.get(pluginId)
+              return plugin && (enabled.has(pluginId) || (pluginId === 'space-header' && !installed.has(pluginId))) ? [{ ...module, plugin }] : []
+            })} />
+        ) : <>
         {modules.length === 0 && !dragPlugin ? (
           <p className="hc-empty-line">还没有模块。把左侧的插件拖到这里（或点一下）就能添加。</p>
         ) : null}
@@ -1563,6 +1631,7 @@ export function PortalLayoutStudio({
             <p className="hc-empty-line">松开鼠标即可放置到底部。</p>
           </div>
         )}
+        </>}
         </div>
       </SpacePluginLayers>
 

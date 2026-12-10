@@ -5,7 +5,7 @@ import { loadCommunityManifest, loadSpacePluginRuntimes } from '@/lib/plugins/ho
 import { listPluginsForSpace, spacePluginMap } from '@/lib/community-plugins'
 import { hasSiteDefaultAiConfig } from '@/lib/ai-plugin-gen'
 import { moduleCatalogFor } from '@/lib/plugin-catalog'
-import { loadPortalStreams, resolvePortalModules } from '@/lib/portal'
+import { loadPortalStreams, portalSnapshot, resolvePortalModules } from '@/lib/portal'
 import { BackLink } from '@/components/BackLink'
 import { PortalLayoutStudio } from '@/components/PortalLayoutStudio'
 import { SpaceAppearance } from '@/components/SpaceAppearance'
@@ -93,6 +93,7 @@ export default async function CommunityLayoutPage({ params }: { params: Promise<
           config: module.config,
         }))}
         initialPreset={manifest.portal?.preset}
+        initialPortal={portalSnapshot(manifest, 'community')}
         catalog={modulePlugins}
         installedIds={installedIds}
         enabledIds={enabledIds}
