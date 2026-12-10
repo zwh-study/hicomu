@@ -17,6 +17,7 @@ import {
   savePortalConfig,
   starterModules,
 } from '../lib/portal'
+import { resolvePortalPlacements } from '../lib/portal-layout'
 import { exportCommunityTemplate } from '../lib/community-template'
 import { parseTemplate } from '../lib/templates'
 import type { Space, User } from '../lib/types'
@@ -262,6 +263,18 @@ describe('portal streams', () => {
     expect(feed.items[0].excerpt).toBe('动态正文')
   })
 
+  it('only_places_visible_modules and unsupported_entry_keeps_normal_view', async () => {
+    const space = await setup()
+    await installPlugin(space.id, 'text-block')
+    await savePortalConfig(space.id, { modules: [
+      { id: 'intro', pluginId: 'text-block', mode: 'text' },
+      { id: 'journal', pluginId: 'blog', mode: 'stream' },
+    ] }, 'alice')
+    const modules = resolvePortalModules(await loadCommunityManifest(space.id), ['journal'])
+    const placements = ['intro', 'journal', 'missing'].map((moduleId, y) => ({ moduleId, x: 0, y, w: 4, h: 1, presentation: 'entry' as const }))
+    expect(resolvePortalPlacements(placements, modules).map(({ placement }) => [placement.moduleId, placement.presentation])).toEqual([['intro', undefined]])
+  })
+
   it('partitions repeated streams of the same plugin without repeating rows', async () => {
     const community = await setup()
     for (const title of ['第一篇', '第二篇', '第三篇']) {
@@ -299,6 +312,15 @@ describe('portal streams', () => {
     expect(streams[1].items).toHaveLength(1)
     const firstIds = new Set(streams[0].items.map((item) => item.id))
     expect(streams[1].items.every((item) => !firstIds.has(item.id))).toBe(true)
+    // mobile_entry_does_not_reslice_blog: compose the layout after allocation, by ID.
+    const modules = resolvePortalModules(manifest)
+    const resolved = resolvePortalPlacements([1, 0].map((i, y) => ({
+      moduleId: modules[i].id, x: 0, y, w: 4, h: 1, ...(i ? { presentation: 'entry' as const } : {}),
+    })), modules)
+    expect(resolved.map(({ module, placement }) => [module.id, module.mode, placement.presentation])).toEqual([
+      [streams[1].moduleId, 'stream', 'entry'], [streams[0].moduleId, 'stream', undefined],
+    ])
+    expect(streams.find((item) => item.moduleId === resolved[1].module.id)?.items.map((item) => item.id)).toEqual([...firstIds])
     expect(streams.map((stream) => stream.moduleId)).toHaveLength(2)
   })
 

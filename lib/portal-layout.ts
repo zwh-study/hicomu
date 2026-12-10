@@ -1,3 +1,4 @@
+import type { ResolvedPortalModule } from './portal-config'
 import type { PortalDevice, PortalLayouts, PortalModule, PortalPlacement } from './types'
 
 export const PORTAL_COLUMNS: Record<PortalDevice, number> = { desktop: 12, mobile: 4 }
@@ -48,4 +49,19 @@ export function parsePortalLayouts(raw: unknown, modules: readonly PortalModule[
     }
   }
   return layouts
+}
+
+export function moduleHasEntry(module: ResolvedPortalModule): boolean {
+  return module.plugin.surfaces.some((surface) => surface.type === 'nav')
+}
+
+export function resolvePortalPlacements(layout: readonly PortalPlacement[], visibleModules: readonly ResolvedPortalModule[]): Array<{ placement: PortalPlacement; module: ResolvedPortalModule }> {
+  const modules = new Map(visibleModules.map((module) => [module.id, module]))
+  return layout.flatMap((position) => {
+    const module = modules.get(position.moduleId)
+    if (!module) return []
+    const { presentation, ...geometry } = position
+    const placement = presentation && moduleHasEntry(module) ? position : geometry
+    return [{ module, placement }]
+  })
 }

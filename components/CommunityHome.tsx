@@ -1,10 +1,11 @@
 import Link from 'next/link'
-import type { Membership, Prefs, Space } from '@/lib/types'
+import type { Membership, PortalLayouts, Prefs, Space } from '@/lib/types'
 import type { PortalStream } from '@/lib/portal'
 import type { ResolvedPortalModule } from '@/lib/portal-config'
 import { CommunityViewSettings } from './CommunityViewSettings'
 import { LeaveCommunityButton } from './LeaveCommunityButton'
 import { PortalModules } from './PortalModules'
+import { PortalGrid } from './PortalGrid'
 import type { SerializedPluginRuntime } from './SpacePluginLayers'
 
 /**
@@ -16,6 +17,7 @@ export function CommunityHome({
   membership,
   memberCount,
   modules,
+  layouts,
   allModules,
   streams,
   prefs,
@@ -28,6 +30,7 @@ export function CommunityHome({
   memberCount: number
   /** Modules visible to this viewer (personal hidden instances removed). */
   modules: ResolvedPortalModule[]
+  layouts?: PortalLayouts
   /** Every module, used by the personal hide panel. */
   allModules: ResolvedPortalModule[]
   streams: PortalStream[]
@@ -70,7 +73,9 @@ export function CommunityHome({
         ) : null}
       </div>
 
-      <PortalModules
+      {layouts ? <PortalGrid space={community} modules={modules} layouts={layouts} streams={streams}
+        basePath={basePath} memberCount={memberCount} blogEnabled={blogEnabled} canWrite
+        pluginRuntimes={pluginRuntimes} safeMode={safeMode} /> : <PortalModules
         space={community}
         modules={modules}
         streams={streams}
@@ -80,7 +85,7 @@ export function CommunityHome({
         canWrite
         pluginRuntimes={pluginRuntimes}
         safeMode={safeMode}
-      />
+      />}
     </div>
   )
 }

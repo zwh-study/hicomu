@@ -1,4 +1,13 @@
 /* ---- Community Portal, Feed, Blocks & Layout Studio ---- */
+.hc-portal-grid {
+  display: grid;
+  grid-auto-rows: minmax(2rem, auto);
+  gap: 12px;
+  align-items: stretch;
+}
+
+.hc-portal-grid-cell { min-width: 0; min-height: 0; }
+.hc-portal-grid-cell > :last-child { margin-bottom: 0; }
 .hc-pinned,
 .hc-module,
 .hc-post {

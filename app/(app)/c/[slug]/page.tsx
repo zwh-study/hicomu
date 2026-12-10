@@ -6,7 +6,7 @@ import { spacePluginMap } from '@/lib/community-plugins'
 import { communityAccess, joinAccessFor } from '@/lib/visibility'
 import { joinPluginForSpace } from '@/lib/joins'
 import { getPrefs } from '@/lib/prefs'
-import { loadPortalStreams, resolvePortalModules } from '@/lib/portal'
+import { loadPortalStreams, normalizePortalConfig, resolvePortalModules } from '@/lib/portal'
 import { CommunityHome } from '@/components/CommunityHome'
 import { JoinCard, type JoinMode } from '@/components/JoinCard'
 import type { SerializedPluginRuntime } from '@/components/SpacePluginLayers'
@@ -116,6 +116,7 @@ export default async function CommunityPage({
       memberCount={members.length}
       modules={modules}
       allModules={allModules}
+      layouts={normalizePortalConfig(manifest.portal)?.layouts}
       streams={streams}
       prefs={prefs}
       blogEnabled={blogEnabled}

@@ -217,6 +217,7 @@ export function PortalModuleView({
   owner,
   blogEnabled,
   canWrite,
+  presentation,
   /** The studio shows an empty block so a freshly added module is visible. */
   showEmpty = false,
   pluginRuntimes,
@@ -232,11 +233,13 @@ export function PortalModuleView({
   owner?: User | null
   blogEnabled: boolean
   canWrite: boolean
+  presentation?: 'entry'
   showEmpty?: boolean
   pluginRuntimes?: Record<string, SerializedPluginRuntime>
   safeMode?: boolean
   discoverableCommunities?: DiscoverableCommunity[]
 }) {
+  if (presentation === 'entry') return <EntryLink module={module} basePath={basePath} />
   if (module.mode === 'header') {
     return (
       <SpaceHeader

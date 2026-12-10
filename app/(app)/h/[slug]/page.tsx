@@ -5,11 +5,12 @@ import { ensureHomeForUser, getHomeBySlug } from '@/lib/communities'
 import { homeAccess } from '@/lib/visibility'
 import { loadCommunityManifest, loadSpacePluginRuntimes } from '@/lib/plugins/host'
 import { spacePluginMap } from '@/lib/community-plugins'
-import { resolvePortalModules } from '@/lib/portal-config'
+import { normalizePortalConfig, resolvePortalModules } from '@/lib/portal-config'
 import { loadPortalStreams } from '@/lib/portal'
 import { findUser } from '@/lib/users'
 import { BackLink } from '@/components/BackLink'
 import { PortalModules } from '@/components/PortalModules'
+import { PortalGrid } from '@/components/PortalGrid'
 import type { SerializedPluginRuntime } from '@/components/SpacePluginLayers'
 
 const ACCESS_HINT: Record<string, string> = {
@@ -52,6 +53,7 @@ export default async function HomePage({
   const manifest = await loadCommunityManifest(home.id)
   const customPlugins = await spacePluginMap(home.id, user.username)
   const blogEnabled = manifest.plugins.some((install) => install.id === 'blog' && install.enabled)
+  const layouts = normalizePortalConfig(manifest.portal)?.layouts
   const modules = resolvePortalModules(manifest, [], 'home', customPlugins)
   const streams = await loadPortalStreams({
     community: home,
@@ -103,7 +105,9 @@ export default async function HomePage({
         <p className="hc-hint">{ACCESS_HINT[access]}</p>
       ) : null}
 
-      <PortalModules
+      {layouts ? <PortalGrid space={home} modules={modules} layouts={layouts} streams={streams}
+        basePath={basePath} owner={owner} blogEnabled={blogEnabled} canWrite={isOwner}
+        pluginRuntimes={pluginRuntimes} safeMode={safeMode} /> : <PortalModules
         space={home}
         modules={modules}
         streams={streams}
@@ -113,7 +117,7 @@ export default async function HomePage({
         canWrite={isOwner}
         pluginRuntimes={pluginRuntimes}
         safeMode={safeMode}
-      />
+      />}
     </section>
   )
 }
