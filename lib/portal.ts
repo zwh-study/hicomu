@@ -153,6 +153,16 @@ export async function publishPortalLayout(spaceId: string, actor: string, input:
   })
 }
 
+export async function editPortalModule(spaceId: string, actor: string, input: unknown): Promise<PortalConfig> {
+  if (!input || typeof input !== 'object' || !('expected' in input) || !('module' in input)) throw new Error('invalid_portal')
+  const [module] = parsePortalConfig({ modules: [input.module] }).modules
+  return updatePortalSnapshot(spaceId, actor, input.expected, (current) => {
+    const old = current.modules.find((entry) => entry.id === module.id)
+    if (!old || old.pluginId !== module.pluginId) throw new Error('invalid_portal')
+    current.modules = current.modules.map((entry) => entry.id === module.id ? module : entry)
+  })
+}
+
 async function updatePortalSnapshot(spaceId: string, actor: string, rawExpected: unknown,
   edit: (portal: PortalConfig) => void): Promise<PortalConfig> {
   const space = await getSpaceById(spaceId)

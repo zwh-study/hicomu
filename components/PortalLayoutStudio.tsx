@@ -5,25 +5,9 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { isCommunityPluginId } from '@/lib/plugin-catalog'
 import { defaultConfigFromSchema } from '@/lib/community-plugin-shared'
-import { SPACE_HEADER_STYLES, spaceHeaderConfig } from '@/lib/space-header'
-import {
-  MAX_TEXT_BLOCK_LENGTH,
-  TEXT_BLOCK_ALIGNS,
-  TEXT_BLOCK_SIZES,
-  textBlockConfig,
-} from '@/lib/text-block'
-import {
-  MAX_IMAGE_ALT,
-  MAX_IMAGE_CAPTION,
-  imageBlockConfig,
-} from '@/lib/image-block'
-import { MAX_MUSIC_ARTIST, MAX_MUSIC_TITLE, musicBlockConfig } from '@/lib/music-block'
 import { isAudioMediaUrl, isCommunityMediaUrl } from '@/lib/media-url'
 import {
-  MAX_MODULE_TITLE,
-  MAX_PORTAL_LIMIT,
   PORTAL_PRESETS,
-  clampPortalLimit,
   makeModule,
   moduleModesFor,
   starterModules,
@@ -47,7 +31,8 @@ import type { SpaceAgentLayoutProposal } from '@/lib/ai-space-agent'
 import type { ResolvedPortalModule } from '@/lib/portal-config'
 import { PortalModuleView } from './PortalModules'
 import { PortalLayoutControls } from './PortalLayoutControls'
-import { SchemaForm } from './SchemaForm'
+import { PortalModuleFields } from './PortalModuleFields'
+import { PortalModuleSettingsDialog } from './PortalModuleSettingsDialog'
 import { SpaceLayerEditor } from './SpaceLayerEditor'
 import { SpacePluginLayers, type SerializedPluginRuntime } from './SpacePluginLayers'
 import { ExpertPluginEditor } from './ExpertPluginEditor'
@@ -70,12 +55,6 @@ const MODE_LABEL: Record<PortalModuleMode, string> = {
   image: '图片',
   music: '音乐',
   explore: '公开内容',
-}
-
-const ALIGN_LABEL: Record<string, string> = {
-  left: '左对齐',
-  center: '居中',
-  right: '右对齐',
 }
 
 function newId(): string {
@@ -179,6 +158,7 @@ export function PortalLayoutStudio({
   const [installed, setInstalled] = useState<Set<string>>(new Set(installedIds))
   const [enabled, setEnabled] = useState<Set<string>>(new Set(enabledIds))
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [moduleDialog, setModuleDialog] = useState<{ expected: PortalConfig; module: PortalModule } | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const paletteRef = useRef<HTMLElement | null>(null)
   const [palettePos, setPalettePos] = useState<{ x: number; y: number } | null>(null)
@@ -614,65 +594,72 @@ export function PortalLayoutStudio({
     commit(modulesRef.current.map((module, i) => (i === index ? patch(module) : module)))
   }
 
-  function updateModule(moduleId: string, patch: (module: PortalModule) => PortalModule) {
-    commit(modulesRef.current.map((module) => (module.id === moduleId ? patch(module) : module)))
+  async function uploadPortalMedia(kind: 'image' | 'audio', file: File): Promise<string> {
+    const fallback = kind === 'image' ? '图片上传失败' : '音乐上传失败'
+    const form = new FormData()
+    form.append('file', file)
+    const res = await fetch(`${apiBase}/media`, { method: 'POST', body: form })
+    const data = (await res.json().catch(() => ({}))) as { message?: string; url?: unknown }
+    if (!res.ok) throw new Error(data.message || fallback)
+    const src = data.url
+    if (typeof src !== 'string' || !(kind === 'image' ? isCommunityMediaUrl(src, space.id) : isAudioMediaUrl(src, space.id))) {
+      throw new Error(fallback)
+    }
+    return src
   }
 
-  async function uploadImage(moduleId: string, file: File | undefined) {
+  async function uploadInline(moduleId: string, kind: 'image' | 'audio', file: File | undefined) {
     if (!file || uploadingId) return
     setUploadingId(moduleId)
     setError('')
     try {
-      const form = new FormData()
-      form.append('file', file)
-      const res = await fetch(`${apiBase}/media`, { method: 'POST', body: form })
-      if (!res.ok) {
-        const data = (await res.json().catch(() => null)) as { message?: unknown } | null
-        setError(typeof data?.message === 'string' && data.message ? data.message : '图片上传失败')
-        return
-      }
-      const data = (await res.json().catch(() => ({}))) as { url?: unknown }
-      if (!isCommunityMediaUrl(data.url, space.id)) {
-        setError('图片上传失败')
-        return
-      }
-      updateModule(moduleId, (current) => ({
-        ...current,
-        config: { ...current.config, src: data.url },
-      }))
-    } catch {
-      setError('图片上传失败')
+      const src = await uploadPortalMedia(kind, file)
+      commit(modulesRef.current.map((module) => module.id === moduleId
+        ? { ...module, config: { ...module.config, src } }
+        : module))
+    } catch (error) {
+      setError(error instanceof Error ? error.message : '上传失败')
     } finally {
       setUploadingId(null)
     }
   }
 
-  async function uploadMusic(moduleId: string, file: File | undefined) {
-    if (!file || uploadingId) return
-    setUploadingId(moduleId)
-    setError('')
+  function openModuleSettings(id: string) {
+    const expected = savedPortal.current
+    if (!expected || savingRef.current || pending.current || layoutSavingRef.current) return
+    const module = expected.modules.find((item) => item.id === id)
+    if (!module) return
+    setModuleDialog({ expected, module })
+    if (isCommunityPluginId(module.pluginId)) setFocusedPluginId(module.pluginId)
+  }
+
+  async function saveModuleSettings(expected: PortalConfig, module: PortalModule) {
+    if (savingRef.current || pending.current || layoutSavingRef.current) throw new Error('工作室正在保存，请稍后再试')
+    layoutSavingRef.current = true
+    setLayoutSaving(true)
     try {
-      const form = new FormData()
-      form.append('file', file)
-      const res = await fetch(`${apiBase}/media`, { method: 'POST', body: form })
-      if (!res.ok) {
-        const data = (await res.json().catch(() => null)) as { message?: unknown } | null
-        setError(typeof data?.message === 'string' && data.message ? data.message : '音乐上传失败')
-        return
+      const res = await fetch(`${apiBase}/portal`, {
+        method: 'PATCH', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ editModule: { expected, module } }),
+      })
+      const result = (await res.json()) as { portal?: PortalConfig; message?: string }
+      if (!res.ok || !result.portal) throw new Error(result.message ?? '保存设置失败')
+      const portal = result.portal
+      savedPortal.current = portal
+      setSavedLayouts(portal.layouts)
+      const committed = portal.modules.find((item) => item.id === module.id)
+      if (committed) {
+        const next = modulesRef.current.map((item) => item.id === committed.id ? committed : item)
+        modulesRef.current = next
+        setModules(next)
       }
-      const data = (await res.json().catch(() => ({}))) as { url?: unknown }
-      if (!isAudioMediaUrl(data.url, space.id)) {
-        setError('音乐上传失败')
-        return
-      }
-      updateModule(moduleId, (current) => ({
-        ...current,
-        config: { ...current.config, src: data.url },
-      }))
-    } catch {
-      setError('音乐上传失败')
+      setModuleDialog(null)
+      setMessage('已保存模块设置')
+      router.refresh()
     } finally {
-      setUploadingId(null)
+      layoutSavingRef.current = false
+      setLayoutSaving(false)
+      if (pending.current) void flush()
     }
   }
 
@@ -745,7 +732,7 @@ export function PortalLayoutStudio({
         }),
       )
       commit(next, presetRef.current, 100)
-      setEditingId(next[at].id)
+      if (kind === 'explore') setEditingId(next[at].id)
     } finally {
       setBusyAdd(null)
     }
@@ -796,6 +783,7 @@ export function PortalLayoutStudio({
     )
   }
 
+  const dialogPlugin = moduleDialog && catalogById.get(moduleDialog.module.pluginId)
   return (
     <div
       className={[
@@ -992,11 +980,6 @@ export function PortalLayoutStudio({
               limit: module.limit,
               config: module.config,
             }
-            const headerConfig = spaceHeaderConfig(module.config)
-            const textConfig = textBlockConfig(module.config)
-            const imageConfig = imageBlockConfig(module.config)
-            const musicConfig = musicBlockConfig(module.config)
-            const streamLayout = module.config.layout === 'grid' ? 'grid' : 'list'
             const classNames = [
               'hc-studio-block',
               dragIndex === index ? 'hc-portal-module-dragging' : '',
@@ -1048,7 +1031,9 @@ export function PortalLayoutStudio({
                   <button
                     className="hc-text-button"
                     type="button"
+                    disabled={kind !== 'explore' && (saving || layoutSaving)}
                     onClick={() => {
+                      if (kind !== 'explore') { openModuleSettings(module.id); return }
                       const nextOpen = editingId === module.id ? null : module.id
                       setEditingId(nextOpen)
                       if (nextOpen && isCommunityPluginId(module.pluginId)) {
@@ -1084,528 +1069,12 @@ export function PortalLayoutStudio({
                   pluginRuntimes={liveRuntimes}
                 />
 
-                {editingId === module.id ? (
+                {kind === 'explore' && editingId === module.id ? (
                   <div className="hc-studio-block-settings">
-                    {module.mode !== 'header' &&
-                    module.mode !== 'image' &&
-                    module.mode !== 'music' &&
-                    module.mode !== 'explore' ? (
-                      <label className="hc-field">
-                        标题
-                        <input
-                          className="hc-input"
-                          value={module.title ?? ''}
-                          maxLength={MAX_MODULE_TITLE}
-                          placeholder={module.mode === 'text' ? '小标题（可选）' : plugin.name}
-                          onChange={(event) =>
-                            update(index, (current) => ({
-                              ...current,
-                              ...(event.target.value ? { title: event.target.value } : { title: undefined }),
-                            }))
-                          }
-                        />
-                      </label>
-                    ) : null}
-
-                    {module.mode === 'text' ? (
-                      <>
-                        <label className="hc-field hc-studio-text-field">
-                          文字
-                          <textarea
-                            className="hc-textarea"
-                            rows={5}
-                            maxLength={MAX_TEXT_BLOCK_LENGTH}
-                            placeholder="写一段固定文字，换行会保留"
-                            value={typeof module.config.text === 'string' ? module.config.text : ''}
-                            onChange={(event) =>
-                              update(index, (current) => ({
-                                ...current,
-                                config: { ...current.config, text: event.target.value },
-                              }))
-                            }
-                          />
-                        </label>
-                        <label className="hc-field">
-                          对齐
-                          <select
-                            className="hc-input"
-                            value={textConfig.align}
-                            onChange={(event) =>
-                              update(index, (current) => ({
-                                ...current,
-                                config: { ...current.config, align: event.target.value },
-                              }))
-                            }
-                          >
-                            {TEXT_BLOCK_ALIGNS.map((value) => (
-                              <option key={value} value={value}>
-                                {ALIGN_LABEL[value]}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label className="hc-field">
-                          字号
-                          <select
-                            className="hc-input"
-                            value={textConfig.size}
-                            onChange={(event) =>
-                              update(index, (current) => ({
-                                ...current,
-                                config: { ...current.config, size: Number(event.target.value) },
-                              }))
-                            }
-                          >
-                            {[...new Set([...TEXT_BLOCK_SIZES, textConfig.size])]
-                              .sort((a, b) => a - b)
-                              .map((value) => (
-                                <option key={value} value={value}>
-                                  {value}px
-                                </option>
-                              ))}
-                          </select>
-                        </label>
-                        <label className="hc-checkbox">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(textConfig.color)}
-                            onChange={(event) =>
-                              update(index, (current) => ({
-                                ...current,
-                                config: {
-                                  ...current.config,
-                                  color: event.target.checked
-                                    ? (textConfig.color ?? '#3b82f6')
-                                    : null,
-                                },
-                              }))
-                            }
-                          />
-                          自定义颜色
-                        </label>
-                        {textConfig.color ? (
-                          <input
-                            className="hc-color-input"
-                            type="color"
-                            value={textConfig.color}
-                            aria-label="文字颜色"
-                            onChange={(event) =>
-                              update(index, (current) => ({
-                                ...current,
-                                config: { ...current.config, color: event.target.value },
-                              }))
-                            }
-                          />
-                        ) : null}
-                      </>
-                    ) : null}
-
-                    {module.mode === 'image' ? (
-                      <>
-                        {isCommunityMediaUrl(imageConfig.src, space.id) ? (
-                          <img className="hc-image-block-preview" src={imageConfig.src} alt="" />
-                        ) : (
-                          <p className="hc-hint">还没有图片。</p>
-                        )}
-                        <label className="hc-field hc-studio-text-field">
-                          上传图片
-                          <input
-                            className="hc-input"
-                            type="file"
-                            accept="image/png,image/jpeg,image/webp,image/gif"
-                            disabled={uploadingId === module.id}
-                            onChange={(event) => {
-                              const file = event.target.files?.[0]
-                              event.target.value = ''
-                              void uploadImage(module.id, file)
-                            }}
-                          />
-                        </label>
-                        {isCommunityMediaUrl(imageConfig.src, space.id) ? (
-                          <button
-                            className="hc-text-button"
-                            type="button"
-                            onClick={() =>
-                              update(index, (current) => ({
-                                ...current,
-                                config: { ...current.config, src: null },
-                              }))
-                            }
-                          >
-                            移除图片
-                          </button>
-                        ) : null}
-                        <label className="hc-field">
-                          说明
-                          <input
-                            className="hc-input"
-                            value={imageConfig.caption}
-                            maxLength={MAX_IMAGE_CAPTION}
-                            placeholder="图片下方的说明（可选）"
-                            onChange={(event) =>
-                              update(index, (current) => ({
-                                ...current,
-                                config: { ...current.config, caption: event.target.value },
-                              }))
-                            }
-                          />
-                        </label>
-                        <label className="hc-field">
-                          替代文字
-                          <input
-                            className="hc-input"
-                            value={imageConfig.alt}
-                            maxLength={MAX_IMAGE_ALT}
-                            placeholder="图片加载失败时显示（可选）"
-                            onChange={(event) =>
-                              update(index, (current) => ({
-                                ...current,
-                                config: { ...current.config, alt: event.target.value },
-                              }))
-                            }
-                          />
-                        </label>
-                      </>
-                    ) : null}
-
-                    {module.mode === 'music' ? (
-                      <>
-                        {isAudioMediaUrl(musicConfig.src, space.id) ? (
-                          <audio
-                            className="hc-music-preview"
-                            controls
-                            preload="metadata"
-                            src={musicConfig.src}
-                          />
-                        ) : (
-                          <p className="hc-hint">还没有上传音乐。</p>
-                        )}
-                        <label className="hc-field hc-studio-text-field">
-                          上传音乐
-                          <input
-                            className="hc-input"
-                            type="file"
-                            accept="audio/mpeg,audio/mp4,audio/ogg,audio/wav,audio/flac,.mp3,.m4a,.ogg,.wav,.flac"
-                            disabled={uploadingId === module.id}
-                            onChange={(event) => {
-                              const file = event.target.files?.[0]
-                              event.target.value = ''
-                              void uploadMusic(module.id, file)
-                            }}
-                          />
-                        </label>
-                        <label className="hc-field">
-                          曲名
-                          <input
-                            className="hc-input"
-                            value={musicConfig.title}
-                            maxLength={MAX_MUSIC_TITLE}
-                            placeholder="播放器标题（可选）"
-                            onChange={(event) =>
-                              update(index, (current) => ({
-                                ...current,
-                                config: { ...current.config, title: event.target.value },
-                              }))
-                            }
-                          />
-                        </label>
-                        <label className="hc-field">
-                          作者
-                          <input
-                            className="hc-input"
-                            value={musicConfig.artist}
-                            maxLength={MAX_MUSIC_ARTIST}
-                            placeholder="歌手 / 作者（可选）"
-                            onChange={(event) =>
-                              update(index, (current) => ({
-                                ...current,
-                                config: { ...current.config, artist: event.target.value },
-                              }))
-                            }
-                          />
-                        </label>
-                        {isAudioMediaUrl(musicConfig.src, space.id) ? (
-                          <button
-                            className="hc-text-button"
-                            type="button"
-                            onClick={() =>
-                              update(index, (current) => ({
-                                ...current,
-                                config: { ...current.config, src: null },
-                              }))
-                            }
-                          >
-                            移除音乐
-                          </button>
-                        ) : null}
-                      </>
-                    ) : null}
-
-                    {isCommunityPluginId(plugin.id) ? (
-                      <div className="hc-studio-custom-settings">
-                        <label className="hc-field">
-                          呈现形态
-                          <select
-                            className="hc-input"
-                            value={module.mode}
-                            onChange={(event) =>
-                              update(index, (current) => ({
-                                ...current,
-                                mode: event.target.value as PortalModuleMode,
-                              }))
-                            }
-                          >
-                            <option value="widget">直接嵌入</option>
-                            <option value="entry">跳转入口</option>
-                          </select>
-                        </label>
-                        {module.mode === 'widget' ? (
-                          <>
-                            <label className="hc-checkbox">
-                              <input
-                                type="checkbox"
-                                checked={module.config.hideTitle === true}
-                                onChange={(event) =>
-                                  update(index, (current) => ({
-                                    ...current,
-                                    config: { ...current.config, hideTitle: event.target.checked },
-                                  }))
-                                }
-                              />
-                              隐藏外层标题框
-                            </label>
-                            <label className="hc-field">
-                              沙箱高度 (px，留空自适应)
-                              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                                <input
-                                  className="hc-input"
-                                  type="number"
-                                  min={80}
-                                  max={1600}
-                                  step={10}
-                                  placeholder="自适应"
-                                  value={
-                                    typeof module.config.widgetHeight === 'number' &&
-                                    module.config.widgetHeight > 0
-                                      ? module.config.widgetHeight
-                                      : ''
-                                  }
-                                  onChange={(event) => {
-                                    const raw = event.target.value.trim()
-                                    const parsed = raw ? Number(raw) : NaN
-                                    update(index, (current) => {
-                                      const next = { ...current.config }
-                                      if (Number.isFinite(parsed) && parsed > 0) {
-                                        next.widgetHeight = Math.max(80, Math.min(1600, Math.round(parsed)))
-                                      } else {
-                                        delete next.widgetHeight
-                                      }
-                                      return { ...current, config: next }
-                                    })
-                                  }}
-                                />
-                                {typeof module.config.widgetHeight === 'number' &&
-                                module.config.widgetHeight > 0 ? (
-                                  <button
-                                    type="button"
-                                    className="hc-text-button"
-                                    onClick={() =>
-                                      update(index, (current) => {
-                                        const next = { ...current.config }
-                                        delete next.widgetHeight
-                                        return { ...current, config: next }
-                                      })
-                                    }
-                                  >
-                                    恢复自适应
-                                  </button>
-                                ) : null}
-                              </div>
-                            </label>
-                          </>
-                        ) : null}
-                        <SchemaForm
-                          schema={plugin.configSchema}
-                          value={module.config}
-                          onChange={(nextConfig) =>
-                            update(index, (current) => ({
-                              ...current,
-                              config: {
-                                ...nextConfig,
-                                ...(current.config.hideTitle ? { hideTitle: true } : {}),
-                                ...(typeof current.config.widgetHeight === 'number' && current.config.widgetHeight > 0
-                                  ? { widgetHeight: current.config.widgetHeight }
-                                  : {}),
-                                ...(current.config.registeredOnly ? { registeredOnly: true } : {}),
-                              },
-                            }))
-                          }
-                          mediaUploadUrl={`${apiBase}/media`}
-                        />
-                        {expertMode ? renderExpertEditor(plugin.id) : null}
-                      </div>
-                    ) : null}
-
-                    {moduleModesFor(plugin.id).includes('stream') ? (
-                      <label className="hc-field">
-                        呈现
-                        <select
-                          className="hc-input"
-                          value={module.mode}
-                          onChange={(event) =>
-                            update(index, (current) => ({
-                              ...current,
-                              mode: event.target.value as PortalModuleMode,
-                              config:
-                                event.target.value === 'stream' && !current.config.layout
-                                  ? { ...current.config, layout: 'list' }
-                                  : current.config,
-                            }))
-                          }
-                        >
-                          <option value="entry">入口</option>
-                          <option value="stream">信息流</option>
-                        </select>
-                      </label>
-                    ) : null}
-
-                    {module.mode === 'explore' ? (
-                      <label className="hc-field">
-                        条数
-                        <input
-                          className="hc-input"
-                          type="number"
-                          min={1}
-                          max={MAX_PORTAL_LIMIT}
-                          value={module.limit}
-                          onChange={(event) =>
-                            update(index, (current) => ({
-                              ...current,
-                              limit: clampPortalLimit(Number(event.target.value)),
-                            }))
-                          }
-                        />
-                      </label>
-                    ) : null}
-
-                    {module.mode === 'stream' ? (
-                      <>
-                        <label className="hc-field">
-                          条数
-                          <input
-                            className="hc-input"
-                            type="number"
-                            min={1}
-                            max={MAX_PORTAL_LIMIT}
-                            value={module.limit}
-                            onChange={(event) =>
-                              update(index, (current) => ({
-                                ...current,
-                                limit: clampPortalLimit(Number(event.target.value)),
-                              }))
-                            }
-                          />
-                        </label>
-                        <label className="hc-field">
-                          排列
-                          <select
-                            className="hc-input"
-                            value={streamLayout}
-                            onChange={(event) =>
-                              update(index, (current) => ({
-                                ...current,
-                                config: { ...current.config, layout: event.target.value },
-                              }))
-                            }
-                          >
-                            <option value="list">单列列表</option>
-                            <option value="grid">双列卡片</option>
-                          </select>
-                        </label>
-                      </>
-                    ) : null}
-
-                    {module.mode === 'header' ? (
-                      <>
-                        <label className="hc-field">
-                          样式
-                          <select
-                            className="hc-input"
-                            value={headerConfig.style}
-                            onChange={(event) =>
-                              update(index, (current) => ({
-                                ...current,
-                                config: { ...current.config, style: event.target.value },
-                              }))
-                            }
-                          >
-                            {SPACE_HEADER_STYLES.map((value) => (
-                              <option key={value} value={value}>
-                                {value === 'hero' ? '大横幅' : value === 'hc' ? 'HC 品牌条' : '简洁'}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label className="hc-checkbox">
-                          <input
-                            type="checkbox"
-                            checked={headerConfig.showIntro}
-                            onChange={(event) =>
-                              update(index, (current) => ({
-                                ...current,
-                                config: { ...current.config, showIntro: event.target.checked },
-                              }))
-                            }
-                          />
-                          显示简介
-                        </label>
-                        {kind === 'community' ? (
-                          <label className="hc-checkbox">
-                            <input
-                              type="checkbox"
-                              checked={headerConfig.showMemberCount}
-                              onChange={(event) =>
-                                update(index, (current) => ({
-                                  ...current,
-                                  config: { ...current.config, showMemberCount: event.target.checked },
-                                }))
-                              }
-                            />
-                            显示成员数
-                          </label>
-                        ) : null}
-                        <label className="hc-checkbox">
-                          <input
-                            type="checkbox"
-                            checked={headerConfig.showCompose}
-                            onChange={(event) =>
-                              update(index, (current) => ({
-                                ...current,
-                                config: { ...current.config, showCompose: event.target.checked },
-                              }))
-                            }
-                          />
-                          显示写文章入口
-                        </label>
-                      </>
-                    ) : null}
-
-                    {kind === 'explore' ? (
-                      <label className="hc-checkbox">
-                        <input
-                          type="checkbox"
-                          checked={module.config.registeredOnly === true}
-                          onChange={(event) =>
-                            update(index, (current) => ({
-                              ...current,
-                              config: { ...current.config, registeredOnly: event.target.checked },
-                            }))
-                          }
-                        />
-                        仅注册用户可预览（未登录隐藏）
-                      </label>
-                    ) : null}
-
+                    <PortalModuleFields draft={module} plugin={plugin} kind={kind} apiBase={apiBase} spaceId={space.id}
+                      uploading={uploadingId === module.id} update={(patch) => update(index, patch)}
+                      onUpload={(mediaKind, file) => void uploadInline(module.id, mediaKind, file)}
+                      expertEditor={expertMode ? renderExpertEditor(plugin.id) : null} />
                   </div>
                 ) : null}
               </div>
@@ -1641,6 +1110,14 @@ export function PortalLayoutStudio({
         </>}
         </div>
       </SpacePluginLayers>
+
+      {moduleDialog && dialogPlugin && (
+        <PortalModuleSettingsDialog key={moduleDialog.module.id} module={moduleDialog.module}
+          plugin={dialogPlugin} kind={kind} apiBase={apiBase} spaceId={space.id}
+          onUpload={uploadPortalMedia} onCancel={() => setModuleDialog(null)}
+          onSave={(module) => saveModuleSettings(moduleDialog.expected, module)}
+          expertEditor={expertMode ? renderExpertEditor(dialogPlugin.id) : null} />
+      )}
 
       <SpaceAiBar
         spaceId={space.id}

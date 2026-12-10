@@ -146,6 +146,31 @@ it('preserves layouts on ordinary saves and removes references to deleted module
   expect((await loadCommunityManifest(space.id)).portal?.layouts).toEqual({ desktop: [place], mobile: [place] })
 })
 
+it('save_module_edit_updates_only_the_target_instance and rejects a stale dialog', async () => {
+  const space = await community()
+  const base = await savePortalConfig(space.id, { modules: [header, intro], skin: { primary: '#f97316' } }, 'alice')
+  const init = await patch('communities', space.id, { layoutEdit: { expected: base, layouts: { desktop: [place], mobile: [place] } } })
+  const expected = (await init.json()).portal
+  const module = { ...intro, title: '一段宣言', config: { text: '先做一件事' } }
+  const response = await patch('communities', space.id, { editModule: { expected, module } })
+  expect(response.status).toBe(200)
+  const current = (await response.json()).portal
+  expect(current.modules[0]).toEqual(expected.modules[0])
+  expect(current.modules[1]).toMatchObject(module)
+  expect(current).toMatchObject({ layouts: expected.layouts, publishedLayout: 'grid', legacySnapshot: expected.legacySnapshot, skin: expected.skin })
+  const stale = await patch('communities', space.id, { editModule: { expected, module: { ...module, title: '过时改动' } } })
+  expect(stale.status).toBe(409)
+  expect((await loadCommunityManifest(space.id)).portal?.modules[1].title).toBe('一段宣言')
+})
+
+it('cannot_rebind_module_plugin_from_dialog', async () => {
+  const home = await createHome({ owner: 'alice', name: 'Home' })
+  const expected = await savePortalConfig(home.id, { modules: [header, intro] }, 'alice')
+  const response = await patch('homes', home.id, { editModule: { expected, module: { ...intro, pluginId: 'image-block' } } })
+  expect(response.status).toBe(400)
+  expect((await loadCommunityManifest(home.id)).portal).toEqual(expected)
+})
+
 it('does not lose valid stored placements when one module reference no longer exists', () => {
   const portal = normalizePortalConfig({ modules: [header], layouts: { desktop: [place, { ...place, moduleId: 'missing', x: 4 }], mobile: [] } })
   expect(portal?.layouts).toEqual({ desktop: [place], mobile: [] })
