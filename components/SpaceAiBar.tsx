@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { AI_PROVIDER_PRESETS, findAiPreset } from '@/lib/ai-presets'
 import type { PortalConfig } from '@/lib/types'
+import type { SpaceAgentLayoutProposal } from '@/lib/ai-space-agent'
 import { PluginEditModal } from './PluginEditModal'
 import type { SerializedPluginRuntime } from './SpacePluginLayers'
 
@@ -127,6 +128,7 @@ export function SpaceAiBar({
   canUndo,
   onUndo,
   onApplied,
+  onLayoutProposal,
 }: {
   spaceId: string
   spaceName?: string
@@ -138,6 +140,7 @@ export function SpaceAiBar({
   canUndo: boolean
   onUndo: () => void
   onApplied: (payload: SpaceAiAppliedPayload) => void
+  onLayoutProposal?: (proposal: SpaceAgentLayoutProposal) => void
 }) {
   const router = useRouter()
   const [settings, setSettings] = useState<StoredAiSettings>(() =>
@@ -457,6 +460,11 @@ export function SpaceAiBar({
           } else if (ev === 'error') {
             setErrorText(typeof parsed.message === 'string' ? parsed.message : '生成失败')
             setInput(text)
+          } else if (ev === 'layout_proposal') {
+            if (onLayoutProposal) {
+              onLayoutProposal(parsed as unknown as SpaceAgentLayoutProposal)
+              showNotice('布局提案已生成，请在画布中确认')
+            } else setErrorText('此页面不支持双端布局预览')
           } else if (ev === 'done') {
             const payload = parsed as unknown as SpaceAiAppliedPayload
             const nextSteps = Array.isArray(payload.nextSteps)

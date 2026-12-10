@@ -43,6 +43,7 @@ import type {
   User,
 } from '@/lib/types'
 import type { PortalStream } from '@/lib/portal'
+import type { SpaceAgentLayoutProposal } from '@/lib/ai-space-agent'
 import type { ResolvedPortalModule } from '@/lib/portal-config'
 import { PortalModuleView } from './PortalModules'
 import { PortalLayoutControls } from './PortalLayoutControls'
@@ -275,6 +276,7 @@ export function PortalLayoutStudio({
   const [layoutSaving, setLayoutSaving] = useState(false)
   const layoutSavingRef = useRef(false)
   const [layoutUndo, setLayoutUndo] = useState<Array<PortalLayouts | null>>([])
+  const [layoutProposal, setLayoutProposal] = useState<SpaceAgentLayoutProposal | null>(null)
   const router = useRouter()
 
   useEffect(() => {
@@ -360,9 +362,9 @@ export function PortalLayoutStudio({
     }
   }
 
-  async function saveLayouts(layouts: PortalLayouts | null, undo = false): Promise<boolean> {
+  async function saveLayouts(layouts: PortalLayouts | null, undo = false, base?: PortalConfig): Promise<boolean> {
     if (savingRef.current || layoutSavingRef.current || pending.current || !savedPortal.current) return false
-    const expected = savedPortal.current
+    const expected = base ?? savedPortal.current
     layoutSavingRef.current = true
     setLayoutSaving(true)
     setError('')
@@ -957,6 +959,11 @@ export function PortalLayoutStudio({
         )}
         {initialPortal && showGrid ? (
           <PortalLayoutControls saved={savedLayouts} busy={saving || layoutSaving} onSave={saveLayouts}
+            proposal={layoutProposal} onProposalDecision={async (confirm) => {
+              if (!confirm || (layoutProposal && await saveLayouts(layoutProposal.layouts, false, layoutProposal.expected))) {
+                setLayoutProposal(null)
+              }
+            }}
             space={space} basePath={basePath} streams={streams} memberCount={memberCount} owner={owner}
             blogEnabled={blogEnabled} canWrite showEmpty pluginRuntimes={liveRuntimes}
             modules={modules.flatMap(({ pluginId, ...module }) => {
@@ -1648,6 +1655,10 @@ export function PortalLayoutStudio({
         canUndo={undoStack.length > 0}
         onUndo={handleUndo}
         onApplied={handleAiApplied}
+        onLayoutProposal={initialPortal ? (proposal) => {
+          setLayoutProposal(proposal)
+          setShowGrid(true)
+        } : undefined}
       />
     </div>
   )

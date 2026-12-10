@@ -11,11 +11,12 @@ import {
   latestSubmittedVersion,
   listCommunityPluginRecords,
 } from '../../../../../lib/community-plugins'
-import { loadEditablePortal } from '../../../../../lib/portal'
+import { portalSnapshot } from '../../../../../lib/portal'
+import { loadCommunityManifest } from '../../../../../lib/plugins/host'
 import { loadPersonalPlugins } from '../../../../../lib/personal-plugins'
 import {
   applySpaceAgentPlan,
-  parseSpaceAgentPlan,
+  dispatchSpaceAgentPlan,
   resolveAiConnection,
   streamSpaceAgentModel,
 } from '../../../../../lib/ai-space-agent'
@@ -84,7 +85,7 @@ export async function POST(request: Request) {
   const messages = Array.isArray(body.messages) ? (body.messages as AiChatMessage[]) : []
   if (messages.length === 0) return apiError('empty_messages', '请输入想对页面做的修改', 400)
 
-  const portal = await loadEditablePortal(targetSpace.id, targetSpace.kind)
+  const portal = portalSnapshot(await loadCommunityManifest(targetSpace.id), targetSpace.kind)
   let focusedPlugin: {
     id: string
     name: string
@@ -208,10 +209,12 @@ export async function POST(request: Request) {
           },
         })
 
-        send('status', { stage: 'applying', text: '正在将改动实时应用到页面…' })
-        const plan = parseSpaceAgentPlan(rawText, mode)
-        const applied = await applySpaceAgentPlan(ctx, plan)
-        send('done', applied)
+        const result = await dispatchSpaceAgentPlan(portal, rawText, { mode, kind: targetSpace.kind }, async (plan) => {
+          send('status', { stage: 'applying', text: '正在将改动实时应用到页面…' })
+          return applySpaceAgentPlan(ctx, plan)
+        })
+        if (result.type === 'layout_proposal') send('layout_proposal', result.proposal)
+        else send('done', result.applied)
       } catch (err) {
         const msg = err instanceof Error ? err.message : '生成失败'
         if (err instanceof Error && err.name === 'AbortError') {
@@ -227,6 +230,12 @@ export async function POST(request: Request) {
           send('error', {
             message: '单次输出过长被模型截断，建议先让 AI 做出核心骨架，再分步扩展功能',
           })
+        } else if (msg === 'ai_layout_unavailable') {
+          send('error', { message: '请先在支持双端布局的空间应用一个快速开始预设' })
+        } else if (msg === 'ai_layout_mixed') {
+          send('error', { message: '请一次只调整一个设备的布局，不要同时改动插件' })
+        } else if (msg === 'ai_invalid_layout') {
+          send('error', { message: '生成的布局超出边界或模块重叠，未保存任何改动' })
         } else if (msg === 'ai_invalid_output' || msg === 'ai_empty_actions') {
           send('error', { message: '模型输出未能解析为页面变更，换句话或换个模型再试试' })
         } else if (msg.startsWith('ai_upstream_error:')) {

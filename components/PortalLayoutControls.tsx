@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import type { SpaceAgentLayoutProposal } from '@/lib/ai-space-agent'
 import { moduleHasEntry } from '@/lib/portal-layout'
 import { buildPortalLayouts, type HomeLayoutPreset } from '@/lib/portal-layout-presets'
 import type { PortalDevice, PortalLayouts } from '@/lib/types'
@@ -11,9 +12,11 @@ type Props = Omit<PortalGridProps, 'layouts' | 'device' | 'renderControls'> & {
   saved: PortalLayouts | undefined
   busy: boolean
   onSave: (layouts: PortalLayouts) => Promise<boolean>
+  proposal: SpaceAgentLayoutProposal | null
+  onProposalDecision: (confirm: boolean) => void
 }
 
-export function PortalLayoutControls({ saved, busy, onSave, ...view }: Props) {
+export function PortalLayoutControls({ saved, busy, onSave, proposal, onProposalDecision, ...view }: Props) {
   const [device, setDevice] = useState<PortalDevice>('desktop')
   const [preset, setPreset] = useState<HomeLayoutPreset | null>(null)
   const [focus, setFocus] = useState('')
@@ -25,6 +28,29 @@ export function PortalLayoutControls({ saved, busy, onSave, ...view }: Props) {
     focalModuleId: focus || undefined,
     entryModuleIds: entries,
   }) : saved
+  if (proposal) {
+    const side = proposal.targetDevice
+    const previous = proposal.expected.layouts?.[side] ?? []
+    const next = proposal.layouts[side]
+    const relevant = new Set([...previous, ...next].map((placement) => placement.moduleId))
+    const changed = view.modules.filter((module) => {
+      if (!relevant.has(module.id)) return false
+      const index = previous.findIndex((placement) => placement.moduleId === module.id)
+      const nextIndex = next.findIndex((placement) => placement.moduleId === module.id)
+      return index !== nextIndex || JSON.stringify(previous[index]) !== JSON.stringify(next[nextIndex])
+    })
+    return <section aria-label="Agent 布局提案">
+      <h2 className="hc-section-title">{side === 'desktop' ? '桌面' : '手机'}布局提案</h2>
+      <p className="hc-hint">{changed.length ? `涉及：${changed.map((module) => module.title ?? module.plugin.name).join('、')}` : '没有可见模块发生变化'} · 另一端保持不变</p>
+      <div className="hc-portal-layout-toolbar">
+        <button type="button" className="hc-button" disabled={busy} onClick={() => onProposalDecision(true)}>确认应用提案</button>
+        <button type="button" className="hc-text-button" disabled={busy} onClick={() => onProposalDecision(false)}>放弃提案</button>
+      </div>
+      {next.length ? <div className={side === 'mobile' ? 'hc-portal-mobile-preview' : undefined}>
+        <PortalGrid {...view} layouts={proposal.layouts} device={side} />
+      </div> : <p className="hc-hint">本端首页将不显示模块。</p>}
+    </section>
+  }
   return (
     <section className="hc-portal-layout-controls" aria-label="双端布局">
       <div className="hc-portal-layout-toolbar">

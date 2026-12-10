@@ -22,9 +22,12 @@ import { deployPluginToSpace } from './plugin-deploy'
 import { sanitizeSpaceSkin } from './portal-config'
 import { loadEditablePortal, savePortalConfig } from './portal'
 import { makeModule } from './portal-modules'
+import { parsePortalLayouts } from './portal-layout'
 import type {
   Permission,
   PortalConfig,
+  PortalDevice,
+  PortalLayouts,
   Space,
   SpaceOverlayConfig,
   SpaceSkinConfig,
@@ -71,6 +74,7 @@ export interface SpaceAgentContext {
 }
 
 export type SpaceAgentAction =
+  | { type: 'set_device_layout'; device: PortalDevice; placements: unknown[] }
   | {
       type: 'update_skin'
       skin: SpaceSkinConfig | null
@@ -325,6 +329,8 @@ ${buildHiComuSdkGuide()}
 - 当前动态背景 backdrop: ${JSON.stringify(ctx.portal.backdrop ?? null)}
 - 当前浮层/彩蛋 overlays: ${JSON.stringify(ctx.portal.overlays ?? [])}
 - 当前主页模块列表 modules: ${JSON.stringify(modulesSummary)}
+${ctx.space.kind !== 'explore' && ctx.portal.layouts ? `- 当前双端排布：${JSON.stringify(ctx.portal.layouts)}
+- 涉及布局位置、尺寸、顺序、隐藏或入口形态时，只返回一个 { "type": "set_device_layout", "device": "desktop" 或 "mobile", "placements": [...] } 动作。placements 是该端完整的新排布，每项 { moduleId, x, y, w, h, presentation? }，可选 presentation 仅为 "entry"。桌面 12 列，手机 4 列；整数坐标，以 0 开始，不重叠。隐藏即从该端排布删除引用。保留其他模块，不要安装、卸载、生成内容或配合其它动作；页面先预览，等用户确认后才保存。如果指令没有说明哪端，先问，不猜。` : ctx.space.kind !== 'explore' ? '- 还没有双端排布；如用户要求按手机或桌面单独调整，请提示先在快速开始中应用一个布局，不要改动旧列表。' : ''}
 - 个人全站兜底皮肤/背景: ${JSON.stringify({ skin: ctx.personalState?.skin ?? null, backdrop: ctx.personalState?.backdrop ?? null })}
 - 可直接选用的插件库（公共库 + 本空间/个人插件）: ${JSON.stringify(ctx.availablePlugins ?? [])}
 
@@ -521,6 +527,15 @@ export function parseSpaceAgentPlan(
     : undefined
 
   const rawActions = Array.isArray(obj.actions) ? obj.actions : []
+  if (rawActions.some((raw) => isRecord(raw) && raw.type === 'set_device_layout')) {
+    if (mode !== 'space') throw new Error('ai_layout_unavailable')
+    if (rawActions.length !== 1) throw new Error('ai_layout_mixed')
+    const raw = rawActions[0]
+    if (!isRecord(raw) || (raw.device !== 'desktop' && raw.device !== 'mobile') || !Array.isArray(raw.placements)) {
+      throw new Error('ai_invalid_layout')
+    }
+    return { summary, actions: [{ type: 'set_device_layout', device: raw.device, placements: raw.placements }] }
+  }
   const actions: SpaceAgentAction[] = []
   for (const raw of rawActions) {
     if (!isRecord(raw) || typeof raw.type !== 'string') continue
@@ -888,6 +903,34 @@ export async function streamSpaceAgentModel(input: {
   }
 
   return fullContent
+}
+
+export interface SpaceAgentLayoutProposal {
+  targetDevice: PortalDevice
+  expected: PortalConfig
+  layouts: PortalLayouts
+}
+
+export function buildSpaceAgentLayoutProposal(portal: PortalConfig, actions: readonly SpaceAgentAction[]): SpaceAgentLayoutProposal | null {
+  const action = actions.find((item) => item.type === 'set_device_layout')
+  if (!action) return null
+  if (actions.length !== 1) throw new Error('ai_layout_mixed')
+  if (!portal.layouts) throw new Error('ai_layout_unavailable')
+  try {
+    const layouts = parsePortalLayouts({ ...portal.layouts, [action.device]: action.placements }, portal.modules)
+    return { targetDevice: action.device, expected: portal, layouts }
+  } catch {
+    throw new Error('ai_invalid_layout')
+  }
+}
+
+export async function dispatchSpaceAgentPlan<Result>(portal: PortalConfig, raw: string,
+  target: { mode: 'space' | 'personal'; kind: Space['kind'] }, apply: (plan: ParsedSpaceAgentPlan) => Promise<Result>) {
+  const plan = parseSpaceAgentPlan(raw, target.mode)
+  const proposal = buildSpaceAgentLayoutProposal(portal, plan.actions)
+  if (!proposal) return { type: 'done' as const, applied: await apply(plan) }
+  if (target.mode !== 'space' || target.kind === 'explore') throw new Error('ai_layout_unavailable')
+  return { type: 'layout_proposal' as const, proposal }
 }
 
 /** Apply parsed actions directly onto the real space manifest & portal, returning live runtimes. */

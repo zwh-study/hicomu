@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { moduleHasEntry, placementFits, placementsOverlap, PORTAL_COLUMNS, PORTAL_MAX_ROWS } from '@/lib/portal-layout'
 import { snapPortalPlacement, type PortalGridHandle, type CanvasGuide } from '@/lib/portal-layout-guides'
 import type { PortalDevice, PortalPlacement } from '@/lib/types'
@@ -12,10 +12,10 @@ type Props = Omit<PortalGridProps, 'device' | 'renderControls'> & {
   disabled?: boolean
 }
 
-type Track = { start: number; size: number; gap: number; sizes: number[] }
-function track(css: string, start: number, gap: number, fallback: number): Track {
+type Track = { size: number; gap: number; sizes: number[] }
+function track(css: string, gap: number, fallback: number): Track {
   const sizes = css.match(/\d+(?:\.\d+)?px/g)?.map(Number.parseFloat) ?? []
-  return { start, size: fallback, gap, sizes }
+  return { size: fallback, gap, sizes }
 }
 function trackPixel(t: Track, unit: number): number {
   const i = Math.floor(unit)
@@ -46,6 +46,8 @@ type Gesture = {
 export function PortalGridEditor({ device, onChange, disabled, ...view }: Props) {
   const frame = useRef<HTMLDivElement>(null)
   const gesture = useRef<Gesture | null>(null)
+  const cleanupGesture = useRef<(() => void) | null>(null)
+  useEffect(() => () => cleanupGesture.current?.(), [])
   const [motion, setMotion] = useState<{ placement: PortalPlacement; guides: CanvasGuide[] } | null>(null)
   const placements = view.layouts[device]
   const displayed = motion ? placements.map((p) => p.moduleId === motion.placement.moduleId ? motion.placement : p) : placements
@@ -58,21 +60,34 @@ export function PortalGridEditor({ device, onChange, disabled, ...view }: Props)
   function update(next: PortalPlacement) {
     if (valid(next)) onChange(placements.map((p) => p.moduleId === next.moduleId ? next : p))
   }
-  function start(event: PointerEvent<HTMLButtonElement>, placement: PortalPlacement, handle: PortalGridHandle) {
+  function start(event: ReactPointerEvent<HTMLButtonElement>, placement: PortalPlacement, handle: PortalGridHandle) {
     if (disabled || event.button !== 0 || gesture.current) return
     const grid = frame.current?.querySelector('.hc-portal-grid')
     if (!grid) return
     const css = getComputedStyle(grid)
     const rect = grid.getBoundingClientRect()
-    event.currentTarget.setPointerCapture(event.pointerId)
+    event.preventDefault()
+    event.currentTarget.focus({ preventScroll: true })
     gesture.current = {
       pointer: event.pointerId, origin: placement, next: placement, handle,
       startX: event.clientX, startY: event.clientY,
-      columns: track(css.gridTemplateColumns, rect.left, Number.parseFloat(css.columnGap) || 0, rect.width / PORTAL_COLUMNS[device]),
-      rows: track(css.gridTemplateRows, rect.top, Number.parseFloat(css.rowGap) || 0, 32),
+      columns: track(css.gridTemplateColumns, Number.parseFloat(css.columnGap) || 0, rect.width / PORTAL_COLUMNS[device]),
+      rows: track(css.gridTemplateRows, Number.parseFloat(css.rowGap) || 0, 32),
+    }
+    const up = (nativeEvent: PointerEvent) => end(nativeEvent)
+    const cancel = (nativeEvent: PointerEvent) => end(nativeEvent, true)
+    window.addEventListener('pointermove', move, true)
+    window.addEventListener('pointerup', up, true)
+    window.addEventListener('pointercancel', cancel, true)
+    window.addEventListener('blur', reset)
+    cleanupGesture.current = () => {
+      window.removeEventListener('pointermove', move, true)
+      window.removeEventListener('pointerup', up, true)
+      window.removeEventListener('pointercancel', cancel, true)
+      window.removeEventListener('blur', reset)
     }
   }
-  function move(event: PointerEvent<HTMLButtonElement>) {
+  function move(event: PointerEvent) {
     const g = gesture.current
     if (!g || g.pointer !== event.pointerId) return
     const moving = g.handle === 'move'
@@ -89,11 +104,16 @@ export function PortalGridEditor({ device, onChange, disabled, ...view }: Props)
       setMotion({ placement: g.next, guides: [] })
     }
   }
-  function end(event: PointerEvent<HTMLButtonElement>, cancel = false) {
-    const g = gesture.current
-    if (!g || g.pointer !== event.pointerId) return
+  function reset() {
+    cleanupGesture.current?.()
+    cleanupGesture.current = null
     gesture.current = null
     setMotion(null)
+  }
+  function end(event: PointerEvent, cancel = false) {
+    const g = gesture.current
+    if (!g || g.pointer !== event.pointerId) return
+    reset()
     if (!cancel && g.origin !== g.next) update(g.next)
   }
   function key(event: KeyboardEvent<HTMLButtonElement>, placement: PortalPlacement, resize: boolean) {
@@ -115,9 +135,8 @@ export function PortalGridEditor({ device, onChange, disabled, ...view }: Props)
     const module = view.modules.find((m) => m.id === placement.moduleId)
     const handle = (labelText: string, action: 'move' | 'southeast') => (
       <button type="button" disabled={disabled} aria-label={`${labelText}：${label}（可用方向键）`} className="hc-portal-grid-handle"
-        onPointerDown={(event) => start(event, placement, action)} onPointerMove={move}
-        onPointerUp={(event) => end(event)} onPointerCancel={(event) => end(event, true)}
-        onLostPointerCapture={(event) => end(event, true)} onKeyDown={(event) => key(event, placement, action !== 'move')}>{labelText}</button>
+        onPointerDown={(event) => start(event, placement, action)}
+        onKeyDown={(event) => key(event, placement, action !== 'move')}>{labelText}</button>
     )
     return <div className="hc-portal-grid-tools">
       {handle('移动', 'move')}{handle('缩放', 'southeast')}
