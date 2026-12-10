@@ -136,14 +136,18 @@ it('backfills_compatibility_snapshot_once and filters removed or hidden modules 
   expect(after.plugins).toEqual(manifest.plugins)
 })
 
-it('preserves layouts on ordinary saves and removes references to deleted modules', async () => {
+it('remove_prunes_both_placements_without_uninstall', async () => {
   const space = await community()
+  await installPlugin(space.id, 'text-block')
+  const installed = (await loadCommunityManifest(space.id)).plugins
   const expected = await savePortalConfig(space.id, { modules: [header, intro] }, 'alice')
-  const layoutEdit = { expected, layouts: { desktop: [place, { ...place, moduleId: 'intro', x: 4 }], mobile: [place] } }
+  const layoutEdit = { expected, layouts: { desktop: [place, { ...place, moduleId: 'intro', x: 4 }], mobile: [place, { ...place, moduleId: 'intro', y: 1 }] } }
   expect((await patch('communities', space.id, { layoutEdit })).status).toBe(200)
   const res = await patch('communities', space.id, { portal: { modules: [header], layouts: empty } })
   expect(res.status).toBe(200)
-  expect((await loadCommunityManifest(space.id)).portal?.layouts).toEqual({ desktop: [place], mobile: [place] })
+  const after = await loadCommunityManifest(space.id)
+  expect(after.plugins).toEqual(installed)
+  expect(after.portal).toMatchObject({ layouts: { desktop: [place], mobile: [place] }, legacySnapshot: { moduleIds: ['header', 'intro'] }, publishedLayout: 'grid' })
 })
 
 it('save_module_edit_updates_only_the_target_instance and rejects a stale dialog', async () => {

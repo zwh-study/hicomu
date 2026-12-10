@@ -10,6 +10,10 @@ type Props = Omit<PortalGridProps, 'device' | 'renderControls'> & {
   device: PortalDevice
   onChange: (placements: PortalPlacement[]) => void
   disabled?: boolean
+  onOpenSettings: (id: string) => void
+  onDuplicate: (id: string) => void
+  onRemove: (id: string) => void
+  onAddExisting: (id: string) => void
 }
 
 type Track = { size: number; gap: number; sizes: number[] }
@@ -43,7 +47,7 @@ type Gesture = {
   next: PortalPlacement
 }
 
-export function PortalGridEditor({ device, onChange, disabled, ...view }: Props) {
+export function PortalGridEditor({ device, onChange, disabled, onOpenSettings, onDuplicate, onRemove, onAddExisting, ...view }: Props) {
   const frame = useRef<HTMLDivElement>(null)
   const gesture = useRef<Gesture | null>(null)
   const cleanupGesture = useRef<(() => void) | null>(null)
@@ -142,16 +146,21 @@ export function PortalGridEditor({ device, onChange, disabled, ...view }: Props)
       {handle('移动', 'move')}{handle('缩放', 'southeast')}
       <button type="button" disabled={disabled} onClick={() => earlier(placement.moduleId)} aria-label={`阅读顺序提前：${label}`}>顺序↑</button>
       {module && moduleHasEntry(module) && <button type="button" disabled={disabled} onClick={() => update({ ...placement, presentation: placement.presentation ? undefined : 'entry' })}>{placement.presentation ? '常规' : '入口'}</button>}
-      <button type="button" disabled={disabled} onClick={() => onChange(peers(placement.moduleId))} aria-label={`在本端隐藏：${label}`}>隐藏</button>
+      <button type="button" disabled={disabled} onClick={() => onOpenSettings(placement.moduleId)} aria-label={`设置：${label}`}>设置</button>
+      {module?.mode !== 'music' && <button type="button" disabled={disabled} onClick={() => onDuplicate(placement.moduleId)}>复制</button>}
+      <button type="button" disabled={disabled} onClick={() => onChange(peers(placement.moduleId))} aria-label={`在本端隐藏：${label}`}>本端隐藏</button>
+      <button type="button" disabled={disabled} onClick={() => onRemove(placement.moduleId)}>移除</button>
     </div>
   }
   const activeGesture = gesture.current
   return <>
     <p className="hc-hint">拖动「移动」或「缩放」手柄；也可聚焦手柄后使用方向键。「顺序↑」只调整阅读顺序。</p>
-    {available.length > 0 && <div className="hc-portal-layout-toolbar"><span>添加到本端：</span>{available.map((m) => (
-      <button key={m.id} type="button" className="hc-text-button" disabled={disabled || bottom >= PORTAL_MAX_ROWS} onClick={() => onChange([...placements, {
-        moduleId: m.id, x: 0, y: bottom, w: Math.min(4, PORTAL_COLUMNS[device]), h: 1,
-      }])}>{titles.get(m.id)}</button>
+    {available.length > 0 && <div className="hc-portal-layout-toolbar"><span>未放在本端：</span>{available.map((m) => (
+      <span key={m.id} className="hc-portal-unused-module">
+        <button type="button" className="hc-text-button" disabled={disabled || bottom >= PORTAL_MAX_ROWS} onClick={() => onAddExisting(m.id)}>放置「{titles.get(m.id)}」</button>
+        <button type="button" className="hc-text-button" disabled={disabled} onClick={() => onOpenSettings(m.id)} aria-label={`设置：${titles.get(m.id)}`}>设置</button>
+        <button type="button" className="hc-text-button" disabled={disabled} onClick={() => onRemove(m.id)} aria-label={`移除：${titles.get(m.id)}`}>移除</button>
+      </span>
     ))}</div>}
     <div ref={frame} className="hc-portal-grid-editor">
       <PortalGrid {...view} layouts={{ ...view.layouts, [device]: displayed }} device={device} renderControls={tools} />

@@ -27,6 +27,7 @@ export default async function HomeLayoutPage({ params }: { params: Promise<{ slu
     spacePluginMap(home.id, user.username),
     listPluginsForSpace(home.id, user.username),
   ])
+  const portal = portalSnapshot(manifest, 'home')
   const modules = resolvePortalModules(manifest, [], 'home', customPluginMap)
   const streams = await loadPortalStreams({
     community: home,
@@ -76,16 +77,9 @@ export default async function HomeLayoutPage({ params }: { params: Promise<{ slu
         basePath={basePath}
         owner={owner}
         blogEnabled={blogEnabled}
-        initialModules={modules.map((module) => ({
-          id: module.id,
-          pluginId: module.plugin.id,
-          mode: module.mode,
-          ...(module.title ? { title: module.title } : {}),
-          limit: module.limit,
-          config: module.config,
-        }))}
-        initialPreset={manifest.portal?.preset}
-        initialPortal={portalSnapshot(manifest, 'home')}
+        initialModules={portal.modules}
+        initialPreset={portal.preset}
+        initialPortal={portal}
         catalog={catalog}
         installedIds={installedIds}
         enabledIds={enabledIds}

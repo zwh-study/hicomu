@@ -35,6 +35,7 @@ export default async function CommunityLayoutPage({ params }: { params: Promise<
     listPluginsForSpace(community.id, user.username),
   ])
   const members = await loadMembers(community.id)
+  const portal = portalSnapshot(manifest, 'community')
   const modules = resolvePortalModules(manifest, [], 'community', communityPlugins)
   const streams = await loadPortalStreams({
     community,
@@ -84,16 +85,9 @@ export default async function CommunityLayoutPage({ params }: { params: Promise<
         basePath={basePath}
         memberCount={members.length}
         blogEnabled={blogEnabled}
-        initialModules={modules.map((module) => ({
-          id: module.id,
-          pluginId: module.plugin.id,
-          mode: module.mode,
-          ...(module.title ? { title: module.title } : {}),
-          limit: module.limit,
-          config: module.config,
-        }))}
-        initialPreset={manifest.portal?.preset}
-        initialPortal={portalSnapshot(manifest, 'community')}
+        initialModules={portal.modules}
+        initialPreset={portal.preset}
+        initialPortal={portal}
         catalog={modulePlugins}
         installedIds={installedIds}
         enabledIds={enabledIds}

@@ -6,11 +6,10 @@ import { useRouter } from 'next/navigation'
 import { isCommunityPluginId } from '@/lib/plugin-catalog'
 import { defaultConfigFromSchema } from '@/lib/community-plugin-shared'
 import { isAudioMediaUrl, isCommunityMediaUrl } from '@/lib/media-url'
+import { applyStudioModuleAction } from '@/lib/portal-studio-modules'
 import {
-  PORTAL_PRESETS,
   makeModule,
   moduleModesFor,
-  starterModules,
 } from '@/lib/portal-modules'
 import type {
   PluginManifest,
@@ -19,6 +18,7 @@ import type {
   PortalModule,
   PortalModuleMode,
   PortalPreset,
+  PortalPublication,
   Space,
   SpaceBackdropConfig,
   SpaceKind,
@@ -37,25 +37,6 @@ import { SpaceLayerEditor } from './SpaceLayerEditor'
 import { SpacePluginLayers, type SerializedPluginRuntime } from './SpacePluginLayers'
 import { ExpertPluginEditor } from './ExpertPluginEditor'
 import { SpaceAiBar, type SpaceAiAppliedPayload } from './SpaceAiBar'
-
-const PRESET_LABEL: Record<PortalPreset, string> = {
-  entry: '入口列表',
-  stream: '单列信息流',
-  grid: '双列卡片',
-  hc: 'HC 风格',
-}
-
-const MODE_LABEL: Record<PortalModuleMode, string> = {
-  entry: '入口',
-  stream: '信息流',
-  widget: '嵌入小部件',
-  header: '头部',
-  chat: '群聊入口',
-  text: '固定文字',
-  image: '图片',
-  music: '音乐',
-  explore: '公开内容',
-}
 
 function newId(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID()
@@ -251,8 +232,7 @@ export function PortalLayoutStudio({
   }, [])
   const presetRef = useRef<PortalPreset | undefined>(initialPreset)
   const savedPortal = useRef(initialPortal)
-  const [savedLayouts, setSavedLayouts] = useState(initialPortal?.layouts)
-  const [showGrid, setShowGrid] = useState(Boolean(initialPortal?.layouts))
+  const [studioPortal, setStudioPortal] = useState(initialPortal)
   const [layoutSaving, setLayoutSaving] = useState(false)
   const layoutSavingRef = useRef(false)
   const [layoutUndo, setLayoutUndo] = useState<Array<PortalLayouts | null>>([])
@@ -329,7 +309,7 @@ export function PortalLayoutStudio({
       }
       const result = (await res.json()) as { portal: PortalConfig }
       savedPortal.current = result.portal
-      setSavedLayouts(result.portal.layouts)
+      setStudioPortal(result.portal)
       setMessage('已自动保存')
       // Refresh stream slices and the saved module props; local order stays put.
       router.refresh()
@@ -360,13 +340,41 @@ export function PortalLayoutStudio({
         return false
       }
       savedPortal.current = result.portal
-      setSavedLayouts(result.portal.layouts)
+      setStudioPortal(result.portal)
       setLayoutUndo((history) => undo ? history.slice(0, -1) : [...history.slice(-14), expected.layouts ?? null])
       setMessage('已保存布局')
       router.refresh()
       return true
     } catch {
       setError('网络异常，布局草稿未保存')
+      return false
+    } finally {
+      layoutSavingRef.current = false
+      setLayoutSaving(false)
+      if (pending.current) void flush()
+    }
+  }
+
+  async function savePublication(target: PortalPublication): Promise<boolean> {
+    const expected = savedPortal.current
+    if (!expected || savingRef.current || layoutSavingRef.current || pending.current) return false
+    layoutSavingRef.current = true
+    setLayoutSaving(true)
+    setError('')
+    try {
+      const res = await fetch(`${apiBase}/portal`, {
+        method: 'PATCH', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ publishLayout: { expected, target } }),
+      })
+      const result = (await res.json()) as { portal?: PortalConfig; message?: string }
+      if (!res.ok || !result.portal) throw new Error(result.message ?? '切换首页排布失败')
+      savedPortal.current = result.portal
+      setStudioPortal(result.portal)
+      setMessage(target === 'legacy' ? '已恢复旧排布' : '已发布双端布局')
+      router.refresh()
+      return true
+    } catch (error) {
+      setError(error instanceof Error ? error.message : '网络异常，请稍后再试')
       return false
     } finally {
       layoutSavingRef.current = false
@@ -498,7 +506,7 @@ export function PortalLayoutStudio({
 
     const nextPortal = payload.portal
     savedPortal.current = nextPortal
-    setSavedLayouts(nextPortal.layouts)
+    setStudioPortal(nextPortal)
     modulesRef.current = nextPortal.modules
     presetRef.current = nextPortal.preset
     backdropRef.current = nextPortal.backdrop ?? null
@@ -646,7 +654,7 @@ export function PortalLayoutStudio({
       if (!res.ok || !result.portal) throw new Error(result.message ?? '保存设置失败')
       const portal = result.portal
       savedPortal.current = portal
-      setSavedLayouts(portal.layouts)
+      setStudioPortal(portal)
       const committed = portal.modules.find((item) => item.id === module.id)
       if (committed) {
         const next = modulesRef.current.map((item) => item.id === committed.id ? committed : item)
@@ -663,11 +671,21 @@ export function PortalLayoutStudio({
     }
   }
 
-  function duplicate(index: number) {
+  function duplicate(index: number): string | null {
     const current = modulesRef.current
+    const source = current[index]
+    if (!source || source.pluginId === 'music' || source.pluginId === 'explore') return null
+    const copy = cloneModule(source)
     const next = [...current]
-    next.splice(index + 1, 0, cloneModule(current[index]))
+    next.splice(index + 1, 0, copy)
     commit(next, presetRef.current, 100)
+    return copy.id
+  }
+
+  function removeFromStudio(id: string) {
+    const current = { ...savedPortal.current, modules: modulesRef.current }
+    const next = applyStudioModuleAction(current, { type: 'remove', id })
+    commit(next.modules, presetRef.current, 100)
   }
 
   function remove(index: number) {
@@ -676,10 +694,6 @@ export function PortalLayoutStudio({
       presetRef.current,
       100,
     )
-  }
-
-  function applyStarter(next: PortalPreset) {
-    commit(starterModules(next, [...enabled], kind, newId), next, 100)
   }
 
   function onDrop(index: number) {
@@ -733,6 +747,7 @@ export function PortalLayoutStudio({
       )
       commit(next, presetRef.current, 100)
       if (kind === 'explore') setEditingId(next[at].id)
+      return next[at].id
     } finally {
       setBusyAdd(null)
     }
@@ -796,6 +811,7 @@ export function PortalLayoutStudio({
         .join(' ')}
       data-palette-open={paletteOpen ? 'true' : 'false'}
     >
+      {!studioPortal && <>
       <button
         className="hc-studio-fab"
         type="button"
@@ -852,21 +868,6 @@ export function PortalLayoutStudio({
             </button>
           ))}
         </div>
-        {kind !== 'explore' ? (
-          <div className="hc-portal-starters">
-            <span className="hc-hint">起始布局：</span>
-            {PORTAL_PRESETS.map((value) => (
-              <button
-                key={value}
-                className="hc-text-button"
-                type="button"
-                onClick={() => applyStarter(value)}
-              >
-                {PRESET_LABEL[value]}
-              </button>
-            ))}
-          </div>
-        ) : null}
         <p className="hc-hint">{saving ? '保存中…' : '改动会自动保存'}</p>
         <Link
           className="hc-text-button"
@@ -886,6 +887,7 @@ export function PortalLayoutStudio({
           </p>
         ) : null}
       </aside>
+      </>}
 
       <SpaceLayerEditor
         apiBase={apiBase}
@@ -932,33 +934,33 @@ export function PortalLayoutStudio({
           onClickCapture={(event) => {
             // The canvas is the editor, not a navigation surface; links inside modules are
             // inert so a stray click does not leave with unsaved changes.
-            if ((event.target as Element | null)?.closest('a')) event.preventDefault()
+            if ((event.target as Element | null)?.closest('.hc-portal-grid a, .hc-studio-block a, .hc-portal-legacy-preview a')) event.preventDefault()
           }}
         >
-        {initialPortal && (
-          <div className="hc-portal-layout-toolbar">
-            <button type="button" className="hc-text-button" disabled={layoutSaving} onClick={() => setShowGrid((open) => !open)}>
-              {showGrid ? '管理模块' : '快速开始与双端布局'}
-            </button>
-            {showGrid && layoutUndo.length > 0 && (
-              <button type="button" className="hc-text-button" disabled={saving || layoutSaving} onClick={() => void saveLayouts(layoutUndo.at(-1) ?? null, true)}>撤销布局变更</button>
-            )}
-          </div>
-        )}
-        {initialPortal && showGrid ? (
-          <PortalLayoutControls saved={savedLayouts} busy={saving || layoutSaving} onSave={saveLayouts}
+        {studioPortal ? <>
+          {message && <p className="hc-hint" role="status">{message}</p>}
+          {error && <p className="hc-error" role="alert">{error}</p>}
+          <PortalLayoutControls portal={studioPortal} busy={saving || layoutSaving || Boolean(busyAdd)} onSave={saveLayouts}
+            onPublish={savePublication} addOptions={addOptions} onOpenSettings={openModuleSettings} onRemove={removeFromStudio}
+            onAdd={async (key) => {
+              const option = addOptions.find((item) => item.key === key)
+              return option ? await addAt(option, modulesRef.current.length) : undefined
+            }}
+            onDuplicate={(id) => duplicate(modulesRef.current.findIndex((item) => item.id === id))}
+            onUndo={layoutUndo.length > 0 ? () => void saveLayouts(layoutUndo.at(-1) ?? null, true) : undefined}
             proposal={layoutProposal} onProposalDecision={async (confirm) => {
               if (!confirm || (layoutProposal && await saveLayouts(layoutProposal.layouts, false, layoutProposal.expected))) {
                 setLayoutProposal(null)
               }
             }}
             space={space} basePath={basePath} streams={streams} memberCount={memberCount} owner={owner}
-            blogEnabled={blogEnabled} canWrite showEmpty pluginRuntimes={liveRuntimes}
+            blogEnabled={blogEnabled} canWrite={false} showEmpty pluginRuntimes={liveRuntimes}
             modules={modules.flatMap(({ pluginId, ...module }) => {
               const plugin = catalogById.get(pluginId)
               return plugin && (enabled.has(pluginId) || (pluginId === 'space-header' && !installed.has(pluginId))) ? [{ ...module, plugin }] : []
             })} />
-        ) : <>
+          <Link className="hc-text-button" href={`/plugins?spaceId=${encodeURIComponent(space.id)}`}>逛公共插件库 →</Link>
+        </> : <>
         {modules.length === 0 && !dragPlugin ? (
           <p className="hc-empty-line">还没有模块。把左侧的插件拖到这里（或点一下）就能添加。</p>
         ) : null}
@@ -1132,10 +1134,7 @@ export function PortalLayoutStudio({
         canUndo={undoStack.length > 0}
         onUndo={handleUndo}
         onApplied={handleAiApplied}
-        onLayoutProposal={initialPortal ? (proposal) => {
-          setLayoutProposal(proposal)
-          setShowGrid(true)
-        } : undefined}
+        onLayoutProposal={initialPortal ? setLayoutProposal : undefined}
       />
     </div>
   )
