@@ -5,6 +5,7 @@ import { moduleHasEntry } from '@/lib/portal-layout'
 import { buildPortalLayouts, type HomeLayoutPreset } from '@/lib/portal-layout-presets'
 import type { PortalDevice, PortalLayouts } from '@/lib/types'
 import { PortalGrid, type PortalGridProps } from './PortalGrid'
+import { PortalGridEditor } from './PortalGridEditor'
 
 type Props = Omit<PortalGridProps, 'layouts' | 'device' | 'renderControls'> & {
   saved: PortalLayouts | undefined
@@ -17,6 +18,7 @@ export function PortalLayoutControls({ saved, busy, onSave, ...view }: Props) {
   const [preset, setPreset] = useState<HomeLayoutPreset | null>(null)
   const [focus, setFocus] = useState('')
   const [entries, setEntries] = useState<string[]>([])
+  const [draft, setDraft] = useState<PortalLayouts | null>(null)
   const preview = preset ? buildPortalLayouts({
     preset,
     modules: view.modules.map(({ plugin, ...module }) => ({ ...module, pluginId: plugin.id })),
@@ -27,10 +29,17 @@ export function PortalLayoutControls({ saved, busy, onSave, ...view }: Props) {
     <section className="hc-portal-layout-controls" aria-label="双端布局">
       <div className="hc-portal-layout-toolbar">
         <strong>快速开始</strong>
-        <button type="button" className="hc-button" disabled={busy} aria-pressed={preset === 'focus'} onClick={() => setPreset('focus')}>主角型</button>
-        <button type="button" className="hc-button" disabled={busy} aria-pressed={preset === 'index'} onClick={() => setPreset('index')}>索引型</button>
+        <button type="button" className="hc-button" disabled={busy || Boolean(draft)} aria-pressed={preset === 'focus'} onClick={() => setPreset('focus')}>主角型</button>
+        <button type="button" className="hc-button" disabled={busy || Boolean(draft)} aria-pressed={preset === 'index'} onClick={() => setPreset('index')}>索引型</button>
         <button type="button" className="hc-text-button" aria-pressed={device === 'desktop'} onClick={() => setDevice('desktop')}>桌面</button>
         <button type="button" className="hc-text-button" aria-pressed={device === 'mobile'} onClick={() => setDevice('mobile')}>手机</button>
+        {!preset && !draft && saved && <button type="button" className="hc-button" disabled={busy} onClick={() => setDraft(saved)}>微调布局</button>}
+        {draft && <>
+          <button type="button" className="hc-button" disabled={busy} onClick={async () => {
+            if (await onSave(draft)) setDraft(null)
+          }}>保存布局</button>
+          <button type="button" className="hc-text-button" disabled={busy} onClick={() => setDraft(null)}>取消微调</button>
+        </>}
       </div>
       {preset && (
         <div className="hc-card hc-portal-preset-panel">
@@ -60,7 +69,12 @@ export function PortalLayoutControls({ saved, busy, onSave, ...view }: Props) {
           </div>
         </div>
       )}
-      {preview && preview[device].length ? (
+      {draft ? (
+        <div className={device === 'mobile' ? 'hc-portal-mobile-preview' : undefined}>
+          <PortalGridEditor key={device} {...view} layouts={draft} device={device} disabled={busy}
+            onChange={(placements) => setDraft((previous) => previous && ({ ...previous, [device]: placements }))} />
+        </div>
+      ) : preview && preview[device].length ? (
         <div className={device === 'mobile' ? 'hc-portal-mobile-preview' : undefined}>
           <PortalGrid {...view} layouts={preview} device={device} />
         </div>

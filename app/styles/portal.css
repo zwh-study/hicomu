@@ -13,6 +13,13 @@
 .hc-portal-preset-panel { margin-bottom: 14px; }
 .hc-portal-preset-panel fieldset { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0; }
 .hc-portal-mobile-preview { width: min(100%, 390px); margin-inline: auto; }
+.hc-portal-grid-editor { position: relative; }
+.hc-portal-grid-tools { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 5px; }
+.hc-portal-grid-handle { touch-action: none; cursor: grab; }
+.hc-portal-grid-handle:active { cursor: grabbing; }
+.hc-portal-guide { position: absolute; pointer-events: none; z-index: 3; }
+.hc-portal-guide-x { top: 0; bottom: 0; border-left: 2px dashed var(--hc-primary); }
+.hc-portal-guide-y { right: 0; left: 0; border-top: 2px dashed var(--hc-primary); }
 .hc-pinned,
 .hc-module,
 .hc-post {
