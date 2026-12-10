@@ -6,7 +6,7 @@ import { snapPortalPlacement, type PortalGridHandle, type CanvasGuide } from '@/
 import type { PortalDevice, PortalPlacement } from '@/lib/types'
 import { PortalGrid, type PortalGridProps } from './PortalGrid'
 
-type Props = Omit<PortalGridProps, 'device' | 'renderControls'> & {
+type Props = Omit<PortalGridProps, 'device' | 'renderControls' | 'selectedId' | 'onSelectModule'> & {
   device: PortalDevice
   onChange: (placements: PortalPlacement[]) => void
   disabled?: boolean
@@ -49,6 +49,8 @@ type Gesture = {
 
 export function PortalGridEditor({ device, onChange, disabled, onOpenSettings, onDuplicate, onRemove, onAddExisting, ...view }: Props) {
   const frame = useRef<HTMLDivElement>(null)
+  const toolbar = useRef<HTMLDivElement>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
   const gesture = useRef<Gesture | null>(null)
   const cleanupGesture = useRef<(() => void) | null>(null)
   useEffect(() => () => cleanupGesture.current?.(), [])
@@ -58,6 +60,8 @@ export function PortalGridEditor({ device, onChange, disabled, onOpenSettings, o
   const titles = new Map(view.modules.map((m) => [m.id, m.title ?? m.plugin.name]))
   const available = view.modules.filter((m) => !placements.some((p) => p.moduleId === m.id))
   const bottom = placements.reduce((n, p) => Math.max(n, p.y + p.h), 0)
+  const selected = placements.find((placement) => placement.moduleId === selectedId)
+  const selectedModule = selected && view.modules.find((module) => module.id === selected.moduleId)
   const peers = (id: string) => placements.filter((p) => p.moduleId !== id)
   const valid = (p: PortalPlacement) => Number.isInteger(p.x) && Number.isInteger(p.y) && Number.isInteger(p.w) && Number.isInteger(p.h) &&
     placementFits(p, device) && !peers(p.moduleId).some((other) => placementsOverlap(p, other))
@@ -136,25 +140,36 @@ export function PortalGridEditor({ device, onChange, disabled, onOpenSettings, o
   }
   function tools(placement: PortalPlacement) {
     const label = titles.get(placement.moduleId) ?? '模块'
-    const module = view.modules.find((m) => m.id === placement.moduleId)
-    const handle = (labelText: string, action: 'move' | 'southeast') => (
-      <button type="button" disabled={disabled} aria-label={`${labelText}：${label}（可用方向键）`} className="hc-portal-grid-handle"
+    const active = selectedId === placement.moduleId
+    const handle = (labelText: string, action: 'move' | 'southeast', icon: string) => (
+      <button type="button" disabled={disabled} aria-label={`${labelText}：${label}（可用方向键）`} title={`${labelText}（可用方向键）`}
+        className={`hc-portal-grid-handle hc-portal-grid-handle-${action}`}
         onPointerDown={(event) => start(event, placement, action)}
-        onKeyDown={(event) => key(event, placement, action !== 'move')}>{labelText}</button>
+        onKeyDown={(event) => key(event, placement, action !== 'move')}><span aria-hidden="true">{icon}</span></button>
     )
     return <div className="hc-portal-grid-tools">
-      {handle('移动', 'move')}{handle('缩放', 'southeast')}
-      <button type="button" disabled={disabled} onClick={() => earlier(placement.moduleId)} aria-label={`阅读顺序提前：${label}`}>顺序↑</button>
-      {module && moduleHasEntry(module) && <button type="button" disabled={disabled} onClick={() => update({ ...placement, presentation: placement.presentation ? undefined : 'entry' })}>{placement.presentation ? '常规' : '入口'}</button>}
-      <button type="button" disabled={disabled} onClick={() => onOpenSettings(placement.moduleId)} aria-label={`设置：${label}`}>设置</button>
-      {module?.mode !== 'music' && <button type="button" disabled={disabled} onClick={() => onDuplicate(placement.moduleId)}>复制</button>}
-      <button type="button" disabled={disabled} onClick={() => onChange(peers(placement.moduleId))} aria-label={`在本端隐藏：${label}`}>本端隐藏</button>
-      <button type="button" disabled={disabled} onClick={() => onRemove(placement.moduleId)}>移除</button>
+      <button type="button" className="hc-portal-pick-module" aria-pressed={active} aria-label={`选择模块：${label}`} title={`选择「${label}」`}
+        onClick={(event) => {
+          setSelectedId(placement.moduleId)
+          if (event.detail === 0) requestAnimationFrame(() => toolbar.current?.querySelector<HTMLButtonElement>('[data-settings]')?.focus())
+        }}><span aria-hidden="true">{active ? '✓' : '⊙'}</span></button>
+      {active && <>{handle('移动', 'move', '⠿')}{handle('缩放', 'southeast', '↘')}</>}
     </div>
   }
   const activeGesture = gesture.current
   return <>
-    <p className="hc-hint">拖动「移动」或「缩放」手柄；也可聚焦手柄后使用方向键。「顺序↑」只调整阅读顺序。</p>
+    <div className="hc-portal-command-shelf" ref={toolbar} role="group" aria-label="选中模块操作">
+      {selected && selectedModule ? <>
+        <strong className="hc-portal-action-title" title={titles.get(selected.moduleId)}>{titles.get(selected.moduleId)}</strong>
+        <button type="button" className="hc-portal-action hc-portal-action-primary" data-settings disabled={disabled} onClick={() => onOpenSettings(selected.moduleId)}>设置</button>
+        {selectedModule.mode !== 'music' && <button type="button" className="hc-portal-action" disabled={disabled} onClick={() => onDuplicate(selected.moduleId)}>复制</button>}
+        <button type="button" className="hc-portal-action" disabled={disabled} onClick={() => earlier(selected.moduleId)} aria-label="阅读顺序提前">顺序↑</button>
+        {moduleHasEntry(selectedModule) && <button type="button" className="hc-portal-action" disabled={disabled} onClick={() => update({ ...selected, presentation: selected.presentation ? undefined : 'entry' })}>{selected.presentation ? '常规' : '入口'}</button>}
+        <button type="button" className="hc-portal-action" disabled={disabled} onClick={() => { onChange(peers(selected.moduleId)); setSelectedId(null) }}>本端隐藏</button>
+        <button type="button" className="hc-portal-action hc-portal-action-danger" disabled={disabled} onClick={() => onRemove(selected.moduleId)}>移除</button>
+      </> : <span className="hc-hint">选中模块可设置、复制或调整排布</span>}
+    </div>
+    <p className="hc-hint hc-portal-editor-hint">用手柄移动或缩放，也可用方向键。「顺序↑」只调整阅读顺序。</p>
     {available.length > 0 && <div className="hc-portal-layout-toolbar"><span>未放在本端：</span>{available.map((m) => (
       <span key={m.id} className="hc-portal-unused-module">
         <button type="button" className="hc-text-button" disabled={disabled || bottom >= PORTAL_MAX_ROWS} onClick={() => onAddExisting(m.id)}>放置「{titles.get(m.id)}」</button>
@@ -162,8 +177,10 @@ export function PortalGridEditor({ device, onChange, disabled, onOpenSettings, o
         <button type="button" className="hc-text-button" disabled={disabled} onClick={() => onRemove(m.id)} aria-label={`移除：${titles.get(m.id)}`}>移除</button>
       </span>
     ))}</div>}
-    <div ref={frame} className="hc-portal-grid-editor">
-      <PortalGrid {...view} layouts={{ ...view.layouts, [device]: displayed }} device={device} renderControls={tools} />
+    <div ref={frame} className="hc-portal-grid-editor" data-dragging={Boolean(motion)}>
+      <PortalGrid {...view} layouts={{ ...view.layouts, [device]: displayed }} device={device} renderControls={tools}
+        selectedId={selectedId} onSelectModule={setSelectedId} />
+      {!placements.length && <p className="hc-portal-grid-empty">这一端还没有放置模块。</p>}
       {activeGesture && motion?.guides.map(({ axis, coordinate }) => {
         const t = axis === 'x' ? activeGesture.columns : activeGesture.rows
         const pixel = Math.max(0, trackPixel(t, coordinate) - t.gap / 2)

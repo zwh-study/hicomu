@@ -20,9 +20,11 @@ export type PortalGridProps = Omit<ComponentProps<typeof PortalModuleView>, 'mod
   streams: NonNullable<ComponentProps<typeof PortalModuleView>['stream']>[]
   device?: PortalDevice
   renderControls?: (placement: PortalPlacement) => ReactNode
+  selectedId?: string | null
+  onSelectModule?: (id: string) => void
 }
 
-export function PortalGrid({ layouts, modules, streams, device, renderControls, ...view }: PortalGridProps) {
+export function PortalGrid({ layouts, modules, streams, device, renderControls, selectedId, onSelectModule, ...view }: PortalGridProps) {
   const viewportDevice = useSyncExternalStore(subscribe, browserDevice, serverDevice)
   const active = device ?? viewportDevice
   const items = resolvePortalPlacements(layouts[active], modules)
@@ -32,6 +34,10 @@ export function PortalGrid({ layouts, modules, streams, device, renderControls, 
       style={{ gridTemplateColumns: `repeat(${PORTAL_COLUMNS[active]}, minmax(0, 1fr))` }}>
       {items.map(({ module, placement }) => (
         <div key={module.id} className="hc-portal-grid-cell" data-module-id={module.id}
+          data-selected={renderControls ? selectedId === module.id : undefined}
+          onClick={onSelectModule ? (event) => {
+            if (!(event.target as Element).closest('button, a, input, select, textarea, audio, video')) onSelectModule(module.id)
+          } : undefined}
           style={{ gridColumn: `${placement.x + 1} / span ${placement.w}`, gridRow: `${placement.y + 1} / span ${placement.h}` }}>
           {renderControls?.(placement)}
           <PortalModuleView {...view} module={module} stream={byId.get(module.id)} presentation={placement.presentation} />

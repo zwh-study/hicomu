@@ -9,6 +9,7 @@ import type { PortalConfig, PortalDevice, PortalLayouts, PortalPublication } fro
 import { PortalGrid, type PortalGridProps } from './PortalGrid'
 import { PortalGridEditor } from './PortalGridEditor'
 import { PortalModuleView } from './PortalModules'
+import { PortalStudioDialog } from './PortalStudioDialog'
 
 type Props = Omit<PortalGridProps, 'layouts' | 'device' | 'renderControls'> & {
   portal: PortalConfig
@@ -33,6 +34,7 @@ export function PortalLayoutControls({ portal, busy, addOptions, onSave, onPubli
   const [entries, setEntries] = useState<string[]>([])
   const [draft, setDraft] = useState<PortalLayouts | null>(null)
   const [publishPreview, setPublishPreview] = useState<PortalPublication | null>(null)
+  const [removeId, setRemoveId] = useState<string | null>(null)
   const saved = portal.layouts
   const layout = draft ?? saved ?? buildStudioFallback(view.modules.map((m) => m.id))
   const currentPublication = portalPublication(portal)
@@ -51,8 +53,7 @@ export function PortalLayoutControls({ portal, busy, addOptions, onSave, onPubli
   }
 
   function remove(id: string) {
-    const title = view.modules.find((module) => module.id === id)
-    if (!window.confirm(`从空间移除「${title?.title ?? title?.plugin.name ?? '模块'}」？两端都将移除该模块，不会卸载插件或删除内容。`)) return
+    setRemoveId(null)
     onRemove(id)
     setDraft((previous) => previous
       ? applyStudioModuleAction({ modules: portal.modules, layouts: previous }, { type: 'remove', id }).layouts ?? null
@@ -82,6 +83,7 @@ export function PortalLayoutControls({ portal, busy, addOptions, onSave, onPubli
     </section>
   }
 
+  const removeModule = removeId ? view.modules.find((module) => module.id === removeId) : undefined
   return (
     <section className="hc-portal-layout-controls" aria-label="双端布局">
       <div className="hc-portal-layout-toolbar hc-portal-main-toolbar">
@@ -160,9 +162,17 @@ export function PortalLayoutControls({ portal, busy, addOptions, onSave, onPubli
         </div> : publishPreview === 'grid' && saved ? <PortalGrid {...view} layouts={saved} device={device} />
           : presetPreview ? <PortalGrid {...view} layouts={presetPreview} device={device} />
           : <PortalGridEditor key={device} {...view} layouts={layout} device={device} disabled={busy}
-            onOpenSettings={onOpenSettings} onRemove={remove} onDuplicate={(id) => { const copy = onDuplicate(id); if (copy) place(copy, device) }}
+            onOpenSettings={onOpenSettings} onRemove={setRemoveId} onDuplicate={(id) => { const copy = onDuplicate(id); if (copy) place(copy, device) }}
             onAddExisting={(id) => place(id, device)} onChange={(placements) => setDraft((previous) => ({ ...(previous ?? layout), [device]: placements }))} />}
       </div>
+      {removeModule && <PortalStudioDialog title={`移除「${removeModule.title ?? removeModule.plugin.name}」？`} subtitle="从空间移除模块"
+        className="hc-portal-remove-dialog" onCancel={() => setRemoveId(null)} footer={<>
+          <button type="button" className="hc-text-button" onClick={() => setRemoveId(null)}>取消</button>
+          <button type="button" className="hc-button hc-portal-remove-confirm" disabled={busy} onClick={() => remove(removeModule.id)}>确认移除</button>
+        </>}>
+        <p>桌面和手机都将移除这个模块，不会卸载插件或删除其内容。</p>
+        <p className="hc-hint">只想让当前设备不显示它？请选择「本端隐藏」。</p>
+      </PortalStudioDialog>}
     </section>
   )
 }
