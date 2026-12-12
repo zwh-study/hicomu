@@ -45,6 +45,9 @@ type Gesture = {
   rows: Track
   handle: PortalGridHandle
   next: PortalPlacement
+  gridLeft: number
+  gridTop: number
+  swap: PortalPlacement | null
 }
 
 export function PortalGridEditor({ device, onChange, disabled, onOpenSettings, onDuplicate, onRemove, onAddExisting, ...view }: Props) {
@@ -55,6 +58,7 @@ export function PortalGridEditor({ device, onChange, disabled, onOpenSettings, o
   const cleanupGesture = useRef<(() => void) | null>(null)
   useEffect(() => () => cleanupGesture.current?.(), [])
   const [motion, setMotion] = useState<{ placement: PortalPlacement; guides: CanvasGuide[] } | null>(null)
+  const [swapTarget, setSwapTarget] = useState<PortalPlacement | null>(null)
   const placements = view.layouts[device]
   const displayed = motion ? placements.map((p) => p.moduleId === motion.placement.moduleId ? motion.placement : p) : placements
   const titles = new Map(view.modules.map((m) => [m.id, m.title ?? m.plugin.name]))
@@ -79,6 +83,7 @@ export function PortalGridEditor({ device, onChange, disabled, onOpenSettings, o
     gesture.current = {
       pointer: event.pointerId, origin: placement, next: placement, handle,
       startX: event.clientX, startY: event.clientY,
+      gridLeft: rect.left, gridTop: rect.top, swap: null,
       columns: track(css.gridTemplateColumns, Number.parseFloat(css.columnGap) || 0, rect.width / PORTAL_COLUMNS[device]),
       rows: track(css.gridTemplateRows, Number.parseFloat(css.rowGap) || 0, 32),
     }
@@ -100,6 +105,16 @@ export function PortalGridEditor({ device, onChange, disabled, onOpenSettings, o
     if (!g || g.pointer !== event.pointerId) return
     const moving = g.handle === 'move'
     const { origin, columns, rows } = g
+    if (moving) {
+      // Dropping onto another module swaps the two; detect the module under the pointer.
+      const cx = Math.floor(trackUnit(columns, event.clientX - g.gridLeft))
+      const cy = Math.floor(trackUnit(rows, event.clientY - g.gridTop))
+      const target = peers(origin.moduleId).find((p) => cx >= p.x && cx < p.x + p.w && cy >= p.y && cy < p.y + p.h) ?? null
+      if (target?.moduleId !== g.swap?.moduleId) {
+        g.swap = target
+        setSwapTarget(target)
+      }
+    }
     const x = trackUnit(columns, trackPixel(columns, moving ? origin.x : origin.x + origin.w) + event.clientX - g.startX)
     const y = trackUnit(rows, trackPixel(rows, moving ? origin.y : origin.y + origin.h) + event.clientY - g.startY)
     const draft = moving ? { ...origin, x, y } : { ...origin, w: x - origin.x, h: y - origin.y }
@@ -117,12 +132,31 @@ export function PortalGridEditor({ device, onChange, disabled, onOpenSettings, o
     cleanupGesture.current = null
     gesture.current = null
     setMotion(null)
+    setSwapTarget(null)
   }
   function end(event: PointerEvent, cancel = false) {
     const g = gesture.current
     if (!g || g.pointer !== event.pointerId) return
     reset()
-    if (!cancel && g.origin !== g.next) update(g.next)
+    if (cancel) return
+    if (g.swap) {
+      const a = g.origin
+      const b = g.swap
+      const cols = PORTAL_COLUMNS[device]
+      // Swap positions only; each module keeps its own size. Clamp horizontally so it stays in the grid.
+      const clampX = (x: number, w: number) => Math.max(0, Math.min(x, cols - w))
+      const nextA = { ...a, x: clampX(b.x, a.w), y: b.y }
+      const nextB = { ...b, x: clampX(a.x, b.w), y: a.y }
+      const others = placements.filter((p) => p.moduleId !== a.moduleId && p.moduleId !== b.moduleId)
+      const ok = (p: PortalPlacement) => placementFits(p, device) && !others.some((o) => placementsOverlap(p, o))
+      const keepSize = ok(nextA) && ok(nextB) && !placementsOverlap(nextA, nextB)
+      // Fall back to swapping whole rectangles when the sizes can't fit in each other's spot.
+      const finalA = keepSize ? nextA : { ...a, x: b.x, y: b.y, w: b.w, h: b.h }
+      const finalB = keepSize ? nextB : { ...b, x: a.x, y: a.y, w: a.w, h: a.h }
+      onChange(placements.map((p) => p.moduleId === a.moduleId ? finalA : p.moduleId === b.moduleId ? finalB : p))
+      return
+    }
+    if (g.origin !== g.next) update(g.next)
   }
   function key(event: KeyboardEvent<HTMLButtonElement>, placement: PortalPlacement, resize: boolean) {
     const direction = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key]
@@ -148,8 +182,13 @@ export function PortalGridEditor({ device, onChange, disabled, onOpenSettings, o
         onKeyDown={(event) => key(event, placement, action !== 'move')}><span aria-hidden="true">{icon}</span></button>
     )
     return <div className="hc-portal-grid-tools">
-      <button type="button" className="hc-portal-pick-module" aria-pressed={active} aria-label={`选择模块：${label}`} title={`选择「${label}」`}
+      <button type="button" className="hc-portal-pick-module" aria-pressed={active}
+        aria-label={active ? `取消选择：${label}` : `选择模块：${label}`} title={active ? `完成编辑「${label}」` : `选择「${label}」`}
         onClick={(event) => {
+          if (active) {
+            setSelectedId(null)
+            return
+          }
           setSelectedId(placement.moduleId)
           if (event.detail === 0) requestAnimationFrame(() => toolbar.current?.querySelector<HTMLButtonElement>('[data-settings]')?.focus())
         }}><span aria-hidden="true">{active ? '✓' : '⊙'}</span></button>
@@ -169,7 +208,7 @@ export function PortalGridEditor({ device, onChange, disabled, onOpenSettings, o
         <button type="button" className="hc-portal-action hc-portal-action-danger" disabled={disabled} onClick={() => onRemove(selected.moduleId)}>移除</button>
       </> : <span className="hc-hint">选中模块可设置、复制或调整排布</span>}
     </div>
-    <p className="hc-hint hc-portal-editor-hint">用手柄移动或缩放，也可用方向键。「顺序↑」只调整阅读顺序。</p>
+    <p className="hc-hint hc-portal-editor-hint">用手柄移动或缩放，也可用方向键；把模块拖到另一个模块上松开即可交换位置。「顺序↑」只调整阅读顺序。</p>
     {available.length > 0 && <div className="hc-portal-layout-toolbar"><span>未放在本端：</span>{available.map((m) => (
       <span key={m.id} className="hc-portal-unused-module">
         <button type="button" className="hc-text-button" disabled={disabled || bottom >= PORTAL_MAX_ROWS} onClick={() => onAddExisting(m.id)}>放置「{titles.get(m.id)}」</button>
@@ -181,7 +220,15 @@ export function PortalGridEditor({ device, onChange, disabled, onOpenSettings, o
       <PortalGrid {...view} layouts={{ ...view.layouts, [device]: displayed }} device={device} renderControls={tools}
         selectedId={selectedId} onSelectModule={setSelectedId} />
       {!placements.length && <p className="hc-portal-grid-empty">这一端还没有放置模块。</p>}
-      {activeGesture && motion?.guides.map(({ axis, coordinate }) => {
+      {activeGesture && swapTarget && (() => {
+        const { columns: c, rows: rw } = activeGesture
+        const left = trackPixel(c, swapTarget.x)
+        const top = trackPixel(rw, swapTarget.y)
+        return <div aria-hidden="true" className="hc-portal-swap-target"
+          style={{ left, top, width: trackPixel(c, swapTarget.x + swapTarget.w) - left - c.gap,
+            height: trackPixel(rw, swapTarget.y + swapTarget.h) - top - rw.gap }}><span>松开以交换位置</span></div>
+      })()}
+      {activeGesture && !swapTarget && motion?.guides.map(({ axis, coordinate }) => {
         const t = axis === 'x' ? activeGesture.columns : activeGesture.rows
         const pixel = Math.max(0, trackPixel(t, coordinate) - t.gap / 2)
         return <div key={axis} aria-hidden="true" className={`hc-portal-guide hc-portal-guide-${axis}`}

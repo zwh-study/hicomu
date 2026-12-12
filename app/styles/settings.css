@@ -117,6 +117,7 @@
   background: var(--hc-surface-elevated);
   box-shadow: var(--hc-shadow-lg);
 }
+.hc-settings-appearance .hc-appearance-popover[hidden] { display: none; }
 .hc-appearance-sections {
   display: flex;
   flex-wrap: wrap;

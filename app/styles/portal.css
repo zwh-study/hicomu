@@ -755,6 +755,10 @@
 .hc-app[data-space-immersed="true"] .hc-main {
   padding-bottom: 104px;
 }
+/* Layout studio: the sticky AI bar must reach the bottom; the immersed padding would leave a gap. */
+.hc-app[data-space-immersed="true"] .hc-main:has(.hc-aibar-anchor) {
+  padding-bottom: calc(var(--hc-pad-y) + 12px);
+}
 .hc-app[data-space-glass="true"] .hc-card,
 .hc-app[data-space-glass="true"] .hc-module,
 .hc-app[data-space-glass="true"] .hc-pinned,
@@ -800,6 +804,9 @@
   }
   .hc-app[data-space-immersed="true"] .hc-main {
     padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  }
+  .hc-app[data-space-immersed="true"] .hc-main:has(.hc-aibar-anchor) {
+    padding-bottom: calc(var(--hc-pad-y) + 8px);
   }
 }
 
@@ -1220,6 +1227,15 @@
 .hc-app:has(.hc-studio-fab) .hc-space-layer-dock {
   right: auto;
   left: 16px;
+}
+body:has(.hc-aibar-anchor) .hc-studio-fab,
+body:has(.hc-aibar-anchor) .hc-space-layer-dock {
+  bottom: calc(var(--hc-aibar-h, 80px) + 12px);
+}
+@container hc-app (max-width: 1280px) {
+  .hc-studio:has(.hc-aibar-anchor) .hc-studio-palette-panel {
+    bottom: calc(var(--hc-aibar-h, 80px) + 70px);
+  }
 }
 .hc-aibar {
   display: flex;
@@ -2153,4 +2169,23 @@
     bottom: 68px;
     right: 12px;
   }
+}
+.hc-portal-swap-target {
+  position: absolute;
+  z-index: 30;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--hc-primary);
+  border-radius: var(--hc-radius);
+  background: color-mix(in srgb, var(--hc-primary) 14%, transparent);
+}
+.hc-portal-swap-target > span {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--hc-primary);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
 }

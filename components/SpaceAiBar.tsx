@@ -147,7 +147,7 @@ export function SpaceAiBar({
     readSettings(siteAiDefault.configured),
   )
   const [barVisible, setBarVisible] = useState(true)
-  const [panelOpen, setPanelOpen] = useState(true)
+  const [panelOpen, setPanelOpen] = useState(false)
   const [configOpen, setConfigOpen] = useState(false)
   const [mcpOpen, setMcpOpen] = useState(false)
   const [mcpTab, setMcpTab] = useState<'json' | 'cli' | 'prompt'>('json')
@@ -169,6 +169,34 @@ export function SpaceAiBar({
   const abortRef = useRef<AbortController | null>(null)
   const noticeTimerRef = useRef<number | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
+  const anchorRef = useRef<HTMLDivElement | null>(null)
+
+  // Keep floating buttons (plugin fab / dock) above the AI bar: publish its live height.
+  useEffect(() => {
+    const el = anchorRef.current
+    const root = document.documentElement
+    if (!el) {
+      root.style.removeProperty('--hc-aibar-h')
+      return
+    }
+    // Distance from the viewport bottom to the bar's top edge, so fixed buttons sit right above it.
+    const update = () => {
+      const rect = el.getBoundingClientRect()
+      const offset = rect.bottom < 0 ? 0 : Math.max(0, Math.ceil(window.innerHeight - rect.top))
+      root.style.setProperty('--hc-aibar-h', `${offset}px`)
+    }
+    update()
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    window.addEventListener('scroll', update, { passive: true, capture: true })
+    window.addEventListener('resize', update)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('scroll', update, { capture: true })
+      window.removeEventListener('resize', update)
+      root.style.removeProperty('--hc-aibar-h')
+    }
+  }, [barVisible])
 
   useEffect(() => {
     setMessages(readSpaceMessages(spaceId))
@@ -522,7 +550,7 @@ export function SpaceAiBar({
 
   return (
     <>
-      <div className="hc-aibar-anchor">
+      <div className="hc-aibar-anchor" ref={anchorRef}>
         {/* Subtle floating status / feedback pill directly above the bar */}
         {!panelOpen && busy && statusText ? (
           <div className="hc-aibar-toast hc-aibar-toast-live" role="status">
