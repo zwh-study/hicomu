@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450" role="img" aria-label="站务版封面">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#181f22"/>
+      <stop offset="0.55" stop-color="#2b3538"/>
+      <stop offset="1" stop-color="#465751"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.22" cy="0.2" r="0.85">
+      <stop offset="0" stop-color="#9fc4b4" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#9fc4b4" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0v40" fill="none" stroke="#bfd6cc" stroke-opacity="0.12" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="800" height="450" fill="url(#bg)"/>
+  <rect width="800" height="450" fill="url(#grid)"/>
+  <circle cx="140" cy="90" r="240" fill="url(#glow)"/>
+  <g fill="none" stroke="#cfe4da" stroke-opacity="0.4" stroke-width="2">
+    <rect x="80" y="260" width="330" height="90" rx="12" fill="#0d1416" fill-opacity="0.45"/>
+    <path d="M108 292h56M108 322h120M250 292h100M250 322h60"/>
+    <path d="M442 120l44 44-44 44M520 120l44 44-44 44" stroke-width="3"/>
+  </g>
+  <g fill="#f5a623" opacity="0.85">
+    <circle cx="450" cy="96" r="5"/>
+    <circle cx="476" cy="96" r="5"/>
+    <circle cx="502" cy="96" r="5"/>
+  </g>
+  <text x="700" y="392" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="250" font-weight="700" fill="#e6f2ec" opacity="0.12">务</text>
+</svg>

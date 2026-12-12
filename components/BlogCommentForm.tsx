@@ -1,0 +1,53 @@
+'use client'
+
+import { useState } from 'react'
+import { useRouter } from 'next/navigation'
+
+/** Plain-text comment composer; comments are child Content rows on the server. */
+export function BlogCommentForm({ spaceId, postId }: { spaceId: string; postId: string }) {
+  const [body, setBody] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const router = useRouter()
+
+  async function submit() {
+    if (busy || !body.trim()) return
+    setBusy(true)
+    setError('')
+    try {
+      const res = await fetch(`/api/communities/${spaceId}/blog/comments`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ postId, body }),
+      })
+      if (!res.ok) {
+        setError(res.status === 400 ? '评论不能为空或太长' : '发表失败，请稍后再试')
+        return
+      }
+      setBody('')
+      router.refresh()
+    } catch {
+      setError('网络异常，请稍后再试')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="hc-comment-form">
+      <textarea
+        className="hc-input"
+        value={body}
+        onChange={(event) => setBody(event.target.value)}
+        placeholder="说点什么…"
+        aria-label="评论"
+      />
+      <div className="hc-comment-form-foot">
+        {error ? <span className="hc-error">{error}</span> : null}
+        <button className="hc-button" type="button" disabled={busy || !body.trim()} onClick={() => void submit()}>
+          {busy ? '发表中…' : '发表评论'}
+        </button>
+      </div>
+    </div>
+  )
+}

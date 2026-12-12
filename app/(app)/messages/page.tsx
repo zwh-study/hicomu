@@ -1,0 +1,37 @@
+import { redirect } from 'next/navigation'
+import { optionalUser } from '@/lib/session'
+import { listContacts } from '@/lib/contacts'
+import { listInbox } from '@/lib/inbox'
+import { InboxList } from '@/components/InboxList'
+import { NewDMButton } from '@/components/NewDMButton'
+
+/**
+ * 消息 — the unified inbox: community group chats and DMs in one list.
+ *
+ * The create-a-chat affordance used to be a full form sitting in the middle of this
+ * page; it is now a "+" in the header that opens a sheet. The form itself did not
+ * change, only how much room it takes when idle.
+ */
+export default async function MessagesPage() {
+  const user = await optionalUser()
+  if (!user) redirect('/communities')
+  const [conversations, contacts] = await Promise.all([listInbox(user.username), listContacts(user.username)])
+  const candidates = [...contacts.friends, ...contacts.communityMembers].map((contact) => ({
+    username: contact.username,
+    displayName: contact.displayName,
+    avatarColor: contact.avatarColor,
+    avatarImage: contact.avatarImage,
+  }))
+
+  const unread = conversations.reduce((sum, c) => (c.muted ? sum : sum + c.unread), 0)
+
+  return (
+    <section>
+      <div className="hc-page-head">
+        <h1 className="hc-page-title">消息</h1>
+        {candidates.length > 0 ? <NewDMButton contacts={candidates} /> : null}
+      </div>
+      <InboxList initial={conversations} initialUnread={unread} />
+    </section>
+  )
+}

@@ -1,0 +1,619 @@
+'use client'
+
+import { useEffect, useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { renderMarkdown } from '@/lib/markdown'
+import type { BlogTarget } from '@/lib/blog-republish'
+import { isLocalMedia } from './FeedComposer'
+import { BLOG_BOARDS, BLOG_DEFAULT_CATEGORY, isBlogCategory } from '@/lib/blog-categories'
+import { compressContentImage } from '@/lib/image-compress'
+
+const MAX_TITLE = 120
+const MAX_MEDIA = 9
+const DRAFT_TTL = 7 * 24 * 60 * 60 * 1000
+
+type FormatKey = 'bold' | 'italic' | 'heading' | 'quote' | 'list' | 'ordered' | 'code' | 'link'
+
+interface Draft {
+  title: string
+  body: string
+  visibility: 'author' | 'members' | 'public'
+  category: string
+  spaceIds?: string[]
+  at: number
+}
+
+function draftKey(spaceId: string): string {
+  return `hicomu-blog-draft:${spaceId}`
+}
+
+function loadDraft(spaceId: string): Draft | null {
+  try {
+    const raw = localStorage.getItem(draftKey(spaceId))
+    const draft = raw ? (JSON.parse(raw) as Partial<Draft>) : null
+    if (!draft || typeof draft.title !== 'string' || typeof draft.body !== 'string') return null
+    if (typeof draft.at !== 'number' || Date.now() - draft.at > DRAFT_TTL) return null
+    if (!draft.title.trim() && !draft.body.trim()) return null
+    return {
+      title: draft.title,
+      body: draft.body,
+      visibility:
+        draft.visibility === 'public'
+          ? 'public'
+          : draft.visibility === 'author'
+            ? 'author'
+            : 'members',
+      category: isBlogCategory(draft.category) ? draft.category : BLOG_DEFAULT_CATEGORY,
+      spaceIds: Array.isArray(draft.spaceIds)
+        ? draft.spaceIds.filter((id): id is string => typeof id === 'string')
+        : undefined,
+      at: draft.at,
+    }
+  } catch {
+    return null
+  }
+}
+
+function saveDraft(spaceId: string, draft: Omit<Draft, 'at'> | null): void {
+  try {
+    if (!draft) {
+      localStorage.removeItem(draftKey(spaceId))
+      return
+    }
+    localStorage.setItem(draftKey(spaceId), JSON.stringify({ ...draft, at: Date.now() }))
+  } catch {
+    // Private mode can throw; not being able to save a draft must not block writing.
+  }
+}
+
+/** Small stroke icons for the toolbar. No icon dependency, same as the rest of the repo. */
+function EdIcon({ kind }: { kind: FormatKey | 'image' | 'preview' | 'edit' }) {
+  const p = {
+    width: 18,
+    height: 18,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.8,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    'aria-hidden': true,
+  }
+  switch (kind) {
+    case 'bold':
+      return <svg {...p}><path d="M7 4h5.5a4 4 0 0 1 0 8H7zM7 12h6.5a4 4 0 0 1 0 8H7z" /></svg>
+    case 'italic':
+      return <svg {...p}><path d="M10 4h8M6 20h8M14.5 4 9.5 20" /></svg>
+    case 'heading':
+      return <svg {...p}><path d="M5 5v14M13 5v14M5 12h8" /><path d="M16.5 9.5 19 8v11" /></svg>
+    case 'quote':
+      return <svg {...p}><path d="M5.5 7h4.5v5.5H6zM14 7h4.5v5.5H14.5z" /><path d="M5.5 12.5c0 2.2-1 3.6-2.5 4.7M14 12.5c0 2.2-1 3.6-2.5 4.7" /></svg>
+    case 'list':
+      return <svg {...p}><path d="M9 6h11M9 12h11M9 18h11" /><circle cx="4.8" cy="6" r="1" /><circle cx="4.8" cy="12" r="1" /><circle cx="4.8" cy="18" r="1" /></svg>
+    case 'ordered':
+      return <svg {...p}><path d="M9 6h11M9 12h11M9 18h11" /><path d="M4.5 5.5h1v3M4.5 10.5h1.6l-1.6 2h1.7M4.5 15.5h1.5v1.4H4.6l1.4 1.6h-1.5" /></svg>
+    case 'code':
+      return <svg {...p}><path d="m9 7-5 5 5 5M15 7l5 5-5 5" /></svg>
+    case 'link':
+      return <svg {...p}><path d="M10.2 13.8a4 4 0 0 0 5.7 0l2.4-2.4a4 4 0 0 0-5.7-5.7L11.3 7" /><path d="M13.8 10.2a4 4 0 0 0-5.7 0l-2.4 2.4a4 4 0 0 0 5.7 5.7l1.3-1.3" /></svg>
+    case 'image':
+      return <svg {...p}><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" /><circle cx="9" cy="9.8" r="1.5" /><path d="m4.5 17 4.8-4.8 3.6 3.6 2.4-2.4 4.2 4.2" /></svg>
+    case 'preview':
+      return <svg {...p}><path d="M2.6 12S6.2 5.6 12 5.6 21.4 12 21.4 12 17.8 18.4 12 18.4 2.6 12 2.6 12z" /><circle cx="12" cy="12" r="2.8" /></svg>
+    case 'edit':
+      return <svg {...p}><path d="M4 20h4L19 9a2.4 2.4 0 0 0-3.4-3.4L4.6 16.6z" /><path d="M13.8 7.2 16.8 10.2" /></svg>
+  }
+}
+
+function outlineOf(body: string): { offset: number; level: number; text: string }[] {
+  const out: { offset: number; level: number; text: string }[] = []
+  let offset = 0
+  for (const line of body.split('\n')) {
+    const match = /^(#{1,6})\s+(.+)$/.exec(line)
+    if (match) out.push({ offset, level: match[1].length, text: match[2].trim() })
+    offset += line.length + 1
+  }
+  return out
+}
+
+const TOOLS: { key: FormatKey; label: string; title: string }[][] = [
+  [
+    { key: 'bold', label: '粗体', title: '加粗（⌘B / Ctrl+B）' },
+    { key: 'italic', label: '斜体', title: '斜体（⌘I / Ctrl+I）' },
+    { key: 'heading', label: '小标题', title: '小标题（行首加 ##）' },
+  ],
+  [
+    { key: 'quote', label: '引用', title: '引用（行首加 >）' },
+    { key: 'list', label: '列表', title: '无序列表（行首加 -）' },
+    { key: 'ordered', label: '有序列表', title: '有序列表（行首加 1.）' },
+  ],
+  [
+    { key: 'code', label: '代码', title: '行内代码' },
+    { key: 'link', label: '链接', title: '链接（⌘K / Ctrl+K）' },
+  ],
+]
+
+export function BlogEditor({
+  spaceId,
+  slug,
+  postId,
+  initialTitle = '',
+  initialBody = '',
+  initialMedia = [],
+  initialVisibility = 'members',
+  initialCategory = BLOG_DEFAULT_CATEGORY,
+  supportsPublic = false,
+  membersLabel = '成员可见',
+  apiBase = `/api/communities/${spaceId}`,
+  basePath = `/c/${slug}`,
+  targets = [],
+  from,
+}: {
+  spaceId: string
+  slug: string
+  postId?: string
+  initialTitle?: string
+  initialBody?: string
+  initialMedia?: string[]
+  initialVisibility?: 'author' | 'members' | 'public'
+  initialCategory?: string
+  supportsPublic?: boolean
+  /** What `visibility: 'members'` means for this space (a home has no members). */
+  membersLabel?: string
+  /** `/api/communities/<id>` or `/api/homes/<id>`. */
+  apiBase?: string
+  /** `/c/<slug>` or `/h/<slug>` — where publish/save navigates back to. */
+  basePath?: string
+  /** Spaces where this same blog can be published; source included. */
+  targets?: BlogTarget[]
+  /** Preserve "entered from the space home" through publish/save. */
+  from?: 'home'
+}) {
+  const editing = Boolean(postId)
+  const [title, setTitle] = useState(initialTitle)
+  const [body, setBody] = useState(initialBody)
+  const outline = outlineOf(body)
+  const [selectedSpaceIds, setSelectedSpaceIds] = useState<Set<string>>(() => {
+    const selected = new Set<string>([spaceId])
+    for (const target of targets) {
+      if (target.visible) selected.add(target.spaceId)
+    }
+    return selected
+  })
+  const [visibility, setVisibility] = useState<'author' | 'members' | 'public'>(initialVisibility)
+  const [category, setCategory] = useState(isBlogCategory(initialCategory) ? initialCategory : BLOG_DEFAULT_CATEGORY)
+  const [preview, setPreview] = useState(false)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [imgBusy, setImgBusy] = useState(false)
+  const [draftLoaded, setDraftLoaded] = useState(false)
+  const bodyRef = useRef<HTMLTextAreaElement>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const router = useRouter()
+
+  // New posts keep a local draft (Yuque-style); editing an existing post always starts
+  // from the server copy, so there is only one source of truth.
+  useEffect(() => {
+    if (editing) return
+    const draft = loadDraft(spaceId)
+    if (!draft) return
+    setTitle(draft.title)
+    setBody(draft.body)
+    setVisibility(draft.visibility)
+    setCategory(draft.category)
+    if (draft.spaceIds) {
+      const allowed = new Set([spaceId, ...draft.spaceIds.filter((id) =>
+        targets.some((target) => target.spaceId === id && (target.spaceId === spaceId || target.restorable)),
+      )])
+      setSelectedSpaceIds(allowed)
+    }
+    setDraftLoaded(true)
+  }, [editing, spaceId, targets])
+
+  useEffect(() => {
+    if (editing) return
+    if (!title.trim() && !body.trim()) {
+      saveDraft(spaceId, null)
+      return
+    }
+    saveDraft(spaceId, { title, body, visibility, category, spaceIds: [...selectedSpaceIds] })
+    setDraftLoaded(true)
+  }, [body, category, editing, selectedSpaceIds, spaceId, title, visibility])
+
+  function clearDraft() {
+    setTitle('')
+    setBody('')
+    setVisibility('members')
+    setCategory(BLOG_DEFAULT_CATEGORY)
+    setSelectedSpaceIds(new Set([spaceId]))
+    setDraftLoaded(false)
+    saveDraft(spaceId, null)
+    bodyRef.current?.focus()
+  }
+
+  function insertText(snippet: string, selectStart?: number, selectEnd?: number) {
+    const el = bodyRef.current
+    const start = el?.selectionStart ?? body.length
+    const end = el?.selectionEnd ?? body.length
+    const next = body.slice(0, start) + snippet + body.slice(end)
+    setBody(next)
+    const caret = selectStart ?? start + snippet.length
+    const caretEnd = selectEnd ?? caret
+    requestAnimationFrame(() => {
+      if (!el) return
+      el.focus()
+      el.setSelectionRange(caret, caretEnd)
+    })
+  }
+
+  function prefixLine(prefix: string) {
+    const el = bodyRef.current
+    const start = el?.selectionStart ?? body.length
+    const lineStart = start === 0 ? 0 : body.lastIndexOf('\n', start - 1) + 1
+    // Toggle off when the line already starts with this marker.
+    if (body.slice(lineStart, lineStart + prefix.length) === prefix) {
+      setBody(body.slice(0, lineStart) + body.slice(lineStart + prefix.length))
+      requestAnimationFrame(() => {
+        el?.focus()
+        el?.setSelectionRange(Math.max(start - prefix.length, lineStart), Math.max(start - prefix.length, lineStart))
+      })
+      return
+    }
+    setBody(body.slice(0, lineStart) + prefix + body.slice(lineStart))
+    requestAnimationFrame(() => {
+      el?.focus()
+      el?.setSelectionRange(start + prefix.length, start + prefix.length)
+    })
+  }
+
+  function applyFormat(kind: FormatKey) {
+    const el = bodyRef.current
+    const start = el?.selectionStart ?? body.length
+    const end = el?.selectionEnd ?? body.length
+    const selected = body.slice(start, end)
+
+    if (kind === 'heading') return prefixLine('## ')
+    if (kind === 'quote') return prefixLine('> ')
+    if (kind === 'list') return prefixLine('- ')
+    if (kind === 'ordered') return prefixLine('1. ')
+
+    if (kind === 'bold') {
+      const inner = selected || '粗体'
+      return insertText(`**${inner}**`, start + 2, start + 2 + inner.length)
+    }
+    if (kind === 'italic') {
+      const inner = selected || '斜体'
+      return insertText(`*${inner}*`, start + 1, start + 1 + inner.length)
+    }
+    if (kind === 'code') {
+      const inner = selected || '代码'
+      return insertText(`\`${inner}\``, start + 1, start + 1 + inner.length)
+    }
+    if (kind === 'link') {
+      const label = selected || '链接'
+      const url = 'https://'
+      const snippet = `[${label}](${url})`
+      const urlStart = start + label.length + 3
+      return insertText(snippet, urlStart, urlStart + url.length)
+    }
+  }
+
+  function jumpToHeading(offset: number) {
+    setPreview(false)
+    requestAnimationFrame(() => {
+      const el = bodyRef.current
+      if (!el) return
+      el.focus()
+      el.setSelectionRange(offset, offset)
+    })
+  }
+
+  async function uploadImages(files: FileList | File[] | null) {
+    if (!files) return
+    const chosen = Array.from(files).slice(0, MAX_MEDIA)
+    if (chosen.length === 0) return
+    setError('')
+    setImgBusy(true)
+    const urls: string[] = []
+    for (const file of chosen) {
+      let prepared: File
+      try {
+        prepared = await compressContentImage(file)
+      } catch (cause) {
+        setError((cause as Error).message === 'too_large' ? '图片太大，换一张试试' : '有图片处理失败，换一张试试')
+        continue
+      }
+      const form = new FormData()
+      form.append('file', prepared)
+      try {
+        const res = await fetch(`${apiBase}/media`, { method: 'POST', body: form })
+        if (!res.ok) {
+          setError('图片上传失败')
+          continue
+        }
+        const data = (await res.json()) as { url?: string }
+        if (isLocalMedia(data.url, spaceId)) urls.push(data.url)
+      } catch {
+        setError('图片上传失败')
+      }
+    }
+    if (urls.length > 0) {
+      const snippet = `\n${urls.map((url) => `![](${url})`).join('\n')}\n`
+      insertText(snippet)
+    }
+    setImgBusy(false)
+    if (fileRef.current) fileRef.current.value = ''
+  }
+
+  async function submit() {
+    if (busy || !title.trim() || !body.trim()) return
+    setError('')
+    setBusy(true)
+    try {
+      const url = editing ? `${apiBase}/content/blog/${postId}` : `${apiBase}/content/blog`
+      const res = await fetch(url, {
+        method: editing ? 'PATCH' : 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          title,
+          body,
+          format: 'markdown',
+          category,
+          visibility,
+        }),
+      })
+      if (!res.ok) {
+        setError(res.status === 400 ? '发布失败：标题或正文不合规' : '发布失败，请稍后再试')
+        return
+      }
+      const data = (await res.json().catch(() => null)) as { item?: { id?: string } } | null
+      const id = data?.item?.id
+      if (id && targets.length > 0) {
+        const placeRes = await fetch('/api/blog/placements', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            sourceSpaceId: spaceId,
+            contentId: id,
+            spaceIds: [...selectedSpaceIds],
+          }),
+        })
+        if (!placeRes.ok) {
+          setError('内容已保存，但发布位置更新失败；再点一次保存即可重试')
+          return
+        }
+      }
+      if (!editing) saveDraft(spaceId, null)
+      const suffix = from === 'home' ? '?from=home' : ''
+      router.push(id ? `${basePath}/blog/${id}${suffix}` : `${basePath}/blog`)
+      router.refresh()
+    } catch {
+      setError('发布失败，请稍后再试')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="hc-blog-editor">
+      {error ? (
+        <div className="hc-ed-error" role="alert">
+          {error}
+        </div>
+      ) : null}
+
+      <header className="hc-ed-head">
+        <span className="hc-ed-head-title">{editing ? '编辑文章' : '写文章'}</span>
+        <div className="hc-ed-head-actions">
+          <button
+            type="button"
+            className={preview ? 'hc-ed-view hc-ed-view-on' : 'hc-ed-view'}
+            onClick={() => setPreview((value) => !value)}
+            aria-pressed={preview}
+          >
+            <EdIcon kind={preview ? 'edit' : 'preview'} /> {preview ? '继续编辑' : '预览'}
+          </button>
+          <button
+            type="button"
+            className="hc-ed-publish"
+            onClick={() => void submit()}
+            disabled={busy || !title.trim() || !body.trim()}
+          >
+            {busy ? '保存中…' : editing ? '保存' : '发布'}
+          </button>
+        </div>
+      </header>
+
+      <div className="hc-ed-toolbar" role="toolbar" aria-label="正文格式">
+        {TOOLS.map((group, index) => (
+          <span key={index} className="hc-ed-grp">
+            {group.map((tool) => (
+              <button
+                key={tool.key}
+                type="button"
+                className="hc-ed-tool"
+                title={tool.title}
+                aria-label={tool.label}
+                disabled={preview}
+                onClick={() => applyFormat(tool.key)}
+              >
+                <EdIcon kind={tool.key} />
+              </button>
+            ))}
+            <span className="hc-ed-sep" aria-hidden="true" />
+          </span>
+        ))}
+        <button
+          type="button"
+          className="hc-ed-tool"
+          title="插入图片（上传后写进正文）"
+          aria-label="插入图片"
+          onClick={() => fileRef.current?.click()}
+          disabled={preview || imgBusy}
+        >
+          <EdIcon kind="image" />
+        </button>
+        <input
+          ref={fileRef}
+          className="hc-ed-file"
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/gif"
+          multiple
+          onChange={(event) => void uploadImages(event.target.files)}
+        />
+      </div>
+
+      <div className="hc-ed-frame">
+      <div className="hc-ed-canvas">
+        <input
+          className="hc-ed-title"
+          value={title}
+          maxLength={MAX_TITLE}
+          placeholder="请输入标题"
+          aria-label="标题"
+          onChange={(event) => setTitle(event.target.value)}
+        />
+
+        <div className="hc-ed-meta">
+          <label className="hc-ed-field">
+            可见性
+            <select
+              value={visibility}
+              onChange={(event) =>
+                setVisibility(
+                  event.target.value === 'public'
+                    ? 'public'
+                    : event.target.value === 'author'
+                      ? 'author'
+                      : 'members',
+                )
+              }
+            >
+              <option value="author">仅自己可见</option>
+              <option value="members">{membersLabel}</option>
+              {supportsPublic ? <option value="public">公开到探索</option> : null}
+              {!supportsPublic && visibility === 'public' ? <option value="public">公开</option> : null}
+            </select>
+          </label>
+          <label className="hc-ed-field">
+            分类
+            <select value={category} onChange={(event) => setCategory(event.target.value)}>
+              {BLOG_BOARDS.map((board) => (
+                <optgroup key={board.key} label={board.label}>
+                  {board.topics.map((topic) => (
+                    <option key={topic.key} value={topic.key}>
+                      {topic.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+          <span>支持 Markdown：## 小标题、**加粗**、- 列表、&gt; 引用</span>
+        </div>
+
+        {targets.length > 1 ? (
+          <div className="hc-ed-targets">
+            <span className="hc-ed-targets-label">发布位置</span>
+            {targets.map((target) => {
+              const isSource = target.spaceId === spaceId
+              return (
+                <label key={target.spaceId} className="hc-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={isSource || selectedSpaceIds.has(target.spaceId)}
+                    disabled={isSource || !target.restorable || busy}
+                    onChange={(event) =>
+                      setSelectedSpaceIds((current) => {
+                        const next = new Set(current)
+                        if (event.target.checked) next.add(target.spaceId)
+                        else next.delete(target.spaceId)
+                        return next
+                      })
+                    }
+                  />
+                  {target.name}
+                  {isSource ? '（当前）' : ''}
+                  {!isSource && !target.restorable && !target.visible ? '（已隐藏）' : ''}
+                </label>
+              )
+            })}
+          </div>
+        ) : null}
+
+        {preview ? (
+          <div
+            className="hc-markdown hc-ed-preview"
+            dangerouslySetInnerHTML={{ __html: renderMarkdown(body || '（预览区）') }}
+          />
+        ) : (
+          <textarea
+            ref={bodyRef}
+            className="hc-ed-body"
+            value={body}
+            placeholder="直接输入正文，支持 Markdown：## 小标题、**加粗**、- 列表、> 引用…"
+            aria-label="正文"
+            onChange={(event) => setBody(event.target.value)}
+            onPaste={(event) => {
+              const files = event.clipboardData?.files
+              if (!files || files.length === 0) return
+              event.preventDefault()
+              void uploadImages(files)
+            }}
+            onKeyDown={(event) => {
+              if (!(event.metaKey || event.ctrlKey)) return
+              const key = event.key.toLowerCase()
+              if (key === 'b') {
+                event.preventDefault()
+                applyFormat('bold')
+              } else if (key === 'i') {
+                event.preventDefault()
+                applyFormat('italic')
+              } else if (key === 'k') {
+                event.preventDefault()
+                applyFormat('link')
+              }
+            }}
+          />
+        )}
+
+        {editing && initialMedia.length > 0 ? (
+          <div className="hc-post-media">
+            {initialMedia.map((url) => (
+              <img key={url} src={url} alt="" className="hc-post-image" loading="lazy" data-hc-lightbox />
+            ))}
+          </div>
+        ) : null}
+
+        <div className="hc-ed-status">
+          <span>{body.length} 字</span>
+          {!editing ? <span>{draftLoaded ? '草稿已自动保存在本机' : '草稿会自动保存在本机'}</span> : null}
+          {!editing && draftLoaded ? (
+            <button type="button" className="hc-ed-clear" onClick={clearDraft}>
+              清除草稿
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      <aside className="hc-ed-outline" aria-label="大纲">
+        <div className="hc-ed-outline-title">大纲</div>
+        {outline.length === 0 ? (
+          <p className="hc-ed-outline-empty">用 ## 写小标题，这里会自动生成目录。</p>
+        ) : (
+          outline.map((heading, index) => (
+            <button
+              key={`${heading.offset}-${index}`}
+              type="button"
+              className={`hc-ed-outline-item hc-ed-outline-l${Math.min(heading.level, 3)}`}
+              onClick={() => jumpToHeading(heading.offset)}
+            >
+              {heading.text}
+            </button>
+          ))
+        )}
+      </aside>
+      </div>
+    </section>
+  )
+}
