@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { usePathname, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import type { Space, CommunityRole } from '@/lib/types'
@@ -19,43 +20,118 @@ function roleLabel(role: CommunityRole | undefined): string {
   return ''
 }
 
+type PopoverPos = {
+  top: number
+  left: number
+  maxHeight: number
+}
+
 /**
- * The top-bar control inside a community: tapping it opens a sheet of every community
- * the signed-in user belongs to. The remembered-community cookie is best-effort only;
- * navigation is driven by the URL, so the shell never depends on the cookie being fresh.
+ * The top-left community switcher: clicking the community name flows out a compact
+ * dropdown tab anchored right beneath the trigger, without dimming the page.
  */
 export function CommunitySwitcher({
   current,
   communities,
   roles,
   routes,
+  onSelectCommunity,
+  onNavigateStart,
+  avatarSize,
 }: {
   current: Space
   communities: Space[]
   roles: Record<string, CommunityRole>
   /** Enabled plugin nav routes per space id; used to preserve the current module. */
   routes: Record<string, string[]>
+  onSelectCommunity?: (spaceId: string) => void
+  onNavigateStart?: (href: string, spaceId?: string | null) => void
+  avatarSize?: number
 }) {
   const [open, setOpen] = useState(false)
+  const [rendered, setRendered] = useState(false)
+  const [pos, setPos] = useState<PopoverPos | null>(null)
+  const [portalTarget, setPortalTarget] = useState<Element | null>(null)
   const router = useRouter()
   const pathname = usePathname() || ''
   const triggerRef = useRef<HTMLButtonElement>(null)
-  const sheetRef = useRef<HTMLDivElement>(null)
+  const popoverRef = useRef<HTMLDivElement>(null)
+  const closeTimerRef = useRef<number | null>(null)
+
+  const measure = useCallback(() => {
+    const el = triggerRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    const viewportW = window.innerWidth
+    const viewportH = window.innerHeight
+    const cardW = Math.min(268, viewportW - 24)
+    const left = Math.max(12, Math.min(rect.left, viewportW - cardW - 12))
+    const top = Math.max(8, rect.bottom + 6)
+    const maxHeight = Math.max(160, Math.min(380, viewportH - top - 16))
+    setPos({ top, left, maxHeight })
+    setPortalTarget(el.closest('.hc-app') ?? document.body)
+  }, [])
+
+  const closePopover = useCallback((restoreFocus = false) => {
+    setOpen(false)
+    if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current)
+    closeTimerRef.current = window.setTimeout(() => {
+      setRendered(false)
+      closeTimerRef.current = null
+    }, 150)
+    if (restoreFocus) {
+      triggerRef.current?.focus()
+    }
+  }, [])
+
+  const openPopover = useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current)
+      closeTimerRef.current = null
+    }
+    measure()
+    setRendered(true)
+    setOpen(true)
+  }, [measure])
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current)
+    }
+  }, [])
+
+  // Close cleanly if the route changes underneath.
+  useEffect(() => {
+    if (open) closePopover(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname])
 
   useEffect(() => {
     if (!open) return
 
-    // Move focus into the sheet, remember where it came from, and stop the page behind
-    // the sheet from scrolling while it is up.
-    const previous = document.activeElement as HTMLElement | null
-    const previousOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    const focusables = () => sheetRef.current?.querySelectorAll<HTMLElement>('button, a[href]')
-    focusables()?.[0]?.focus()
-
+    const focusables = () => popoverRef.current?.querySelectorAll<HTMLElement>('button, a[href]')
+    const onResizeOrScroll = () => measure()
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setOpen(false)
+        event.preventDefault()
+        closePopover(true)
+        return
+      }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        const items = focusables()
+        if (!items || items.length === 0) return
+        event.preventDefault()
+        const arr = Array.from(items)
+        const idx = arr.indexOf(document.activeElement as HTMLElement)
+        const nextIdx =
+          event.key === 'ArrowDown'
+            ? idx < 0 || idx === arr.length - 1
+              ? 0
+              : idx + 1
+            : idx <= 0
+              ? arr.length - 1
+              : idx - 1
+        arr[nextIdx]?.focus()
         return
       }
       if (event.key !== 'Tab') return
@@ -71,28 +147,28 @@ export function CommunitySwitcher({
         first.focus()
       }
     }
+
     window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('resize', onResizeOrScroll)
+    window.addEventListener('scroll', onResizeOrScroll, true)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
-      document.body.style.overflow = previousOverflow
-      ;(previous ?? triggerRef.current)?.focus()
+      window.removeEventListener('resize', onResizeOrScroll)
+      window.removeEventListener('scroll', onResizeOrScroll, true)
     }
-  }, [open])
+  }, [open, measure, closePopover])
 
-  async function switchTo(community: Space) {
-    setOpen(false)
+  function switchTo(community: Space) {
+    closePopover(false)
+    onSelectCommunity?.(community.id)
     if (community.id !== current.id) {
       // Remember the last visited community for the /communities landing redirect.
-      // A failure here must not block navigation.
-      try {
-        await fetch('/api/prefs/current-community', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ spaceId: community.id }),
-        })
-      } catch {
-        // ignore — the cookie is a convenience only
-      }
+      // Fire-and-forget since onSelectCommunity persists cookie/localStorage synchronously.
+      void fetch('/api/prefs/current-community', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ spaceId: community.id }),
+      }).catch(() => undefined)
     }
     // On the personal pages (消息 / 探索 / 我的) the switcher is a theme selector: apply
     // the chosen community's colours in place instead of ejecting the user into a portal.
@@ -105,10 +181,12 @@ export function CommunitySwitcher({
     // like a detour). If the target has no such plugin, fall back to its portal.
     const module = pathname.match(/^\/c\/[^/]+\/([^/]+)/)?.[1] ?? null
     const keep = module && routes[community.id]?.includes(module) ? `/${module}` : ''
+    const targetHref = `/c/${community.slug}${keep}`
+    onNavigateStart?.(targetHref, community.id)
     // A community switch is lateral, not a deeper page: replace the current history
     // entry so Back returns to the state BEFORE the conversation was opened (A), not
     // to the previous community's conversation (B).
-    router.replace(`/c/${community.slug}${keep}`)
+    router.replace(targetHref)
   }
 
   return (
@@ -117,63 +195,97 @@ export function CommunitySwitcher({
         ref={triggerRef}
         type="button"
         className="hc-switcher"
-        onClick={() => setOpen(true)}
-        aria-haspopup="dialog"
+        onClick={(event) => {
+          event.stopPropagation()
+          if (open) {
+            closePopover(false)
+          } else {
+            openPopover()
+          }
+        }}
+        aria-haspopup="menu"
         aria-expanded={open}
       >
-        <Avatar name={current.name} color={current.theme.primary} image={current.avatarImage} />
+        <Avatar name={current.name} color={current.theme.primary} image={current.avatarImage} size={avatarSize} />
         <span className="hc-switcher-name">{current.name}</span>
         <span className="hc-switcher-caret" aria-hidden="true">
           ⌄
         </span>
       </button>
-      {open && (
-        <div className="hc-sheet-backdrop" onClick={() => setOpen(false)}>
-          <div
-            ref={sheetRef}
-            className="hc-sheet"
-            role="dialog"
-            aria-modal="true"
-            aria-label="切换社区"
-            onClick={(event) => event.stopPropagation()}
-          >
-            {communities.map((community) => {
-              const active = community.id === current.id
-              const role = roleLabel(roles[community.id])
-              return (
-                <button
-                  key={community.id}
-                  type="button"
-                  className={active ? 'hc-community-row hc-community-row-active' : 'hc-community-row'}
-                  onClick={() => switchTo(community)}
-                  aria-current={active ? 'true' : undefined}
+      {rendered && pos && portalTarget
+        ? createPortal(
+            <>
+              <div
+                className="hc-switcher-dismiss"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  closePopover(false)
+                }}
+                aria-hidden="true"
+              />
+              <div
+                ref={popoverRef}
+                className="hc-switcher-popover"
+                data-state={open ? 'open' : 'closing'}
+                role="menu"
+                aria-label="切换社区"
+                style={{
+                  top: pos.top,
+                  left: pos.left,
+                  maxHeight: pos.maxHeight,
+                }}
+                onClick={(event) => event.stopPropagation()}
+              >
+                <div className="hc-switcher-tab-list">
+                  {communities.map((community) => {
+                    const active = community.id === current.id
+                    const role = roleLabel(roles[community.id])
+                    return (
+                      <button
+                        key={community.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={active}
+                        className={active ? 'hc-switcher-tab-row hc-switcher-tab-row-active' : 'hc-switcher-tab-row'}
+                        onClick={() => switchTo(community)}
+                      >
+                        <Avatar
+                          className="hc-switcher-tab-avatar"
+                          name={community.name}
+                          color={community.theme.primary}
+                          image={community.avatarImage}
+                          size={26}
+                        />
+                        <span className="hc-switcher-tab-meta">
+                          <span className="hc-switcher-tab-name">{community.name}</span>
+                          <span className="hc-switcher-tab-tags">
+                            {visibilityLabel(community.visibility)}
+                            {role ? ` · ${role}` : ''}
+                          </span>
+                        </span>
+                        {active ? (
+                          <span className="hc-check" aria-hidden="true">
+                            ✓
+                          </span>
+                        ) : null}
+                      </button>
+                    )
+                  })}
+                </div>
+                <Link
+                  className="hc-switcher-tab-action"
+                  href="/communities/new"
+                  role="menuitem"
+                  onClick={() => closePopover(false)}
                 >
-                  <Avatar
-                    name={community.name}
-                    color={community.theme.primary}
-                    image={community.avatarImage}
-                  />
-                  <span className="hc-community-meta">
-                    <span className="hc-community-name">{community.name}</span>
-                    <span className="hc-community-tags">
-                      {visibilityLabel(community.visibility)}
-                      {role ? ` · ${role}` : ''}
-                    </span>
-                  </span>
-                  {active ? (
-                    <span className="hc-check" aria-hidden="true">
-                      ✓
-                    </span>
-                  ) : null}
-                </button>
-              )
-            })}
-            <Link className="hc-sheet-action" href="/communities/new" onClick={() => setOpen(false)}>
-              创建或加入社区 <span aria-hidden="true">→</span>
-            </Link>
-          </div>
-        </div>
-      )}
+                  <span>创建或加入社区</span>
+                  <span aria-hidden="true">→</span>
+                </Link>
+              </div>
+            </>,
+            portalTarget
+          )
+        : null}
     </>
   )
 }

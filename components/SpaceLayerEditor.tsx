@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { defaultConfigFromSchema } from '@/lib/community-plugin-shared'
 import type {
   PluginManifest,
+  PortalContentAlign,
   SpaceBackdropConfig,
   SpaceOverlayConfig,
   SpaceSkinConfig,
@@ -49,12 +50,14 @@ export function SpaceLayerEditor({
   backdrop,
   overlays,
   skin,
+  contentAlign = 'top',
   expertMode,
   onToggleExpertMode,
   onEnsurePlugin,
   onChangeBackdrop,
   onChangeOverlays,
   onChangeSkin,
+  onChangeContentAlign,
   onPreviewThemeChange,
   renderExpertCodeEditor,
 }: {
@@ -63,12 +66,14 @@ export function SpaceLayerEditor({
   backdrop: SpaceBackdropConfig | null
   overlays: SpaceOverlayConfig[]
   skin: SpaceSkinConfig | null
+  contentAlign?: PortalContentAlign
   expertMode: boolean
   onToggleExpertMode: (next: boolean) => void
   onEnsurePlugin: (pluginId: string) => Promise<boolean>
   onChangeBackdrop: (next: SpaceBackdropConfig | null) => void
   onChangeOverlays: (next: SpaceOverlayConfig[]) => void
   onChangeSkin: (next: SpaceSkinConfig | null) => void
+  onChangeContentAlign?: (next: PortalContentAlign) => void
   onPreviewThemeChange?: (theme: 'light' | 'dark' | null) => void
   renderExpertCodeEditor?: (pluginId: string) => React.ReactNode
 }) {
@@ -214,6 +219,26 @@ export function SpaceLayerEditor({
               ? ` (${(backdrop?.enabled ? 1 : 0) + activeOverlayCount})`
               : ''}
           </button>
+          {onChangeContentAlign ? (
+            <div className="hc-mode-switch" role="group" aria-label="页面内容对齐">
+              <button
+                type="button"
+                className={`hc-mode-switch-btn${contentAlign !== 'center' ? ' hc-mode-switch-btn-active' : ''}`}
+                aria-pressed={contentAlign !== 'center'}
+                onClick={() => onChangeContentAlign('top')}
+              >
+                默认铺排
+              </button>
+              <button
+                type="button"
+                className={`hc-mode-switch-btn${contentAlign === 'center' ? ' hc-mode-switch-btn-active' : ''}`}
+                aria-pressed={contentAlign === 'center'}
+                onClick={() => onChangeContentAlign('center')}
+              >
+                页面居中
+              </button>
+            </div>
+          ) : null}
         </div>
 
         <div className="hc-mode-switch" role="group" aria-label="编辑模式">
@@ -237,16 +262,8 @@ export function SpaceLayerEditor({
       {panel === 'skin' ? (
         <div className="hc-layer-editor-body">
           {skin?.pluginId || skin?.customVars || skin?.primary || skin?.chromeLayout || skin?.heroMode ? (
-            <div
-              className="hc-layer-bar-row"
-              style={{
-                padding: '8px 12px',
-                borderRadius: 10,
-                background: 'var(--hc-primary-soft)',
-                marginBottom: 10,
-              }}
-            >
-              <span style={{ fontSize: 12.5 }}>
+            <div className="hc-layer-skin-banner">
+              <span>
                 当前已应用整页皮肤
                 {skin?.pluginId ? `（${pluginById.get(skin.pluginId)?.name || skin.pluginId}）` : ''}
               </span>

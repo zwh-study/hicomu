@@ -128,8 +128,14 @@ export default async function ExplorePage() {
     '--hc-radius': `${space.theme.radius}px`,
   } as CSSProperties
 
+  const centered = manifest.portal?.contentAlign === 'center'
+
   return (
-    <section style={themeStyle}>
+    <section
+      style={themeStyle}
+      className={centered ? 'hc-portal-centered-page' : undefined}
+      data-portal-align={centered ? 'center' : undefined}
+    >
       <div className="hc-page-head">
         <h1 className="hc-page-title">{space.name}</h1>
         {isSiteAdmin(user) ? (
@@ -154,16 +160,18 @@ export default async function ExplorePage() {
           {hasHiddenRegisteredModules ? '后即可预览并参与互动。' : '后可加入社区参与互动。'}
         </p>
       ) : null}
-      <PortalModules
-        space={space}
-        modules={modules}
-        streams={streams}
-        basePath="/explore"
-        blogEnabled={false}
-        canWrite={false}
-        pluginRuntimes={pluginRuntimes}
-        discoverableCommunities={discoverableCommunities}
-      />
+      <div className="hc-portal-align-body">
+        <PortalModules
+          space={space}
+          modules={modules}
+          streams={streams}
+          basePath="/explore"
+          blogEnabled={false}
+          canWrite={false}
+          pluginRuntimes={pluginRuntimes}
+          discoverableCommunities={discoverableCommunities}
+        />
+      </div>
     </section>
   )
 }

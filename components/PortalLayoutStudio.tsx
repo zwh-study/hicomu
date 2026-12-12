@@ -14,6 +14,7 @@ import {
 import type {
   PluginManifest,
   PortalConfig,
+  PortalContentAlign,
   PortalLayouts,
   PortalModule,
   PortalModuleMode,
@@ -85,6 +86,7 @@ export function PortalLayoutStudio({
   initialBackdrop = null,
   initialOverlays = [],
   initialSkin = null,
+  initialContentAlign,
   customPlugins = [],
   pluginRuntimes = {},
   siteAiDefault = { configured: false },
@@ -109,15 +111,19 @@ export function PortalLayoutStudio({
   initialBackdrop?: SpaceBackdropConfig | null
   initialOverlays?: SpaceOverlayConfig[]
   initialSkin?: SpaceSkinConfig | null
+  initialContentAlign?: PortalContentAlign
   customPlugins?: PluginManifest[]
   pluginRuntimes?: Record<string, SerializedPluginRuntime>
   siteAiDefault?: { configured: boolean; providerId?: string; model?: string }
 }) {
+  const resolvedInitialAlign: PortalContentAlign =
+    initialContentAlign ?? (initialPortal?.contentAlign === 'center' ? 'center' : 'top')
   const [modules, setModules] = useState<PortalModule[]>(initialModules)
   const [preset, setPreset] = useState<PortalPreset | undefined>(initialPreset)
   const [backdrop, setBackdrop] = useState<SpaceBackdropConfig | null>(initialBackdrop)
   const [overlays, setOverlays] = useState<SpaceOverlayConfig[]>(initialOverlays)
   const [skin, setSkin] = useState<SpaceSkinConfig | null>(initialSkin)
+  const [contentAlign, setContentAlign] = useState<PortalContentAlign>(resolvedInitialAlign)
   const [liveCatalog, setLiveCatalog] = useState<PluginManifest[]>(catalog)
   const [liveCustomPlugins, setLiveCustomPlugins] = useState<PluginManifest[]>(customPlugins)
   const [liveRuntimes, setLiveRuntimes] = useState<Record<string, SerializedPluginRuntime>>(pluginRuntimes)
@@ -131,15 +137,17 @@ export function PortalLayoutStudio({
       backdrop: SpaceBackdropConfig | null
       overlays: SpaceOverlayConfig[]
       skin: SpaceSkinConfig | null
+      contentAlign: PortalContentAlign
     }>
   >([])
   const backdropRef = useRef<SpaceBackdropConfig | null>(initialBackdrop)
   const overlaysRef = useRef<SpaceOverlayConfig[]>(initialOverlays)
   const skinRef = useRef<SpaceSkinConfig | null>(initialSkin)
+  const contentAlignRef = useRef<PortalContentAlign>(resolvedInitialAlign)
   const [installed, setInstalled] = useState<Set<string>>(new Set(installedIds))
   const [enabled, setEnabled] = useState<Set<string>>(new Set(enabledIds))
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [moduleDialog, setModuleDialog] = useState<{ expected: PortalConfig; module: PortalModule } | null>(null)
+  const [moduleDialog, setModuleDialog] = useState<{ expected: PortalConfig; module: PortalModule; draft: PortalModule } | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const paletteRef = useRef<HTMLElement | null>(null)
   const [palettePos, setPalettePos] = useState<{ x: number; y: number } | null>(null)
@@ -161,6 +169,7 @@ export function PortalLayoutStudio({
     backdrop: SpaceBackdropConfig | null
     overlays: SpaceOverlayConfig[]
     skin: SpaceSkinConfig | null
+    contentAlign: PortalContentAlign
   } | null>(null)
   // Settings fields can fire several changes before React re-renders; always read the
   // latest list from a ref so one field cannot overwrite another with a stale closure.
@@ -237,6 +246,7 @@ export function PortalLayoutStudio({
   const layoutSavingRef = useRef(false)
   const [layoutUndo, setLayoutUndo] = useState<Array<PortalLayouts | null>>([])
   const [layoutProposal, setLayoutProposal] = useState<SpaceAgentLayoutProposal | null>(null)
+  const placeInGridRef = useRef<((id: string) => void) | null>(null)
   const router = useRouter()
 
   useEffect(() => {
@@ -295,6 +305,7 @@ export function PortalLayoutStudio({
             ...(task.backdrop !== null ? { backdrop: task.backdrop } : { backdrop: null }),
             ...(task.overlays.length > 0 ? { overlays: task.overlays } : { overlays: [] }),
             ...(task.skin !== null ? { skin: task.skin } : { skin: null }),
+            ...(task.contentAlign === 'center' ? { contentAlign: 'center' } : {}),
           },
         }),
       })
@@ -342,7 +353,7 @@ export function PortalLayoutStudio({
       savedPortal.current = result.portal
       setStudioPortal(result.portal)
       setLayoutUndo((history) => undo ? history.slice(0, -1) : [...history.slice(-14), expected.layouts ?? null])
-      setMessage('已保存布局')
+      setMessage(undo ? '已撤销布局变更' : '已自动保存布局')
       router.refresh()
       return true
     } catch {
@@ -394,6 +405,7 @@ export function PortalLayoutStudio({
       backdrop: backdropRef.current,
       overlays: overlaysRef.current,
       skin: skinRef.current,
+      contentAlign: contentAlignRef.current,
     }
     setSaving(true)
     setMessage('')
@@ -419,6 +431,13 @@ export function PortalLayoutStudio({
     scheduleSave(modulesRef.current, presetRef.current, 350)
   }
 
+  function updateContentAlign(next: PortalContentAlign) {
+    if (contentAlignRef.current === next) return
+    contentAlignRef.current = next
+    setContentAlign(next)
+    scheduleSave(modulesRef.current, presetRef.current, 200)
+  }
+
   function pushUndoSnapshot() {
     setUndoStack((prev) => [
       ...prev.slice(-14),
@@ -428,6 +447,7 @@ export function PortalLayoutStudio({
         backdrop: backdropRef.current ? JSON.parse(JSON.stringify(backdropRef.current)) : null,
         overlays: JSON.parse(JSON.stringify(overlaysRef.current)) as SpaceOverlayConfig[],
         skin: skinRef.current ? JSON.parse(JSON.stringify(skinRef.current)) : null,
+        contentAlign: contentAlignRef.current,
       },
     ])
   }
@@ -441,11 +461,13 @@ export function PortalLayoutStudio({
       backdropRef.current = snap.backdrop
       overlaysRef.current = snap.overlays
       skinRef.current = snap.skin
+      contentAlignRef.current = snap.contentAlign
       setModules(snap.modules)
       setPreset(snap.preset)
       setBackdrop(snap.backdrop)
       setOverlays(snap.overlays)
       setSkin(snap.skin)
+      setContentAlign(snap.contentAlign)
       scheduleSave(snap.modules, snap.preset, 100)
       return prev.slice(0, -1)
     })
@@ -512,11 +534,14 @@ export function PortalLayoutStudio({
     backdropRef.current = nextPortal.backdrop ?? null
     overlaysRef.current = nextPortal.overlays ?? []
     skinRef.current = nextPortal.skin ?? null
+    const nextAlign: PortalContentAlign = nextPortal.contentAlign === 'center' ? 'center' : 'top'
+    contentAlignRef.current = nextAlign
     setModules(nextPortal.modules)
     setPreset(nextPortal.preset)
     setBackdrop(nextPortal.backdrop ?? null)
     setOverlays(nextPortal.overlays ?? [])
     setSkin(nextPortal.skin ?? null)
+    setContentAlign(nextAlign)
     setMessage('已实时应用')
   }
 
@@ -637,7 +662,7 @@ export function PortalLayoutStudio({
     if (!expected || savingRef.current || pending.current || layoutSavingRef.current) return
     const module = expected.modules.find((item) => item.id === id)
     if (!module) return
-    setModuleDialog({ expected, module })
+    setModuleDialog({ expected, module, draft: module })
     if (isCommunityPluginId(module.pluginId)) setFocusedPluginId(module.pluginId)
   }
 
@@ -798,6 +823,11 @@ export function PortalLayoutStudio({
     )
   }
 
+  async function addFromPalette(option: AddOption, index = modulesRef.current.length) {
+    const id = await addAt(option, index)
+    if (id && studioPortal) placeInGridRef.current?.(id)
+  }
+
   const dialogPlugin = moduleDialog && catalogById.get(moduleDialog.module.pluginId)
   return (
     <div
@@ -811,7 +841,6 @@ export function PortalLayoutStudio({
         .join(' ')}
       data-palette-open={paletteOpen ? 'true' : 'false'}
     >
-      {!studioPortal && <>
       <button
         className="hc-studio-fab"
         type="button"
@@ -840,7 +869,9 @@ export function PortalLayoutStudio({
             ⠿
           </button>
         </div>
-        <p className="hc-hint">拖到主页任意位置，或点击添加到末尾。</p>
+        <p className="hc-hint">
+          {studioPortal ? '拖到画布添加，或点击放到当前端。' : '拖到主页任意位置，或点击添加到末尾。'}
+        </p>
         <div className="hc-studio-palette">
           {addOptions.map((option) => (
             <button
@@ -849,7 +880,8 @@ export function PortalLayoutStudio({
                 busyAdd === option.key ? 'hc-module-tile hc-module-tile-busy' : 'hc-module-tile'
               }
               type="button"
-              draggable={!busyAdd}
+              disabled={Boolean(busyAdd) || layoutSaving}
+              draggable={!busyAdd && !layoutSaving}
               onDragStart={(event) => {
                 event.dataTransfer.effectAllowed = 'copy'
                 event.dataTransfer.setData('application/x-hicomu-plugin', option.key)
@@ -862,13 +894,12 @@ export function PortalLayoutStudio({
                 setDragPlugin(null)
                 setDragOverIndex(null)
               }}
-              onClick={() => void addAt(option, modulesRef.current.length)}
+              onClick={() => void addFromPalette(option)}
             >
               {option.label}
             </button>
           ))}
         </div>
-        <p className="hc-hint">{saving ? '保存中…' : '改动会自动保存'}</p>
         <Link
           className="hc-text-button"
           href={`/plugins?spaceId=${encodeURIComponent(space.id)}`}
@@ -876,18 +907,15 @@ export function PortalLayoutStudio({
         >
           逛公共插件库 →
         </Link>
-        {message ? (
-          <p className="hc-hint" role="status">
-            {message}
-          </p>
-        ) : null}
+        <p className="hc-hint" role="status">
+          {saving || layoutSaving ? '正在自动保存…' : message || '改动会自动保存'}
+        </p>
         {error ? (
           <p className="hc-error" role="alert">
             {error}
           </p>
         ) : null}
       </aside>
-      </>}
 
       <SpaceLayerEditor
         apiBase={apiBase}
@@ -895,12 +923,14 @@ export function PortalLayoutStudio({
         backdrop={backdrop}
         overlays={overlays}
         skin={skin}
+        contentAlign={contentAlign}
         expertMode={expertMode}
         onToggleExpertMode={setExpertMode}
         onEnsurePlugin={ensurePlugin}
         onChangeBackdrop={updateBackdrop}
         onChangeOverlays={updateOverlays}
         onChangeSkin={updateSkin}
+        onChangeContentAlign={updateContentAlign}
         onPreviewThemeChange={setPreviewSkinTheme}
         renderExpertCodeEditor={renderExpertEditor}
       />
@@ -917,6 +947,8 @@ export function PortalLayoutStudio({
       >
         <div
           className="hc-studio-canvas"
+          data-portal-align={contentAlign}
+          data-palette-drop={dragPlugin ? 'true' : undefined}
           onDragOver={(event) => {
             event.preventDefault()
             event.dataTransfer.dropEffect = dragPluginRef.current ? 'copy' : 'move'
@@ -925,7 +957,7 @@ export function PortalLayoutStudio({
             event.preventDefault()
             const option = resolveDraggedOption(event)
             if (option) {
-              void addAt(option, modulesRef.current.length)
+              void addFromPalette(option)
               dragPluginRef.current = null
               setDragPlugin(null)
               setDragOverIndex(null)
@@ -938,14 +970,10 @@ export function PortalLayoutStudio({
           }}
         >
         {studioPortal ? <>
-          {message && <p className="hc-hint" role="status">{message}</p>}
           {error && <p className="hc-error" role="alert">{error}</p>}
-          <PortalLayoutControls portal={studioPortal} busy={saving || layoutSaving || Boolean(busyAdd)} onSave={saveLayouts}
-            onPublish={savePublication} addOptions={addOptions} onOpenSettings={openModuleSettings} onRemove={removeFromStudio}
-            onAdd={async (key) => {
-              const option = addOptions.find((item) => item.key === key)
-              return option ? await addAt(option, modulesRef.current.length) : undefined
-            }}
+          <PortalLayoutControls portal={studioPortal} contentAlign={contentAlign} onChangeContentAlign={updateContentAlign} busy={saving || layoutSaving || Boolean(busyAdd)} onSave={saveLayouts}
+            onPublish={savePublication} onOpenSettings={openModuleSettings} onRemove={removeFromStudio}
+            onRegisterPlacer={(placer) => { placeInGridRef.current = placer }}
             onDuplicate={(id) => duplicate(modulesRef.current.findIndex((item) => item.id === id))}
             onUndo={layoutUndo.length > 0 ? () => void saveLayouts(layoutUndo.at(-1) ?? null, true) : undefined}
             proposal={layoutProposal} onProposalDecision={async (confirm) => {
@@ -955,11 +983,13 @@ export function PortalLayoutStudio({
             }}
             space={space} basePath={basePath} streams={streams} memberCount={memberCount} owner={owner}
             blogEnabled={blogEnabled} canWrite={false} showEmpty pluginRuntimes={liveRuntimes}
-            modules={modules.flatMap(({ pluginId, ...module }) => {
+            modules={(moduleDialog
+              ? modules.map((item) => (item.id === moduleDialog.draft.id ? moduleDialog.draft : item))
+              : modules
+            ).flatMap(({ pluginId, ...module }) => {
               const plugin = catalogById.get(pluginId)
               return plugin && (enabled.has(pluginId) || (pluginId === 'space-header' && !installed.has(pluginId))) ? [{ ...module, plugin }] : []
             })} />
-          <Link className="hc-text-button" href={`/plugins?spaceId=${encodeURIComponent(space.id)}`}>逛公共插件库 →</Link>
         </> : <>
         {modules.length === 0 && !dragPlugin ? (
           <p className="hc-empty-line">还没有模块。把左侧的插件拖到这里（或点一下）就能添加。</p>
@@ -993,6 +1023,7 @@ export function PortalLayoutStudio({
               <div
                 key={module.id}
                 className={classNames}
+                data-editing={editingId === module.id ? 'true' : undefined}
                 onDragOver={(event) => {
                   event.preventDefault()
                   event.stopPropagation()
@@ -1030,8 +1061,9 @@ export function PortalLayoutStudio({
                   >
                     ⠿
                   </span>
+                  <span className="hc-portal-block-sep" aria-hidden="true" />
                   <button
-                    className="hc-text-button"
+                    className="hc-portal-action hc-portal-action-primary"
                     type="button"
                     disabled={kind !== 'explore' && (saving || layoutSaving)}
                     onClick={() => {
@@ -1046,11 +1078,11 @@ export function PortalLayoutStudio({
                     {editingId === module.id ? '收起' : '设置'}
                   </button>
                   {module.pluginId !== 'music' && module.pluginId !== 'explore' ? (
-                    <button className="hc-text-button" type="button" onClick={() => duplicate(index)}>
+                    <button className="hc-portal-action" type="button" onClick={() => duplicate(index)}>
                       复制
                     </button>
                   ) : null}
-                  <button className="hc-text-button" type="button" onClick={() => remove(index)}>
+                  <button className="hc-portal-action hc-portal-action-danger" type="button" onClick={() => remove(index)}>
                     删除
                   </button>
                   {kind === 'explore' && module.config.registeredOnly === true ? (
@@ -1116,7 +1148,9 @@ export function PortalLayoutStudio({
       {moduleDialog && dialogPlugin && (
         <PortalModuleSettingsDialog key={moduleDialog.module.id} module={moduleDialog.module}
           plugin={dialogPlugin} kind={kind} apiBase={apiBase} spaceId={space.id}
-          onUpload={uploadPortalMedia} onCancel={() => setModuleDialog(null)}
+          onUpload={uploadPortalMedia}
+          onDraftChange={(draft) => setModuleDialog((current) => (current && current.module.id === draft.id && current.draft !== draft ? { ...current, draft } : current))}
+          onCancel={() => setModuleDialog(null)}
           onSave={(module) => saveModuleSettings(moduleDialog.expected, module)}
           expertEditor={expertMode ? renderExpertEditor(dialogPlugin.id) : null} />
       )}

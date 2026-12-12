@@ -172,6 +172,8 @@ export interface SpaceSkinConfig {
  * `layout: string[]`, read as one entry module per plugin. `layout` stays in sync for
  * templates and older readers.
  */
+export type PortalContentAlign = 'top' | 'center'
+
 export interface PortalConfig {
   preset?: PortalPreset
   modules: PortalModule[]
@@ -179,6 +181,8 @@ export interface PortalConfig {
   /** Visitor-facing selection, independent of any saved grid. */
   publishedLayout?: PortalPublication
   legacySnapshot?: PortalLegacySnapshot
+  /** Page vertical/horizontal concentration mode: default top-aligned or centered in viewport. */
+  contentAlign?: PortalContentAlign
   /** Optional space backdrop layer (Phase A). */
   backdrop?: SpaceBackdropConfig | null
   /** Optional floating overlays / easter-eggs (Phase A). */

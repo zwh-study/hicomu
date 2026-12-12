@@ -223,6 +223,14 @@ export function PluginEditModal({
   const [okMsg, setOkMsg] = useState('')
 
   useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busy) onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [busy, onClose])
+
+  useEffect(() => {
     if (!pluginId) {
       setLoading(false)
       return

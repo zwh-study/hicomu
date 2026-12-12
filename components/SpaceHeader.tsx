@@ -70,16 +70,16 @@ export function SpaceHeader({
 
   if (config.style === 'compact') {
     return (
-      <>
-        <header className="hc-card hc-home-head">
+      <header className="hc-card hc-home-head">
+        <div className="hc-home-head-main">
           <Avatar name={avatarName} color={avatarColor} image={avatarImage} size={44} />
-          <span>
+          <span className="hc-home-head-text">
             <h1 className="hc-page-title hc-home-name">{space.name}</h1>
             <span className="hc-hint">{subtitle}</span>
           </span>
-        </header>
+        </div>
         {intro ? <p className="hc-hint hc-home-intro">{intro}</p> : null}
-      </>
+      </header>
     )
   }
 

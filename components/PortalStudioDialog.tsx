@@ -1,12 +1,14 @@
 'use client'
 
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from 'react'
 
 /** A top-layer editor window: neither opening it nor changing its contents reflows the canvas. */
-export function PortalStudioDialog({ title, subtitle, className, children, footer, onCancel, busy }: {
+export function PortalStudioDialog({ title, subtitle, className, dialogStyle, placement, children, footer, onCancel, busy }: {
   title: string
   subtitle?: string
   className?: string
+  dialogStyle?: CSSProperties
+  placement?: 'above' | 'below'
   children: ReactNode
   footer: ReactNode
   onCancel: () => void
@@ -25,7 +27,9 @@ export function PortalStudioDialog({ title, subtitle, className, children, foote
   }, [])
 
   return (
-    <dialog ref={dialog} className={`hc-portal-settings-dialog${className ? ` ${className}` : ''}`} aria-labelledby={heading}
+    <dialog ref={dialog} className={`hc-portal-settings-dialog${className ? ` ${className}` : ''}`}
+      style={dialogStyle} data-placement={placement} aria-labelledby={heading}
+      onClick={(event) => { if (event.target === dialog.current && !busy) onCancel() }}
       onCancel={(event) => { event.preventDefault(); if (!busy) onCancel() }}>
       <div className="hc-portal-settings-window">
         <header className="hc-portal-settings-head">

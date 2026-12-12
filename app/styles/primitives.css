@@ -22,14 +22,27 @@
   font-weight: 600;
   font-size: 14px;
   line-height: 1.3;
+  white-space: nowrap;
   cursor: pointer;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14);
-  transition: background-color var(--hc-dur) var(--hc-ease), transform .1s var(--hc-ease), opacity var(--hc-dur) var(--hc-ease);
+  transition: background-color var(--hc-dur) var(--hc-ease), border-color var(--hc-dur) var(--hc-ease), transform .1s var(--hc-ease), opacity var(--hc-dur) var(--hc-ease);
 }
 .hc-button:hover:not(:disabled) { background: var(--hc-primary-hover); }
 .hc-button:active:not(:disabled) { transform: scale(.98); }
 .hc-button:disabled { opacity: .48; cursor: default; }
 .hc-button:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--hc-primary-ring); }
+
+.hc-button-secondary {
+  background: var(--hc-surface);
+  color: var(--hc-text);
+  border: 1px solid var(--hc-border-strong);
+  box-shadow: var(--hc-shadow-xs);
+}
+.hc-button-secondary:hover:not(:disabled) {
+  background: var(--hc-hover);
+  border-color: color-mix(in srgb, var(--hc-primary) 45%, var(--hc-border-strong));
+  color: var(--hc-primary-ink);
+}
 
 .hc-text-button {
   background: none;
@@ -149,7 +162,8 @@
 
 .hc-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 20px; letter-spacing: 2px; margin: 10px 0 0; }
 .hc-plain-list { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 6px; }
-.hc-section-title { margin: 0 0 12px; font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
+.hc-section-title { margin: 0 0 12px; font-size: 17px; font-weight: 700; letter-spacing: -.01em; text-wrap: balance; }
+.hc-tabular { font-variant-numeric: tabular-nums; }
 .hc-empty-line { color: var(--hc-ink-3); text-align: center; padding: 28px 16px; font-size: 14px; }
 .hc-inline-confirm { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .hc-auth-actions { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 14px; }

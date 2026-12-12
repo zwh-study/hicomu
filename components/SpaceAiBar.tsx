@@ -147,9 +147,7 @@ export function SpaceAiBar({
     readSettings(siteAiDefault.configured),
   )
   const [barVisible, setBarVisible] = useState(true)
-  const [panelOpen, setPanelOpen] = useState(false)
-  const [configOpen, setConfigOpen] = useState(false)
-  const [mcpOpen, setMcpOpen] = useState(false)
+  const [activeDrawer, setActiveDrawer] = useState<'none' | 'chat' | 'config' | 'mcp'>('none')
   const [mcpTab, setMcpTab] = useState<'json' | 'cli' | 'prompt'>('json')
   const [mcpTokens, setMcpTokens] = useState<
     Array<{ id: string; name: string; prefix: string; lastUsedAt: number | null }>
@@ -219,10 +217,21 @@ export function SpaceAiBar({
   }, [spaceId, messages])
 
   useEffect(() => {
-    if (!panelOpen) return
+    if (activeDrawer !== 'chat') return
     const el = listRef.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [panelOpen, messages, statusText])
+  }, [activeDrawer, messages, statusText])
+
+  useEffect(() => {
+    if (activeDrawer === 'none') return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      if (editingPluginId || document.querySelector('dialog[open]')) return
+      setActiveDrawer('none')
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [activeDrawer, editingPluginId])
 
   useEffect(() => {
     window.dispatchEvent(new CustomEvent('hicomu:space-creator-state', { detail: { open: barVisible } }))
@@ -232,7 +241,7 @@ export function SpaceAiBar({
     function onToggle() {
       setBarVisible((prev) => {
         const next = !prev
-        if (next) setPanelOpen(true)
+        if (next) setActiveDrawer('chat')
         return next
       })
     }
@@ -403,7 +412,7 @@ export function SpaceAiBar({
     if (!text || busy) return
 
     if (!settings.useSiteDefault && activePreset?.requiresKey && !currentKey.trim()) {
-      setConfigOpen(true)
+      setActiveDrawer('config')
       setErrorText('请先填写你的 API Key（仅保存在本机浏览器）')
       return
     }
@@ -415,7 +424,7 @@ export function SpaceAiBar({
     }
     const nextMessages = [...messages, userMsg].slice(-24)
     setMessages(nextMessages)
-    setPanelOpen(true)
+    setActiveDrawer('chat')
     setInput('')
     setBusy(true)
     setErrorText('')
@@ -548,34 +557,55 @@ export function SpaceAiBar({
     ) : null
   }
 
+  const chatOpen = activeDrawer === 'chat'
+  const configOpen = activeDrawer === 'config'
+  const mcpOpen = activeDrawer === 'mcp'
+
   return (
     <>
       <div className="hc-aibar-anchor" ref={anchorRef}>
-        {/* Subtle floating status / feedback pill directly above the bar */}
-        {!panelOpen && busy && statusText ? (
+        {/* Subtle floating status / feedback bar directly above the command bar */}
+        {!chatOpen && busy && statusText ? (
           <div className="hc-aibar-toast hc-aibar-toast-live" role="status">
             <span className="hc-aibar-dot" aria-hidden="true" />
             <span>{statusText}</span>
           </div>
-        ) : !panelOpen && errorText ? (
+        ) : !chatOpen && errorText ? (
           <div className="hc-aibar-toast hc-aibar-toast-err" role="alert">
             <span>{errorText}</span>
             <button type="button" className="hc-aibar-dismiss" onClick={() => setErrorText('')}>
               关闭
             </button>
           </div>
-        ) : !panelOpen && noticeText ? (
+        ) : !chatOpen && noticeText ? (
           <div className="hc-aibar-toast hc-aibar-toast-ok" role="status">
             <span>{noticeText}</span>
           </div>
         ) : null}
 
+        {!chatOpen && focusedPluginId ? (
+          <div className="hc-aibar-focus-bar">
+            <span>
+              当前聚焦插件：<strong>{focusedPluginName || focusedPluginId}</strong>
+            </span>
+            {onFocusPlugin ? (
+              <button
+                type="button"
+                className="hc-text-button"
+                onClick={() => onFocusPlugin(undefined)}
+              >
+                退出聚焦
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+
         {/* Expandable Creator Conversation Drawer */}
-        {panelOpen ? (
-          <div className="hc-aibar-popover" role="region" aria-label="创作对话记录">
+        {chatOpen ? (
+          <div className="hc-aibar-panel" role="region" aria-label="创作对话记录">
             <div className="hc-aibar-popover-head">
               <div className="hc-creator-title">
-                <span className="hc-creator-badge">✦ 创作对话</span>
+                <span className="hc-creator-badge">创作对话</span>
                 <span className="hc-hint" style={{ margin: 0 }}>
                   {spaceName ? `目标：${spaceName}` : '当前空间'}
                 </span>
@@ -595,14 +625,10 @@ export function SpaceAiBar({
                 </button>
                 <button
                   type="button"
-                  className={`hc-text-button${mcpOpen ? ' hc-creator-btn-active' : ''}`}
+                  className="hc-text-button"
                   onClick={() => {
-                    const next = !mcpOpen
-                    setMcpOpen(next)
-                    if (next) {
-                      setConfigOpen(false)
-                      void loadMcpTokens()
-                    }
+                    setActiveDrawer('mcp')
+                    void loadMcpTokens()
                   }}
                   title="生成 Antigravity / Claude Code 等外部 IDE 的 MCP 连接配置"
                 >
@@ -611,87 +637,12 @@ export function SpaceAiBar({
                 <button
                   type="button"
                   className="hc-text-button"
-                  onClick={() => {
-                    setPanelOpen(false)
-                    setMcpOpen(false)
-                  }}
+                  onClick={() => setActiveDrawer('none')}
                 >
-                  关闭
+                  收起
                 </button>
               </div>
             </div>
-
-            {mcpOpen ? (
-              <div className="hc-creator-config">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                  <strong style={{ fontSize: 12.5 }}>外部 AI 工具连接（免装本地脚本）</strong>
-                  <button
-                    type="button"
-                    className="hc-button hc-button-sm"
-                    disabled={mcpBusy}
-                    onClick={() => void mintMcpToken()}
-                  >
-                    {mcpBusy ? '生成中…' : mcpToken ? '重新生成令牌' : '生成绑定令牌'}
-                  </button>
-                </div>
-                <div className="hc-creator-targets">
-                  <button
-                    type="button"
-                    className={`hc-layer-pill${mcpTab === 'json' ? ' hc-layer-pill-active' : ''}`}
-                    onClick={() => setMcpTab('json')}
-                  >
-                    Antigravity / Trae / Cursor
-                  </button>
-                  <button
-                    type="button"
-                    className={`hc-layer-pill${mcpTab === 'cli' ? ' hc-layer-pill-active' : ''}`}
-                    onClick={() => setMcpTab('cli')}
-                  >
-                    Claude / Codex
-                  </button>
-                  <button
-                    type="button"
-                    className={`hc-layer-pill${mcpTab === 'prompt' ? ' hc-layer-pill-active' : ''}`}
-                    onClick={() => setMcpTab('prompt')}
-                  >
-                    DeepSeek / WorkBuddy / 网页 AI
-                  </button>
-                </div>
-                <p className="hc-hint" style={{ margin: 0, fontSize: 11.5 }}>
-                  {mcpTab === 'prompt'
-                    ? '如果使用的工具不支持远程 MCP，直接复制这段提示词发给任意 AI，拿到 HTML 后到「公共插件库 -> 新建插件」粘贴即可。'
-                    : '无需下载任何代码仓库！先点右上角生成令牌，再把下方配置/命令粘贴到对应 AI 工具的 MCP 设置里即可直连。'}
-                </p>
-                <pre className="hc-creator-mcp-code">{currentMcpSnippet()}</pre>
-                <div className="hc-aibar-popover-foot">
-                  <button type="button" className="hc-text-button" onClick={() => void copyMcpConfig()}>
-                    {mcpTab === 'prompt' ? '复制开发提示词' : '一键复制'}
-                  </button>
-                  {mcpCopied ? <span className="hc-hint" style={{ margin: 0 }}>{mcpCopied}</span> : null}
-                </div>
-                {mcpTokens.length > 0 ? (
-                  <div className="hc-creator-mcp-tokens">
-                    <span className="hc-hint" style={{ margin: 0, fontSize: 11 }}>
-                      已签发令牌（{mcpTokens.length}）：
-                    </span>
-                    {mcpTokens.slice(0, 4).map((t) => (
-                      <div key={t.id} className="hc-creator-mcp-token-row">
-                        <span>
-                          {t.name} (<code>{t.prefix}…</code>)
-                        </span>
-                        <button
-                          type="button"
-                          className="hc-text-button"
-                          onClick={() => void revokeMcpToken(t.id)}
-                        >
-                          吊销
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
 
             {focusedPluginId ? (
               <div className="hc-creator-focus">
@@ -734,8 +685,8 @@ export function SpaceAiBar({
                   <div key={m.id} className={`hc-creator-msg hc-creator-msg-${m.role}`}>
                     <div className="hc-creator-bubble">
                       {m.patchCount && m.patchCount > 0 ? (
-                        <span className="hc-hint" style={{ display: 'block', marginBottom: 4, fontSize: 11 }}>
-                          ✦ 局部精确修补 {m.patchCount} 处（未重写整份代码）
+                        <span className="hc-hint hc-tabular" style={{ display: 'block', margin: '0 0 4px', fontSize: 11 }}>
+                          局部精确修补 {m.patchCount} 处（未重写整份代码）
                         </span>
                       ) : null}
                       {m.content}
@@ -771,7 +722,7 @@ export function SpaceAiBar({
                           <button
                             key={step}
                             type="button"
-                            className="hc-layer-pill"
+                            className="hc-layer-tab"
                             disabled={busy}
                             onClick={() => void sendPrompt(step)}
                           >
@@ -801,12 +752,95 @@ export function SpaceAiBar({
           </div>
         ) : null}
 
-        {/* Clean Model Config Popover */}
+        {/* Dedicated MCP Binding Drawer (mutually exclusive with Chat & Config) */}
+        {mcpOpen ? (
+          <div className="hc-aibar-popover" role="dialog" aria-label="外部 AI 工具 MCP 绑定">
+            <div className="hc-aibar-popover-head">
+              <strong>外部 AI 工具连接（免装本地脚本）</strong>
+              <div className="hc-aibar-inline-actions">
+                <button
+                  type="button"
+                  className="hc-button hc-button-sm"
+                  disabled={mcpBusy}
+                  onClick={() => void mintMcpToken()}
+                >
+                  {mcpBusy ? '生成中…' : mcpToken ? '重新生成令牌' : '生成绑定令牌'}
+                </button>
+                <button type="button" className="hc-text-button" onClick={() => setActiveDrawer('chat')}>
+                  返回对话
+                </button>
+                <button type="button" className="hc-text-button" onClick={() => setActiveDrawer('none')}>
+                  关闭
+                </button>
+              </div>
+            </div>
+            <div className="hc-aibar-mcp-box">
+              <div className="hc-aibar-mcp-tabs">
+                <button
+                  type="button"
+                  className={`hc-layer-tab${mcpTab === 'json' ? ' hc-layer-tab-active' : ''}`}
+                  onClick={() => setMcpTab('json')}
+                >
+                  Antigravity / Trae / Cursor
+                </button>
+                <button
+                  type="button"
+                  className={`hc-layer-tab${mcpTab === 'cli' ? ' hc-layer-tab-active' : ''}`}
+                  onClick={() => setMcpTab('cli')}
+                >
+                  Claude / Codex
+                </button>
+                <button
+                  type="button"
+                  className={`hc-layer-tab${mcpTab === 'prompt' ? ' hc-layer-tab-active' : ''}`}
+                  onClick={() => setMcpTab('prompt')}
+                >
+                  DeepSeek / WorkBuddy / 网页 AI
+                </button>
+              </div>
+              <p className="hc-hint" style={{ margin: 0 }}>
+                {mcpTab === 'prompt'
+                  ? '如果使用的工具不支持远程 MCP，直接复制这段提示词发给任意 AI，拿到 HTML 后到「公共插件库 -> 新建插件」粘贴即可。'
+                  : '无需下载任何代码仓库。先点右上角生成令牌，再把下方配置/命令粘贴到对应 AI 工具的 MCP 设置里即可直连。'}
+              </p>
+              <pre className="hc-aibar-mcp-code">{currentMcpSnippet()}</pre>
+              <div className="hc-aibar-popover-foot">
+                <button type="button" className="hc-text-button" onClick={() => void copyMcpConfig()}>
+                  {mcpTab === 'prompt' ? '复制开发提示词' : '一键复制'}
+                </button>
+                {mcpCopied ? <span className="hc-hint" style={{ margin: 0 }}>{mcpCopied}</span> : null}
+              </div>
+              {mcpTokens.length > 0 ? (
+                <div className="hc-creator-mcp-tokens">
+                  <span className="hc-hint hc-tabular" style={{ margin: 0, fontSize: 11.5 }}>
+                    已签发令牌（{mcpTokens.length}）：
+                  </span>
+                  {mcpTokens.slice(0, 4).map((t) => (
+                    <div key={t.id} className="hc-creator-mcp-token-row">
+                      <span>
+                        {t.name} (<code>{t.prefix}…</code>)
+                      </span>
+                      <button
+                        type="button"
+                        className="hc-text-button hc-text-button-confirm"
+                        onClick={() => void revokeMcpToken(t.id)}
+                      >
+                        吊销
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        {/* Clean Model Config Popover (mutually exclusive with Chat & MCP) */}
         {configOpen ? (
           <div className="hc-aibar-popover" role="dialog" aria-label="AI 模型配置">
             <div className="hc-aibar-popover-head">
               <strong>模型设置</strong>
-              <button type="button" className="hc-text-button" onClick={() => setConfigOpen(false)}>
+              <button type="button" className="hc-text-button" onClick={() => setActiveDrawer('none')}>
                 完成
               </button>
             </div>
@@ -902,7 +936,7 @@ export function SpaceAiBar({
               >
                 {testing ? '测试中…' : '测试连接'}
               </button>
-              {testResult ? <span className="hc-hint" style={{ margin: 0 }}>{testResult}</span> : null}
+              {testResult ? <span className="hc-hint hc-tabular" style={{ margin: 0 }}>{testResult}</span> : null}
             </div>
           </div>
         ) : null}
@@ -941,8 +975,9 @@ export function SpaceAiBar({
 
           <button
             type="button"
-            className={`hc-aibar-icon-btn${panelOpen ? ' hc-aibar-icon-btn-active' : ''}`}
-            onClick={() => setPanelOpen((v) => !v)}
+            className={`hc-aibar-icon-btn${chatOpen ? ' hc-aibar-icon-btn-active' : ''}`}
+            aria-expanded={chatOpen}
+            onClick={() => setActiveDrawer((d) => (d === 'chat' ? 'none' : 'chat'))}
             title="展开/收起创作对话记录与快捷灵感"
           >
             对话{messages.length > 0 ? ` (${messages.length})` : ''}
@@ -951,7 +986,8 @@ export function SpaceAiBar({
           <button
             type="button"
             className={`hc-aibar-icon-btn${configOpen ? ' hc-aibar-icon-btn-active' : ''}`}
-            onClick={() => setConfigOpen((v) => !v)}
+            aria-expanded={configOpen}
+            onClick={() => setActiveDrawer((d) => (d === 'config' ? 'none' : 'config'))}
             title="配置 AI 模型与 API Key"
           >
             模型

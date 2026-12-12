@@ -9,7 +9,6 @@ import { installImageRescue } from '@/lib/image-rescue'
 import CommunityPluginFrame from './CommunityPluginFrame'
 import { SpacePluginLayers, type SerializedPluginRuntime } from './SpacePluginLayers'
 import { GlobalCreatorDialog, type CreatorEditableSpace } from './GlobalCreatorDialog'
-import { Avatar } from './Avatar'
 import { activeTab, BottomTabs, NAV_TABS } from './BottomTabs'
 import { SideNav } from './SideNav'
 import { CommunitySwitcher } from './CommunitySwitcher'
@@ -115,10 +114,82 @@ export function Shell({
   const [creatorBusy, setCreatorBusy] = useState(false)
   const [spaceCreatorOpen, setSpaceCreatorOpen] = useState(true)
   const [creatorFocus, setCreatorFocus] = useState<{ id: string; name: string } | null>(null)
+  const [sideExpanded, setSideExpanded] = useState(false)
+  const [rememberedSpaceId, setRememberedSpaceId] = useState<string | null>(selectedSpaceId ?? communities[0]?.id ?? null)
+  const [pendingNav, setPendingNav] = useState<{ href: string; spaceId?: string | null } | null>(null)
+  const pendingTimerRef = useRef<number | null>(null)
   const [toneVeil, setToneVeil] = useState<{
     dir: 'dark-to-light' | 'light-to-dark'
     seq: number
   } | null>(null)
+
+  function clearPendingTimer() {
+    if (pendingTimerRef.current !== null) {
+      window.clearTimeout(pendingTimerRef.current)
+      pendingTimerRef.current = null
+    }
+  }
+
+  function startNavigate(href: string, spaceId?: string | null) {
+    const targetPath = href.split(/[?#]/)[0] || href
+    if (targetPath === pathname && (!spaceId || spaceId === rememberedSpaceId)) return
+    clearPendingTimer()
+    setPendingNav({ href: targetPath, spaceId })
+    pendingTimerRef.current = window.setTimeout(() => {
+      setPendingNav(null)
+      pendingTimerRef.current = null
+    }, 4000)
+  }
+
+  useEffect(() => {
+    clearPendingTimer()
+    setPendingNav(null)
+  }, [pathname])
+
+  useEffect(() => () => clearPendingTimer(), [])
+
+  useEffect(() => {
+    try {
+      if (localStorage.getItem('hc-side-expanded') === '1') {
+        setSideExpanded(true)
+      }
+      const storedCommunityId = localStorage.getItem('hicomu_current_community')
+      if (storedCommunityId && communities.some((community) => community.id === storedCommunityId)) {
+        setRememberedSpaceId(storedCommunityId)
+      }
+    } catch {
+      // Ignore storage errors.
+    }
+  }, [communities])
+
+  useEffect(() => {
+    if (selectedSpaceId && communities.some((community) => community.id === selectedSpaceId)) {
+      setRememberedSpaceId(selectedSpaceId)
+    }
+  }, [selectedSpaceId, communities])
+
+  function rememberCommunity(spaceId: string) {
+    setRememberedSpaceId(spaceId)
+    try {
+      localStorage.setItem('hicomu_current_community', spaceId)
+    } catch {
+      // Ignore storage errors.
+    }
+    const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:'
+    document.cookie = `hicomu_current_community=${encodeURIComponent(spaceId)}; Path=/; ${isHttps ? 'SameSite=None; Secure' : 'SameSite=Lax'}; Max-Age=${30 * 24 * 60 * 60}`
+  }
+
+  function toggleSideExpanded() {
+    setSideExpanded((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem('hc-side-expanded', next ? '1' : '0')
+      } catch {
+        // Ignore storage errors.
+      }
+      return next
+    })
+  }
 
   // 图片兜底（见 lib/image-rescue.ts）：有些内嵌壳只拦 <img>，fetch 仍通。
   // 挂在壳上而不是每个组件里 —— 头像、动态图、聊天图都是裸 <img>，一处覆盖全部。
@@ -268,29 +339,43 @@ export function Shell({
     return () => media.removeEventListener('change', update)
   }, [])
 
-  const slug = pathname.match(/^\/c\/([^/]+)/)?.[1] ?? null
+  const effectivePathname = pendingNav?.href ?? pathname
+  const slug = effectivePathname.match(/^\/c\/([^/]+)/)?.[1] ?? null
   const current = slug ? communities.find((community) => community.slug === slug) ?? null : null
-  const insideCommunity = Boolean(slug) && Boolean(current)
+  const realSlug = pathname.match(/^\/c\/([^/]+)/)?.[1] ?? null
+  const realCurrent = realSlug ? communities.find((community) => community.slug === realSlug) ?? null : null
+  const insideCommunity = Boolean(realSlug) && Boolean(realCurrent)
 
   // A community page always uses its own theme. 探索 has its own Space theme. Everywhere
   // else — messages, 我的 — the last confirmed community carries its colours, unless no
-  // community was chosen.
-  const selected = selectedSpaceId
-    ? communities.find((community) => community.id === selectedSpaceId) ?? null
+  // community was chosen. Optimistically follows `pendingNav` so clicking 消息 / 社区
+  // pre-renders the destination theme & ambient edge glow on the current page immediately.
+  const activeSelectedId = pendingNav?.spaceId ?? rememberedSpaceId ?? selectedSpaceId ?? communities[0]?.id ?? null
+  const selected = activeSelectedId
+    ? communities.find((community) => community.id === activeSelectedId) ?? communities[0] ?? null
     : null
   const switchSpace = current ?? selected
-  const isExplore = pathname === '/explore' || pathname.startsWith('/explore/')
+  const isExplore = effectivePathname === '/explore' || effectivePathname.startsWith('/explore/')
   const inLayoutStudio = /^\/(?:c\/[^/]+|h\/[^/]+|explore)\/settings\/layout(?:\/|$)/.test(pathname || '')
   const styleSpace = isExplore && exploreSpace ? exploreSpace : switchSpace
+  const communityHref = user && switchSpace ? `/c/${switchSpace.slug}` : '/communities'
 
-  // Entering a community confirms it: persist it so the theme follows on the personal
-  // pages too. The cookie is the same one the switcher writes.
+  // Entering a community confirms it: persist it so the theme & header community name
+  // follow on the personal pages (消息 / 探索 / 我的) too, including inside HTTPS iframes.
   useEffect(() => {
-    if (!insideCommunity || !current) return
-    if (selectedSpaceId === current.id) return
-    document.cookie = `hicomu_current_community=${encodeURIComponent(current.id)}; Path=/; SameSite=Lax; Max-Age=${30 * 24 * 60 * 60}`
-    router.refresh()
-  }, [insideCommunity, current, selectedSpaceId, router])
+    if (!insideCommunity || !realCurrent) return
+    if (rememberedSpaceId !== realCurrent.id) {
+      rememberCommunity(realCurrent.id)
+    }
+    if (selectedSpaceId === realCurrent.id) return
+    const isHttps = window.location.protocol === 'https:'
+    document.cookie = `hicomu_current_community=${encodeURIComponent(realCurrent.id)}; Path=/; ${isHttps ? 'SameSite=None; Secure' : 'SameSite=Lax'}; Max-Age=${30 * 24 * 60 * 60}`
+    void fetch('/api/prefs/current-community', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ spaceId: realCurrent.id }),
+    }).catch(() => undefined)
+  }, [insideCommunity, realCurrent, rememberedSpaceId, selectedSpaceId])
 
   const dark = prefs.theme === 'dark' || (prefs.theme === 'system' && systemDark)
 
@@ -317,6 +402,7 @@ export function Shell({
       className="hc-app"
       data-theme={dark ? 'dark' : 'light'}
       data-density={prefs.density}
+      data-side-expanded={sideExpanded ? 'true' : 'false'}
       data-personal-chrome={personalSkin?.chromeLayout === 'topbar' ? 'topbar' : undefined}
       style={vars}
     >
@@ -359,18 +445,36 @@ export function Shell({
           communities={communities}
           roles={roles}
           routes={routes}
+          user={user}
           signedIn={Boolean(user)}
           showExplore={prefs.explore}
           unreadMessages={liveUnread}
           personalTabs={personalTabs}
+          activePathname={effectivePathname}
+          communityHref={communityHref}
+          expanded={sideExpanded}
+          onToggleExpand={toggleSideExpanded}
+          onSelectCommunity={rememberCommunity}
+          onNavigateStart={startNavigate}
+          creatorActive={inLayoutStudio ? spaceCreatorOpen : creatorMode}
+          creatorBusy={creatorBusy && (!creatorMode || !creatorOpen)}
+          onToggleCreator={toggleCreatorMode}
         />
         <div className="hc-col">
-          <header className="hc-topbar">
+          <header className="hc-topbar" data-signed-in={user ? 'true' : 'false'}>
             <div className="hc-topbar-left">
               {/* The switcher is the top bar's job on narrow screens OR when a space skin uses `topbar` chrome. */}
-              <span className="hc-topbar-switcher">
+              <span className="hc-topbar-switcher" data-tour="nav-switcher">
                 {switchSpace ? (
-                  <CommunitySwitcher current={switchSpace} communities={communities} roles={roles} routes={routes} />
+                  <CommunitySwitcher
+                    current={switchSpace}
+                    communities={communities}
+                    roles={roles}
+                    routes={routes}
+                    onSelectCommunity={rememberCommunity}
+                    onNavigateStart={startNavigate}
+                    avatarSize={32}
+                  />
                 ) : (
                   <span className="hc-brand">HiComu</span>
                 )}
@@ -381,24 +485,36 @@ export function Shell({
                   if (!user && (tab.href === '/messages' || tab.href === '/me')) return false
                   return true
                 }).map((tab) => {
-                  const active = activeTab(pathname || '') === tab
+                  const active = activeTab(effectivePathname) === tab
+                  const href = tab.href === '/communities' ? communityHref : tab.href
                   return (
                     <Link
                       key={tab.href}
-                      href={tab.href}
+                      href={href}
                       className={active ? 'hc-topbar-link hc-topbar-link-on' : 'hc-topbar-link'}
+                      data-tour={`nav-${tab.icon}`}
+                      onClick={(event) => {
+                        if (!event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+                          startNavigate(href)
+                        }
+                      }}
                     >
                       {tab.label}
                     </Link>
                   )
                 })}
                 {personalTabs.map((pt) => {
-                  const on = (pathname || '') === pt.href || (pathname || '').startsWith(`${pt.href}/`)
+                  const on = effectivePathname === pt.href || effectivePathname.startsWith(`${pt.href}/`)
                   return (
                     <Link
                       key={pt.id}
                       href={pt.href}
                       className={on ? 'hc-topbar-link hc-topbar-link-on' : 'hc-topbar-link'}
+                      onClick={(event) => {
+                        if (!event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+                          startNavigate(pt.href)
+                        }
+                      }}
                     >
                       {pt.label}
                     </Link>
@@ -406,36 +522,12 @@ export function Shell({
                 })}
               </nav>
             </div>
-            {user ? (
-              <div className="hc-topbar-right">
-                <button
-                  type="button"
-                  className={`hc-creator-toggle${(inLayoutStudio ? spaceCreatorOpen : creatorMode) ? ' hc-creator-toggle-active' : ''}`}
-                  onClick={toggleCreatorMode}
-                  title="开启或关闭 AI 创作模式"
-                >
-                  {creatorBusy && (!creatorMode || !creatorOpen) ? (
-                    <span className="hc-aibar-dot" aria-hidden="true" style={{ marginRight: 5 }} />
-                  ) : null}
-                  {creatorBusy && (!creatorMode || !creatorOpen) ? '✦ 创作中…' : '✦ 创作模式'}
-                </button>
-                <Link className="hc-user" href="/me" aria-label="前往我的">
-                  <Avatar
-                    className="hc-topbar-avatar"
-                    name={user.displayName}
-                    color={user.avatarColor}
-                    image={user.avatarImage}
-                    size={24}
-                  />
-                  {user.displayName}
-                </Link>
-              </div>
-            ) : (
+            {!user ? (
               <span className="hc-user hc-user-guest">
                 <Link href="/login">登录</Link>
                 <Link href="/register">注册</Link>
               </span>
-            )}
+            ) : null}
           </header>
           <main className="hc-main">
             {user && (personalSkin || personalBackdrop) ? (
@@ -458,6 +550,9 @@ export function Shell({
             showExplore={prefs.explore}
             unreadMessages={liveUnread}
             personalTabs={personalTabs}
+            activePathname={effectivePathname}
+            communityHref={communityHref}
+            onNavigateStart={startNavigate}
           />
         </div>
       </div>

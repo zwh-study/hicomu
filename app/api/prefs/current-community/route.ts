@@ -1,5 +1,5 @@
-import { apiError, assertSameOrigin, json } from '../../../../lib/http'
-import { requireUserFromRequest } from '../../../../lib/session'
+import { apiError, assertSameOrigin } from '../../../../lib/http'
+import { currentCommunityCookie, requireUserFromRequest } from '../../../../lib/session'
 
 /**
  * Sets the "last visited community" cookie. We write the `Set-Cookie` header directly
@@ -35,7 +35,7 @@ export async function POST(request: Request) {
   return new Response(JSON.stringify({ ok: true }), {
     headers: {
       'content-type': 'application/json',
-      'set-cookie': `hicomu_current_community=${encodeURIComponent(body.spaceId)}; Path=/; SameSite=Lax; Max-Age=${30 * 24 * 60 * 60}`,
+      'set-cookie': currentCommunityCookie(body.spaceId, request),
     },
   })
 }

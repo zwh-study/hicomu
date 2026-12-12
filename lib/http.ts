@@ -16,7 +16,8 @@ export function assertSameOrigin(request: Request): void {
   // SameSite=Lax cookie is the backstop. Scheme is intentionally not compared.
   if (!origin) return
   const host = request.headers.get('host')
-  if (!host) throw new Error('forbidden_origin')
+  const forwardedHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim()
+  if (!host && !forwardedHost) throw new Error('forbidden_origin')
   const allowed = new URL(origin).host
-  if (allowed !== host) throw new Error('forbidden_origin')
+  if (allowed !== host && allowed !== forwardedHost) throw new Error('forbidden_origin')
 }

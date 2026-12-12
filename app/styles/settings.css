@@ -79,13 +79,15 @@
 .hc-appearance-trigger,
 .hc-appearance-sections button {
   appearance: none;
-  border: 1px solid var(--hc-border);
-  border-radius: 999px;
-  background: var(--hc-surface-subtle);
-  color: var(--hc-ink);
+  border: 1px solid var(--hc-border-strong);
+  border-radius: 9px;
+  background: var(--hc-surface-elevated);
+  color: var(--hc-text);
   font: inherit;
   font-size: 13px;
+  font-weight: 550;
   cursor: pointer;
+  transition: background-color var(--hc-dur) var(--hc-ease), border-color var(--hc-dur) var(--hc-ease), color var(--hc-dur) var(--hc-ease);
 }
 .hc-appearance-trigger {
   display: inline-flex;
@@ -94,14 +96,27 @@
   min-height: 34px;
   padding: 4px 12px;
   white-space: nowrap;
+  box-shadow: var(--hc-shadow-xs);
 }
+.hc-appearance-trigger svg { transition: transform var(--hc-dur) var(--hc-ease); }
 .hc-appearance-trigger[aria-expanded="true"] svg { transform: rotate(180deg); }
 .hc-appearance-trigger:hover,
-.hc-appearance-sections button:hover { border-color: var(--hc-primary); }
+.hc-appearance-sections button:hover {
+  border-color: color-mix(in srgb, var(--hc-primary) 50%, var(--hc-border-strong));
+  background: var(--hc-primary-soft);
+  color: var(--hc-primary-ink);
+}
+.hc-appearance-trigger:focus-visible,
+.hc-appearance-sections button:focus-visible {
+  outline: 2px solid var(--hc-primary);
+  outline-offset: 2px;
+}
 .hc-appearance-trigger[aria-expanded="true"],
 .hc-appearance-sections button[aria-pressed="true"] {
-  border-color: var(--hc-primary);
-  background: color-mix(in srgb, var(--hc-primary) 12%, var(--hc-surface-elevated));
+  border-color: color-mix(in srgb, var(--hc-primary) 45%, var(--hc-border));
+  background: var(--hc-primary-soft);
+  color: var(--hc-primary-ink);
+  font-weight: 600;
 }
 .hc-settings-appearance .hc-appearance-popover {
   position: absolute;
@@ -109,26 +124,27 @@
   inset-block-start: 100%;
   inset-inline-start: 0;
   box-sizing: border-box;
-  width: min(100%, 390px);
-  max-height: min(440px, 60dvh);
+  width: min(100%, 400px);
+  max-height: min(460px, 62dvh);
   overflow: auto;
   overscroll-behavior: contain;
   margin: 0;
   background: var(--hc-surface-elevated);
+  border-color: var(--hc-border-strong);
   box-shadow: var(--hc-shadow-lg);
 }
 .hc-settings-appearance .hc-appearance-popover[hidden] { display: none; }
 .hc-appearance-sections {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
   padding-bottom: 10px;
   margin-bottom: 12px;
   border-bottom: 1px solid var(--hc-border);
 }
 .hc-appearance-sections button {
   min-height: 32px;
-  padding: 4px 8px;
+  padding: 4px 10px;
   white-space: nowrap;
 }
 

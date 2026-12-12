@@ -94,6 +94,7 @@ export default async function ExploreLayoutPage() {
         initialBackdrop={manifest.portal?.backdrop ?? null}
         initialOverlays={manifest.portal?.overlays ?? []}
         initialSkin={manifest.portal?.skin ?? null}
+        initialContentAlign={manifest.portal?.contentAlign === 'center' ? 'center' : 'top'}
         customPlugins={availablePlugins}
         pluginRuntimes={pluginRuntimes}
         siteAiDefault={hasSiteDefaultAiConfig()}

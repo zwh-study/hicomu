@@ -120,6 +120,7 @@ export default async function CommunityPage({
       modules={published.modules}
       allModules={allModules}
       layouts={published.layout === 'grid' ? portal.layouts : undefined}
+      contentAlign={portal.contentAlign}
       streams={streams}
       prefs={prefs}
       blogEnabled={blogEnabled}

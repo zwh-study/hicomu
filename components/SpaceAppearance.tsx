@@ -364,7 +364,7 @@ export function SpaceAppearance({
           setOpen(!open)
         }}
       >
-        外观设置
+        基础设置
         <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none">
           <path d="m2.5 4.5 3.5 3 3.5-3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
@@ -372,7 +372,7 @@ export function SpaceAppearance({
       <div id={panelId} className="hc-card hc-appearance-popover" role="region" aria-labelledby={triggerId} hidden={!open}>
         {open ? (
           <>
-            <div className="hc-appearance-sections" role="group" aria-label="外观分类">
+            <div className="hc-appearance-sections" role="group" aria-label="基础设置分类">
               {appearanceSections.filter((section) => !section.communityOnly || kind === 'community').map((section) => (
                 <button
                   key={section.id}

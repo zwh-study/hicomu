@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import type { Membership, PortalLayouts, Prefs, Space } from '@/lib/types'
+import type { Membership, PortalContentAlign, PortalLayouts, Prefs, Space } from '@/lib/types'
 import type { PortalStream } from '@/lib/portal'
 import type { ResolvedPortalModule } from '@/lib/portal-config'
 import { CommunityViewSettings } from './CommunityViewSettings'
@@ -18,6 +18,7 @@ export function CommunityHome({
   memberCount,
   modules,
   layouts,
+  contentAlign = 'top',
   allModules,
   streams,
   prefs,
@@ -31,6 +32,7 @@ export function CommunityHome({
   /** Modules visible to this viewer (personal hidden instances removed). */
   modules: ResolvedPortalModule[]
   layouts?: PortalLayouts
+  contentAlign?: PortalContentAlign
   /** Every module, used by the personal hide panel. */
   allModules: ResolvedPortalModule[]
   streams: PortalStream[]
@@ -42,9 +44,17 @@ export function CommunityHome({
   const isAdmin = membership.role === 'owner' || membership.role === 'admin'
   const isBuilder = membership.role === 'builder'
   const basePath = `/c/${community.slug}`
+  const centered = contentAlign === 'center'
+  const rootClass = [
+    'hc-community-home',
+    community.homeStyle === 'hc' ? 'hc-home-dense' : '',
+    centered ? 'hc-portal-centered-page' : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
 
   return (
-    <div className={community.homeStyle === 'hc' ? 'hc-community-home hc-home-dense' : 'hc-community-home'}>
+    <div className={rootClass} data-portal-align={centered ? 'center' : undefined}>
       <div className="hc-home-tools">
         {isAdmin ? (
           <Link className="hc-admin-link hc-home-admin" href={`${basePath}/settings`}>
@@ -73,19 +83,35 @@ export function CommunityHome({
         ) : null}
       </div>
 
-      {layouts ? <PortalGrid space={community} modules={modules} layouts={layouts} streams={streams}
-        basePath={basePath} memberCount={memberCount} blogEnabled={blogEnabled} canWrite
-        pluginRuntimes={pluginRuntimes} safeMode={safeMode} /> : <PortalModules
-        space={community}
-        modules={modules}
-        streams={streams}
-        basePath={basePath}
-        memberCount={memberCount}
-        blogEnabled={blogEnabled}
-        canWrite
-        pluginRuntimes={pluginRuntimes}
-        safeMode={safeMode}
-      />}
+      <div className="hc-portal-align-body">
+        {layouts ? (
+          <PortalGrid
+            space={community}
+            modules={modules}
+            layouts={layouts}
+            streams={streams}
+            basePath={basePath}
+            memberCount={memberCount}
+            blogEnabled={blogEnabled}
+            canWrite
+            pluginRuntimes={pluginRuntimes}
+            safeMode={safeMode}
+            centered={centered}
+          />
+        ) : (
+          <PortalModules
+            space={community}
+            modules={modules}
+            streams={streams}
+            basePath={basePath}
+            memberCount={memberCount}
+            blogEnabled={blogEnabled}
+            canWrite
+            pluginRuntimes={pluginRuntimes}
+            safeMode={safeMode}
+          />
+        )}
+      </div>
     </div>
   )
 }

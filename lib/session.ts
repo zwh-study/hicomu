@@ -87,11 +87,33 @@ function secureFlag(request?: Request): string {
   return process.env.NODE_ENV === 'production' ? '; Secure' : ''
 }
 
+function sameSiteFlag(request?: Request, isSecure = false): string {
+  if (!isSecure || !request) return 'SameSite=Lax'
+  const host = (request.headers.get('x-forwarded-host') || request.headers.get('host') || '').toLowerCase()
+  const fetchDest = (request.headers.get('sec-fetch-dest') || '').toLowerCase()
+  const fetchSite = (request.headers.get('sec-fetch-site') || '').toLowerCase()
+  if (host.endsWith('.run.app') || fetchDest === 'iframe' || fetchSite === 'cross-site') {
+    return 'SameSite=None'
+  }
+  return 'SameSite=Lax'
+}
+
 export function sessionCookie(username: string, request?: Request): string {
   const maxAge = 30 * 24 * 60 * 60
-  return `${COOKIE_NAME}=${encodeURIComponent(signSession(username))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secureFlag(request)}`
+  const secure = secureFlag(request)
+  const sameSite = sameSiteFlag(request, Boolean(secure))
+  return `${COOKIE_NAME}=${encodeURIComponent(signSession(username))}; Path=/; HttpOnly; ${sameSite}; Max-Age=${maxAge}${secure}`
 }
 
 export function clearSessionCookie(request?: Request): string {
-  return `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureFlag(request)}`
+  const secure = secureFlag(request)
+  const sameSite = sameSiteFlag(request, Boolean(secure))
+  return `${COOKIE_NAME}=; Path=/; HttpOnly; ${sameSite}; Max-Age=0${secure}`
+}
+
+export function currentCommunityCookie(spaceId: string, request?: Request): string {
+  const maxAge = 30 * 24 * 60 * 60
+  const secure = secureFlag(request)
+  const sameSite = sameSiteFlag(request, Boolean(secure))
+  return `hicomu_current_community=${encodeURIComponent(spaceId)}; Path=/; ${sameSite}; Max-Age=${maxAge}${secure}`
 }

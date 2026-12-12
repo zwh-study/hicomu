@@ -78,6 +78,10 @@ export function activeTab(pathname: string): NavTab | null {
   return NAV_TABS.find((tab) => tab.match(pathname)) ?? null
 }
 
+function isPlainClick(event: React.MouseEvent<HTMLAnchorElement>): boolean {
+  return !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
+}
+
 /**
  * Three persistent tabs, narrow screens only. They stay mounted for the whole `(app)`
  * lifetime; wide screens hide them via CSS and show the sidebar instead.
@@ -87,14 +91,21 @@ export function BottomTabs({
   showExplore = true,
   unreadMessages = 0,
   personalTabs = [],
+  activePathname,
+  communityHref,
+  onNavigateStart,
 }: {
   signedIn?: boolean
   showExplore?: boolean
   unreadMessages?: number
   personalTabs?: ResolvedPersonalTab[]
+  activePathname?: string
+  communityHref?: string
+  onNavigateStart?: (href: string) => void
 }) {
   const pathname = usePathname() || ''
-  const active = activeTab(pathname)
+  const currentPath = activePathname ?? pathname
+  const active = activeTab(currentPath)
   const tabs = NAV_TABS.filter((tab) => {
     if (!showExplore && tab.href === '/explore') return false
     if (!signedIn && (tab.href === '/messages' || tab.href === '/me')) return false
@@ -104,12 +115,17 @@ export function BottomTabs({
     <nav className="hc-tabs" aria-label="主导航">
       {tabs.map((tab) => {
         const on = tab === active
+        const href = tab.href === '/communities' && communityHref ? communityHref : tab.href
         return (
           <Link
             key={tab.href}
-            href={tab.href}
+            href={href}
             className={on ? 'hc-tab hc-tab-active' : 'hc-tab'}
             aria-current={on ? 'page' : undefined}
+            data-tour={`nav-${tab.icon}`}
+            onClick={(event) => {
+              if (isPlainClick(event)) onNavigateStart?.(href)
+            }}
           >
             <NavIcon icon={tab.icon} />
             <span>{tab.label}</span>
@@ -120,13 +136,16 @@ export function BottomTabs({
         )
       })}
       {personalTabs.slice(0, 2).map((pt) => {
-        const on = pathname === pt.href || pathname.startsWith(`${pt.href}/`)
+        const on = currentPath === pt.href || currentPath.startsWith(`${pt.href}/`)
         return (
           <Link
             key={pt.id}
             href={pt.href}
             className={on ? 'hc-tab hc-tab-active' : 'hc-tab'}
             aria-current={on ? 'page' : undefined}
+            onClick={(event) => {
+              if (isPlainClick(event)) onNavigateStart?.(pt.href)
+            }}
           >
             <NavIcon icon="plugin" />
             <span>{pt.label}</span>

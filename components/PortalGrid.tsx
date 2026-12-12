@@ -1,9 +1,11 @@
 'use client'
 
-import { useSyncExternalStore, type ComponentProps, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ComponentProps, type CSSProperties, type ReactNode } from 'react'
 import { PORTAL_COLUMNS, resolvePortalPlacements } from '@/lib/portal-layout'
 import type { PortalDevice, PortalLayouts, PortalPlacement } from '@/lib/types'
 import { PortalModuleView } from './PortalModules'
+
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
 
 const mediaQuery = '(max-width: 767px)'
 function subscribe(listener: () => void) {
@@ -22,23 +24,141 @@ export type PortalGridProps = Omit<ComponentProps<typeof PortalModuleView>, 'mod
   renderControls?: (placement: PortalPlacement) => ReactNode
   selectedId?: string | null
   onSelectModule?: (id: string) => void
+  centered?: boolean
 }
 
-export function PortalGrid({ layouts, modules, streams, device, renderControls, selectedId, onSelectModule, ...view }: PortalGridProps) {
+export function PortalGrid({ layouts, modules, streams, device, renderControls, selectedId, onSelectModule, centered = false, ...view }: PortalGridProps) {
   const viewportDevice = useSyncExternalStore(subscribe, browserDevice, serverDevice)
   const active = device ?? viewportDevice
   const items = resolvePortalPlacements(layouts[active], modules)
   const byId = new Map(streams.map((stream) => [stream.moduleId, stream]))
+  const gridRef = useRef<HTMLDivElement>(null)
+  const cols = PORTAL_COLUMNS[active]
+  const placementsRef = useRef<PortalPlacement[]>([])
+  placementsRef.current = items.map((item) => item.placement)
+  const layoutKey = items
+    .map(({ placement: p }) => `${p.moduleId}:${p.x},${p.y},${p.w},${p.h}`)
+    .join('|')
+
+  // Compact vertical gaps caused by taller sibling modules in adjacent columns stretching a shared grid row.
+  // Skip compaction in centered Bento mode so multi-row cards stay flush with adjacent stacked tiles.
+  useIsomorphicLayoutEffect(() => {
+    const grid = gridRef.current
+    if (!grid) return
+    const cells = Array.from(grid.children).filter((el): el is HTMLElement =>
+      el instanceof HTMLElement && el.classList.contains('hc-portal-grid-cell'),
+    )
+    if (centered) {
+      for (const cell of cells) cell.style.top = ''
+      grid.style.marginBottom = ''
+      return
+    }
+    const compact = () => {
+      const currentPlacements = placementsRef.current
+      if (!cells.length || !currentPlacements.length) {
+        grid.style.marginBottom = ''
+        return
+      }
+      const css = getComputedStyle(grid)
+      const rowGap = Number.parseFloat(css.rowGap) || 12
+      const paddingTop = Number.parseFloat(css.paddingTop) || 0
+      const paddingBottom = Number.parseFloat(css.paddingBottom) || 0
+
+      // Reset inline vertical shifts so offsetTop reflects true un-compacted CSS Grid coordinates.
+      for (const cell of cells) cell.style.top = ''
+      grid.style.marginBottom = ''
+
+      const byModule = new Map<string, HTMLElement>()
+      for (const cell of cells) {
+        const id = cell.dataset.moduleId
+        if (id) byModule.set(id, cell)
+      }
+
+      const ordered = [...currentPlacements].sort((a, b) => a.y - b.y || a.x - b.x)
+      const skyline = new Array<number>(cols).fill(paddingTop)
+      const prevRowEnd = new Array<number>(cols).fill(0)
+      let maxCompactedBottom = paddingTop
+
+      for (const p of ordered) {
+        const cell = byModule.get(p.moduleId)
+        if (!cell) continue
+        const naturalTop = cell.offsetTop
+        const height = cell.offsetHeight
+        const endCol = Math.min(cols, p.x + p.w)
+        let colBottom = paddingTop
+        let maxPrevY = 0
+        for (let c = Math.max(0, p.x); c < endCol; c++) {
+          if (skyline[c] > colBottom) colBottom = skyline[c]
+          if (prevRowEnd[c] > maxPrevY) maxPrevY = prevRowEnd[c]
+        }
+        const emptyRows = Math.max(0, p.y - maxPrevY)
+        const targetTop = colBottom + emptyRows * (32 + rowGap)
+        const shift = Math.min(0, targetTop - naturalTop)
+        if (shift < -0.5) {
+          cell.style.top = `${Math.round(shift)}px`
+        }
+        const actualTop = naturalTop + (shift < -0.5 ? Math.round(shift) : 0)
+        const actualBottom = actualTop + height
+        if (actualBottom > maxCompactedBottom) maxCompactedBottom = actualBottom
+        for (let c = Math.max(0, p.x); c < endCol; c++) {
+          skyline[c] = actualBottom + rowGap
+          prevRowEnd[c] = Math.max(prevRowEnd[c], p.y + p.h)
+        }
+      }
+
+      const trailing = Math.max(0, Math.round(grid.offsetHeight - maxCompactedBottom - paddingBottom))
+      if (trailing > 1) {
+        grid.style.marginBottom = `-${trailing}px`
+      }
+    }
+
+    compact()
+    const ro = new ResizeObserver(compact)
+    ro.observe(grid)
+    for (const cell of cells) ro.observe(cell)
+    return () => {
+      ro.disconnect()
+      for (const cell of cells) cell.style.top = ''
+      grid.style.marginBottom = ''
+    }
+  }, [active, cols, layoutKey, centered])
+
+  const minX = items.length > 0 ? Math.min(...items.map(({ placement }) => placement.x)) : 0
+  const maxEnd = items.length > 0 ? Math.max(...items.map(({ placement }) => Math.min(cols, placement.x + placement.w))) : cols
+  const usedCols = maxEnd - minX
+  const compactCenterCols = centered && !renderControls && usedCols > 0 && usedCols < cols
+  const gridCols = compactCenterCols ? usedCols : cols
+  const gridStyle: CSSProperties = {
+    gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))`,
+    ...(compactCenterCols
+      ? {
+          width: `min(100%, ${Math.max(320, Math.round((usedCols / cols) * 720))}px)`,
+          marginInline: 'auto',
+        }
+      : {}),
+  }
+
   return (
-    <div className="hc-portal-grid" data-portal-device={active}
-      style={{ gridTemplateColumns: `repeat(${PORTAL_COLUMNS[active]}, minmax(0, 1fr))` }}>
+    <div
+      ref={gridRef}
+      className="hc-portal-grid"
+      data-portal-device={active}
+      data-portal-centered={centered ? 'true' : undefined}
+      style={gridStyle}
+    >
       {items.map(({ module, placement }) => (
         <div key={module.id} className="hc-portal-grid-cell" data-module-id={module.id}
+          data-module-mode={module.mode}
+          data-span-h={placement.h > 1 ? 'multi' : 'single'}
           data-selected={renderControls ? selectedId === module.id : undefined}
           onClick={onSelectModule ? (event) => {
             if (!(event.target as Element).closest('button, a, input, select, textarea, audio, video')) onSelectModule(module.id)
           } : undefined}
-          style={{ gridColumn: `${placement.x + 1} / span ${placement.w}`, gridRow: `${placement.y + 1} / span ${placement.h}` }}>
+          style={{
+            gridColumn: `${(compactCenterCols ? placement.x - minX : placement.x) + 1} / span ${placement.w}`,
+            gridRow: `${placement.y + 1} / span ${placement.h}`,
+            '--hc-span-h': placement.h,
+          } as CSSProperties}>
           {renderControls?.(placement)}
           <PortalModuleView {...view} module={module} stream={byId.get(module.id)} presentation={placement.presentation} />
         </div>

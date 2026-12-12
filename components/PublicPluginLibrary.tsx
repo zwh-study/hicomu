@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
@@ -172,6 +172,32 @@ export function PublicPluginLibrary({
   const [previewConfig, setPreviewConfig] = useState<Record<string, unknown>>({})
 
   const selectedSpace = spaces.find((s) => s.id === selectedSpaceId) ?? spaces[0] ?? null
+
+  useEffect(() => {
+    if (!previewPluginId && !expandedCardId) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      if (previewPluginId) {
+        closePreview()
+      } else if (expandedCardId) {
+        setExpandedCardId(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [previewPluginId, expandedCardId])
+
+  useEffect(() => {
+    if (!expandedCardId) return
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null
+      if (!target?.closest('.hc-plib-more-wrap')) {
+        setExpandedCardId(null)
+      }
+    }
+    window.addEventListener('pointerdown', onPointerDown)
+    return () => window.removeEventListener('pointerdown', onPointerDown)
+  }, [expandedCardId])
 
   const filteredPublic = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -545,30 +571,32 @@ export function PublicPluginLibrary({
       {tab === 'public' ? (
         <>
           <div className="hc-card hc-plib-toolbar">
-            <input
-              type="search"
-              className="hc-input hc-plib-search"
-              placeholder="搜索插件名、简介或作者…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
+            <div className="hc-plib-toolbar-top">
+              <input
+                type="search"
+                className="hc-input hc-plib-search"
+                placeholder="搜索插件名、简介或作者…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
 
-            {signedIn && spaces.length > 0 ? (
-              <label className="hc-plib-target">
-                <span>安装到</span>
-                <select
-                  className="hc-input"
-                  value={selectedSpace?.id ?? ''}
-                  onChange={(e) => setSelectedSpaceId(e.target.value)}
-                >
-                  {spaces.map((sp) => (
-                    <option key={sp.id} value={sp.id}>
-                      {sp.name}（{SPACE_KIND_LABELS[sp.kind] ?? sp.kind}）
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : null}
+              {signedIn && spaces.length > 0 ? (
+                <label className="hc-plib-target">
+                  <span>安装到</span>
+                  <select
+                    className="hc-input"
+                    value={selectedSpace?.id ?? ''}
+                    onChange={(e) => setSelectedSpaceId(e.target.value)}
+                  >
+                    {spaces.map((sp) => (
+                      <option key={sp.id} value={sp.id}>
+                        {sp.name}（{SPACE_KIND_LABELS[sp.kind] ?? sp.kind}）
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+            </div>
 
             <div className="hc-plib-filter-row">
               <div className="hc-plib-pills" role="group" aria-label="按类型筛选">
@@ -629,29 +657,37 @@ export function PublicPluginLibrary({
                 const isUpdatable = Boolean(installedInfo && installedInfo.version !== plugin.version)
                 const isApplying = busyKey === `apply:${plugin.id}`
                 const isForking = busyKey === `fork:${plugin.id}`
+                const menuOpen = expandedCardId === plugin.id
 
                 return (
                   <article key={plugin.id} className="hc-card hc-plib-card">
                     <div className="hc-plib-card-top">
                       <div className="hc-plib-card-title-row">
-                        <h2 className="hc-plib-card-title">{plugin.name}</h2>
-                        <span className="hc-plib-ver">v{plugin.version}</span>
+                        <div className="hc-plib-card-title-main">
+                          <h2 className="hc-plib-card-title">{plugin.name}</h2>
+                          <span className="hc-plib-ver">v{plugin.version}</span>
+                        </div>
+                        {isInstalled ? (
+                          <span className="hc-plib-status hc-plib-status-live">已安装</span>
+                        ) : null}
                       </div>
-                      <div className="hc-plib-tags">
-                        {plugin.surfaces.map((s) => (
-                          <span key={s} className="hc-plib-tag">
-                            {SURFACE_LABELS[s] ?? s}
-                          </span>
-                        ))}
+                      <div className="hc-plib-surfaces-line">
+                        {plugin.surfaces.map((s) => SURFACE_LABELS[s] ?? s).join(' · ')}
                       </div>
                     </div>
 
                     <p className="hc-plib-desc">{plugin.description}</p>
 
                     <div className="hc-plib-meta">
-                      <span>作者：{plugin.authorName}</span>
+                      <span>{plugin.authorName}</span>
+                      <span className="hc-plib-meta-dot" aria-hidden="true">·</span>
                       <span>{plugin.installCount} 个空间在使用</span>
-                      {plugin.forkedFromName ? <span>改写自 {plugin.forkedFromName}</span> : null}
+                      {plugin.forkedFromName ? (
+                        <>
+                          <span className="hc-plib-meta-dot" aria-hidden="true">·</span>
+                          <span>改写自 {plugin.forkedFromName}</span>
+                        </>
+                      ) : null}
                     </div>
 
                     <div className="hc-plib-actions">
@@ -689,78 +725,91 @@ export function PublicPluginLibrary({
                             </button>
                           )}
 
-                          <button
-                            type="button"
-                            className="hc-text-button"
-                            style={{ marginLeft: 'auto' }}
-                            aria-expanded={expandedCardId === plugin.id}
-                            onClick={() =>
-                              setExpandedCardId((prev) => (prev === plugin.id ? null : plugin.id))
-                            }
-                          >
-                            {expandedCardId === plugin.id ? '收起 ▴' : '更多 ▾'}
-                          </button>
-
-                          {expandedCardId === plugin.id ? (
-                            <div
-                              style={{
-                                display: 'flex',
-                                flexWrap: 'wrap',
-                                gap: 8,
-                                width: '100%',
-                                paddingTop: 6,
-                                borderTop: '1px dashed var(--hc-border)',
-                              }}
+                          <div className="hc-plib-more-wrap">
+                            <button
+                              type="button"
+                              className="hc-text-button"
+                              aria-expanded={menuOpen}
+                              aria-haspopup="menu"
+                              onClick={() =>
+                                setExpandedCardId((prev) => (prev === plugin.id ? null : plugin.id))
+                              }
                             >
-                              <button
-                                type="button"
-                                className="hc-text-button"
-                                disabled={Boolean(busyKey)}
-                                onClick={() => void forkToSelectedSpace(plugin)}
-                              >
-                                {isForking ? '复制中…' : '基于此修改'}
-                              </button>
+                              {menuOpen ? '收起 ▴' : '更多 ▾'}
+                            </button>
 
-                              {plugin.canEdit ? (
+                            {menuOpen ? (
+                              <div className="hc-plib-more-menu" role="menu">
                                 <button
                                   type="button"
-                                  className="hc-text-button"
-                                  onClick={() => setEditingPluginId(plugin.id)}
-                                >
-                                  编辑
-                                </button>
-                              ) : null}
-
-                              <button
-                                type="button"
-                                className="hc-text-button"
-                                disabled={Boolean(busyKey)}
-                                onClick={() => void togglePersonalMount(plugin.id, plugin.name, 'dock')}
-                              >
-                                {personalDockIds.includes(plugin.id) ? '取消底栏常驻' : '设为底栏常驻'}
-                              </button>
-                              <button
-                                type="button"
-                                className="hc-text-button"
-                                disabled={Boolean(busyKey)}
-                                onClick={() => void togglePersonalMount(plugin.id, plugin.name, 'tab')}
-                              >
-                                {personalTabIds.includes(plugin.id) ? '取消侧栏固定' : '固定到侧栏'}
-                              </button>
-                              {plugin.surfaces.includes('theme-skin') ||
-                              plugin.surfaces.includes('space-backdrop') ||
-                              personalSkinId === plugin.id ? (
-                                <button
-                                  type="button"
-                                  className="hc-text-button"
+                                  role="menuitem"
+                                  className="hc-plib-more-item"
                                   disabled={Boolean(busyKey)}
-                                  onClick={() => void togglePersonalSkin(plugin.id, plugin.name)}
+                                  onClick={() => {
+                                    setExpandedCardId(null)
+                                    void forkToSelectedSpace(plugin)
+                                  }}
                                 >
-                                  {personalSkinId === plugin.id ? '取消个人皮肤' : '设为个人皮肤'}
+                                  {isForking ? '复制中…' : '基于此修改'}
                                 </button>
-                              ) : null}
-                            </div>
-                          ) : null}
+
+                                {plugin.canEdit ? (
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="hc-plib-more-item"
+                                    onClick={() => {
+                                      setExpandedCardId(null)
+                                      setEditingPluginId(plugin.id)
+                                    }}
+                                  >
+                                    编辑源码
+                                  </button>
+                                ) : null}
+
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="hc-plib-more-item"
+                                  disabled={Boolean(busyKey)}
+                                  onClick={() => {
+                                    setExpandedCardId(null)
+                                    void togglePersonalMount(plugin.id, plugin.name, 'dock')
+                                  }}
+                                >
+                                  {personalDockIds.includes(plugin.id) ? '取消底栏常驻' : '设为底栏常驻'}
+                                </button>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="hc-plib-more-item"
+                                  disabled={Boolean(busyKey)}
+                                  onClick={() => {
+                                    setExpandedCardId(null)
+                                    void togglePersonalMount(plugin.id, plugin.name, 'tab')
+                                  }}
+                                >
+                                  {personalTabIds.includes(plugin.id) ? '取消侧栏固定' : '固定到侧栏'}
+                                </button>
+                                {plugin.surfaces.includes('theme-skin') ||
+                                plugin.surfaces.includes('space-backdrop') ||
+                                personalSkinId === plugin.id ? (
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="hc-plib-more-item"
+                                    disabled={Boolean(busyKey)}
+                                    onClick={() => {
+                                      setExpandedCardId(null)
+                                      void togglePersonalSkin(plugin.id, plugin.name)
+                                    }}
+                                  >
+                                    {personalSkinId === plugin.id ? '取消个人皮肤' : '设为个人皮肤'}
+                                  </button>
+                                ) : null}
+                              </div>
+                            ) : null}
+                          </div>
                         </>
                       ) : !signedIn ? (
                         <Link className="hc-text-button" href="/login">
@@ -781,13 +830,13 @@ export function PublicPluginLibrary({
               <span className="hc-hint" style={{ margin: 0 }}>
                 在这里新建、编辑，或开启全局创作模式让 AI 帮你打造插件。
               </span>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <div className="hc-plib-head-actions">
                 <button
                   type="button"
                   className="hc-button hc-button-secondary hc-button-sm"
                   onClick={() => window.dispatchEvent(new CustomEvent('hicomu:open-creator'))}
                 >
-                  ✦ AI 创作模式
+                  AI 创作模式
                 </button>
                 <button
                   type="button"
@@ -842,29 +891,39 @@ export function PublicPluginLibrary({
                   <article key={item.id} className="hc-card hc-plib-mine-row">
                     <div className="hc-plib-mine-main">
                       <div className="hc-plib-card-title-row">
-                        <strong>{item.name}</strong>
-                        <span
-                          className={`hc-plib-status${
-                            item.publicVersion && !item.delisted
-                              ? ' hc-plib-status-live'
-                              : item.pendingVersion
-                                ? ' hc-plib-status-pending'
-                                : ''
-                          }`}
-                        >
-                          {statusLabel}
-                        </span>
+                        <div className="hc-plib-card-title-main">
+                          <strong>{item.name}</strong>
+                          <span
+                            className={`hc-plib-status hc-tabular${
+                              item.delisted
+                                ? ' hc-plib-status-rejected'
+                                : item.publicVersion
+                                  ? ' hc-plib-status-live'
+                                  : item.pendingVersion
+                                    ? ' hc-plib-status-pending'
+                                    : ''
+                            }`}
+                          >
+                            {statusLabel}
+                          </span>
+                        </div>
                       </div>
-                      <p className="hc-hint" style={{ margin: '4px 0' }}>
+                      <p className="hc-hint" style={{ margin: '2px 0' }}>
                         {item.description}
                       </p>
                       <div className="hc-plib-meta">
                         {item.originSpaceName ? <span>所属空间：{item.originSpaceName}</span> : null}
+                        {item.originSpaceName ? <span className="hc-plib-meta-dot" aria-hidden="true">·</span> : null}
                         <span>{item.surfaces.map((s) => SURFACE_LABELS[s] ?? s).join(' / ')}</span>
-                        {item.publicVersion ? <span>{item.installCount} 个空间在使用</span> : null}
+                        {item.publicVersion ? (
+                          <>
+                            <span className="hc-plib-meta-dot" aria-hidden="true">·</span>
+                            <span>{item.installCount} 个空间在使用</span>
+                          </>
+                        ) : null}
                       </div>
                       {item.lastRejectedNote ? (
-                        <p className="hc-hint" style={{ margin: '6px 0 0', color: 'var(--hc-danger)' }}>
+                        <p className="hc-hint" style={{ margin: '4px 0 0', color: 'var(--hc-danger)' }}>
                           上次退回意见：{item.lastRejectedNote}
                         </p>
                       ) : null}
@@ -896,7 +955,7 @@ export function PublicPluginLibrary({
                           )
                         }
                       >
-                        ✦ AI 改
+                        AI 改写
                       </button>
                       <Link className="hc-text-button" href={item.originStudioUrl}>
                         去空间装扮
@@ -963,168 +1022,173 @@ export function PublicPluginLibrary({
         </div>
       )}
 
-      {previewPluginId ? (
-        <div
-          className="hc-plib-modal-mask"
-          role="dialog"
-          aria-modal="true"
-          aria-label="插件安全预览"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) closePreview()
-          }}
-        >
-          <div className="hc-card hc-plib-modal">
-            <div className="hc-plib-modal-head">
-              <div>
-                <strong>{previewData?.name ?? '加载预览中…'}</strong>
-                {previewData ? (
-                  <span className="hc-hint" style={{ marginLeft: 8 }}>
-                    v{previewData.version} · 安全沙盒预览（不读写真实数据）
-                  </span>
-                ) : null}
-              </div>
-              <div className="hc-plib-modal-controls">
-                <div className="hc-mode-switch" role="group" aria-label="预览画幅">
-                  <button
-                    type="button"
-                    className={`hc-mode-switch-btn${previewMode === 'widget' ? ' hc-mode-switch-btn-active' : ''}`}
-                    onClick={() => setPreviewMode('widget')}
-                  >
-                    小部件
-                  </button>
-                  <button
-                    type="button"
-                    className={`hc-mode-switch-btn${previewMode === 'backdrop' ? ' hc-mode-switch-btn-active' : ''}`}
-                    onClick={() => setPreviewMode('backdrop')}
-                  >
-                    背景层
-                  </button>
-                  <button
-                    type="button"
-                    className={`hc-mode-switch-btn${previewMode === 'page' ? ' hc-mode-switch-btn-active' : ''}`}
-                    onClick={() => setPreviewMode('page')}
-                  >
-                    全页
+      {previewPluginId ? (() => {
+        const hasPreviewSchema = Boolean(
+          previewData?.configSchema &&
+            typeof previewData.configSchema === 'object' &&
+            'properties' in previewData.configSchema &&
+            Object.keys((previewData.configSchema.properties as Record<string, unknown>) ?? {}).length > 0,
+        )
+        return (
+          <div
+            className="hc-plib-modal-mask"
+            role="dialog"
+            aria-modal="true"
+            aria-label="插件安全预览"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) closePreview()
+            }}
+          >
+            <div className={`hc-card hc-plib-modal${hasPreviewSchema ? ' hc-plib-modal-wide' : ''}`}>
+              <div className="hc-plib-modal-head">
+                <div className="hc-plib-card-title-main">
+                  <strong>{previewData?.name ?? '加载预览中…'}</strong>
+                  {previewData ? (
+                    <span className="hc-hint hc-tabular" style={{ margin: 0 }}>
+                      v{previewData.version} · 安全沙盒预览（不读写真实数据）
+                    </span>
+                  ) : null}
+                </div>
+                <div className="hc-plib-modal-controls">
+                  <div className="hc-mode-switch" role="group" aria-label="预览画幅">
+                    <button
+                      type="button"
+                      className={`hc-mode-switch-btn${previewMode === 'widget' ? ' hc-mode-switch-btn-active' : ''}`}
+                      onClick={() => setPreviewMode('widget')}
+                    >
+                      小部件
+                    </button>
+                    <button
+                      type="button"
+                      className={`hc-mode-switch-btn${previewMode === 'backdrop' ? ' hc-mode-switch-btn-active' : ''}`}
+                      onClick={() => setPreviewMode('backdrop')}
+                    >
+                      背景层
+                    </button>
+                    <button
+                      type="button"
+                      className={`hc-mode-switch-btn${previewMode === 'page' ? ' hc-mode-switch-btn-active' : ''}`}
+                      onClick={() => setPreviewMode('page')}
+                    >
+                      全页
+                    </button>
+                  </div>
+
+                  <div className="hc-mode-switch" role="group" aria-label="预览明暗">
+                    <button
+                      type="button"
+                      className={`hc-mode-switch-btn${previewTheme === 'light' ? ' hc-mode-switch-btn-active' : ''}`}
+                      onClick={() => setPreviewTheme('light')}
+                    >
+                      浅色
+                    </button>
+                    <button
+                      type="button"
+                      className={`hc-mode-switch-btn${previewTheme === 'dark' ? ' hc-mode-switch-btn-active' : ''}`}
+                      onClick={() => setPreviewTheme('dark')}
+                    >
+                      深色
+                    </button>
+                  </div>
+
+                  <button type="button" className="hc-text-button" onClick={closePreview}>
+                    关闭
                   </button>
                 </div>
-
-                <div className="hc-mode-switch" role="group" aria-label="预览明暗">
-                  <button
-                    type="button"
-                    className={`hc-mode-switch-btn${previewTheme === 'light' ? ' hc-mode-switch-btn-active' : ''}`}
-                    onClick={() => setPreviewTheme('light')}
-                  >
-                    浅色
-                  </button>
-                  <button
-                    type="button"
-                    className={`hc-mode-switch-btn${previewTheme === 'dark' ? ' hc-mode-switch-btn-active' : ''}`}
-                    onClick={() => setPreviewTheme('dark')}
-                  >
-                    深色
-                  </button>
-                </div>
-
-                <button type="button" className="hc-text-button" onClick={closePreview}>
-                  关闭 ✕
-                </button>
               </div>
+
+              {previewLoading ? (
+                <div className="hc-plib-skeleton-card" aria-label="正在加载沙盒预览" />
+              ) : previewError ? (
+                <p className="hc-form-error" role="alert">
+                  {previewError}
+                </p>
+              ) : previewData ? (
+                <>
+                  <div className={`hc-plib-split${hasPreviewSchema ? '' : ' hc-plib-split-single'}`}>
+                    <div className="hc-plib-split-stage">
+                      <div
+                        className={`hc-plib-stage hc-plib-stage-${previewTheme} hc-plib-stage-${previewMode}`}
+                      >
+                        <CommunityPluginFrame
+                          html={previewData.code}
+                          title={previewData.name}
+                          allowApi={false}
+                          mode={previewMode}
+                          libSources={previewData.libSources}
+                          embedDomains={previewData.embedDomains}
+                          instanceConfig={previewConfig}
+                          hostTheme={previewTheme}
+                          className={previewMode === 'page' ? 'hc-plib-page-frame' : undefined}
+                        />
+                        {previewMode === 'backdrop' ? (
+                          <div className="hc-plib-stage-mock-card" aria-hidden="true">
+                            <div className="hc-plib-mock-line hc-plib-mock-title" />
+                            <div className="hc-plib-mock-line" />
+                            <div className="hc-plib-mock-line hc-plib-mock-short" />
+                          </div>
+                        ) : null}
+                      </div>
+
+                      <div className="hc-plib-modal-meta">
+                        <span>
+                          权限：
+                          {previewData.permissions.length === 0
+                            ? '无需读写数据（纯展示）'
+                            : previewData.permissions.map((p) => PERMISSION_LABELS[p] ?? p).join('、')}
+                        </span>
+                        {previewData.embedDomains.length > 0 ? (
+                          <span>外链白名单：{previewData.embedDomains.join(', ')}</span>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    {hasPreviewSchema ? (
+                      <div className="hc-plib-split-panel">
+                        <div className="hc-plib-modal-schema">
+                          <strong style={{ fontSize: 12.5 }}>参数试玩（实时生效）</strong>
+                          <SchemaForm
+                            schema={previewData.configSchema}
+                            value={previewConfig}
+                            onChange={setPreviewConfig}
+                            emptyHint=""
+                          />
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  {previewPluginMeta && signedIn && selectedSpace ? (
+                    <div className="hc-plib-modal-foot">
+                      <span className="hc-hint" style={{ margin: 0 }}>
+                        安装目标：{selectedSpace.name}
+                      </span>
+                      <div className="hc-plib-actions">
+                        <button
+                          type="button"
+                          className="hc-button hc-button-secondary hc-button-sm"
+                          disabled={Boolean(busyKey)}
+                          onClick={() => void forkToSelectedSpace(previewPluginMeta)}
+                        >
+                          复制改写
+                        </button>
+                        <button
+                          type="button"
+                          className="hc-button hc-button-sm"
+                          disabled={Boolean(busyKey)}
+                          onClick={() => void applyToSelectedSpace(previewPluginMeta, true)}
+                        >
+                          一键装到「{selectedSpace.name}」
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </>
+              ) : null}
             </div>
-
-            {previewLoading ? (
-              <p className="hc-hint" style={{ padding: '32px 0', textAlign: 'center' }}>
-                正在加载沙盒预览…
-              </p>
-            ) : previewError ? (
-              <p className="hc-form-error" role="alert">
-                {previewError}
-              </p>
-            ) : previewData ? (
-              <>
-                <div
-                  className={`hc-plib-stage hc-plib-stage-${previewTheme} hc-plib-stage-${previewMode}`}
-                >
-                  <CommunityPluginFrame
-                    html={previewData.code}
-                    title={previewData.name}
-                    allowApi={false}
-                    mode={previewMode}
-                    libSources={previewData.libSources}
-                    embedDomains={previewData.embedDomains}
-                    instanceConfig={previewConfig}
-                    hostTheme={previewTheme}
-                    className={previewMode === 'page' ? 'hc-plib-page-frame' : undefined}
-                  />
-                  {previewMode === 'backdrop' ? (
-                    <div className="hc-plib-stage-mock-card" aria-hidden="true">
-                      <div className="hc-plib-mock-line hc-plib-mock-title" />
-                      <div className="hc-plib-mock-line" />
-                      <div className="hc-plib-mock-line hc-plib-mock-short" />
-                    </div>
-                  ) : null}
-                </div>
-
-                <div className="hc-plib-modal-meta">
-                  <span>
-                    权限：
-                    {previewData.permissions.length === 0
-                      ? '无需读写数据（纯展示）'
-                      : previewData.permissions.map((p) => PERMISSION_LABELS[p] ?? p).join('、')}
-                  </span>
-                  {previewData.embedDomains.length > 0 ? (
-                    <span>外链白名单：{previewData.embedDomains.join(', ')}</span>
-                  ) : null}
-                </div>
-
-                {previewData.configSchema &&
-                typeof previewData.configSchema === 'object' &&
-                'properties' in previewData.configSchema &&
-                Object.keys(
-                  (previewData.configSchema.properties as Record<string, unknown>) ?? {},
-                ).length > 0 ? (
-                  <div className="hc-plib-modal-schema">
-                    <span className="hc-hint" style={{ fontSize: 12 }}>
-                      参数试玩（实时生效）
-                    </span>
-                    <SchemaForm
-                      schema={previewData.configSchema}
-                      value={previewConfig}
-                      onChange={setPreviewConfig}
-                      emptyHint=""
-                    />
-                  </div>
-                ) : null}
-
-                {previewPluginMeta && signedIn && selectedSpace ? (
-                  <div className="hc-plib-modal-foot">
-                    <span className="hc-hint" style={{ margin: 0 }}>
-                      安装目标：{selectedSpace.name}
-                    </span>
-                    <div className="hc-plib-actions">
-                      <button
-                        type="button"
-                        className="hc-text-button"
-                        disabled={Boolean(busyKey)}
-                        onClick={() => void forkToSelectedSpace(previewPluginMeta)}
-                      >
-                        复制改写
-                      </button>
-                      <button
-                        type="button"
-                        className="hc-button"
-                        disabled={Boolean(busyKey)}
-                        onClick={() => void applyToSelectedSpace(previewPluginMeta, true)}
-                      >
-                        一键装到「{selectedSpace.name}」
-                      </button>
-                    </div>
-                  </div>
-                ) : null}
-              </>
-            ) : null}
           </div>
-        </div>
-      ) : null}
+        )
+      })() : null}
       {editingPluginId !== undefined ? (
         <PluginEditModal
           pluginId={editingPluginId}

@@ -189,6 +189,61 @@ function ChatEntry({
   )
 }
 
+function ModuleEntryIcon({ pluginId }: { pluginId: string }) {
+  if (pluginId === 'blog') {
+    return (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12 20h9" />
+        <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+      </svg>
+    )
+  }
+  if (pluginId === 'qa') {
+    return (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+        <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+      </svg>
+    )
+  }
+  if (pluginId === 'programs') {
+    return (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
+        <path d="m10 11-2 2 2 2" />
+        <path d="m14 11 2 2-2 2" />
+      </svg>
+    )
+  }
+  if (pluginId === 'feed') {
+    return (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
+        <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
+        <path d="M4 22h16" />
+        <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22" />
+        <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" />
+        <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" />
+      </svg>
+    )
+  }
+  if (pluginId === 'chat') {
+    return (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+      </svg>
+    )
+  }
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="3" width="7" height="7" rx="1.5" />
+      <rect x="14" y="3" width="7" height="7" rx="1.5" />
+      <rect x="14" y="14" width="7" height="7" rx="1.5" />
+      <rect x="3" y="14" width="7" height="7" rx="1.5" />
+    </svg>
+  )
+}
+
 function EntryLink({
   module,
   basePath,
@@ -197,7 +252,10 @@ function EntryLink({
   basePath: string
 }) {
   return (
-    <Link className="hc-module" href={`${basePath}/${routeOf(module)}`}>
+    <Link className="hc-module" data-plugin={module.plugin.id} href={`${basePath}/${routeOf(module)}`}>
+      <span className="hc-module-icon" data-plugin={module.plugin.id} aria-hidden="true">
+        <ModuleEntryIcon pluginId={module.plugin.id} />
+      </span>
       <span className="hc-module-title">{module.title ?? module.plugin.name}</span>
       <span className="hc-module-desc">{module.plugin.description}</span>
       <span className="hc-module-arrow" aria-hidden="true">
@@ -396,20 +454,24 @@ export function PortalModuleView({
       </section>
     )
   }
+  const limitedStream =
+    stream.items.length > module.limit
+      ? { ...stream, items: stream.items.slice(0, module.limit) }
+      : stream
   if (module.plugin.id === 'programs') {
-    return <ProgramShelf stream={stream} title={moduleHeading(module)} basePath={basePath} />
+    return <ProgramShelf stream={limitedStream} title={moduleHeading(module)} basePath={basePath} />
   }
   return module.plugin.id === 'qa' ? (
-    <QaShelf stream={stream} title={moduleHeading(module)} basePath={basePath} />
+    <QaShelf stream={limitedStream} title={moduleHeading(module)} basePath={basePath} />
   ) : (
     <StreamSection
-      stream={stream}
+      stream={limitedStream}
       space={space}
       title={moduleHeading(module)}
       basePath={basePath}
       layout={streamLayout(module)}
       dense={
-        space.kind === 'community' && space.homeStyle === 'hc' && stream.pluginId === 'blog'
+        space.kind === 'community' && space.homeStyle === 'hc' && limitedStream.pluginId === 'blog'
       }
     />
   )

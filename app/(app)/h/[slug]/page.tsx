@@ -84,8 +84,13 @@ export default async function HomePage({
     }
   }
 
+  const centered = portal.contentAlign === 'center'
+
   return (
-    <section>
+    <section
+      className={centered ? 'hc-portal-centered-page' : undefined}
+      data-portal-align={centered ? 'center' : undefined}
+    >
       <div className="hc-page-head">
         <BackLink fallback={isOwner ? '/me' : '/communities'} />
       </div>
@@ -108,19 +113,35 @@ export default async function HomePage({
         <p className="hc-hint">{ACCESS_HINT[access]}</p>
       ) : null}
 
-      {layouts ? <PortalGrid space={home} modules={modules} layouts={layouts} streams={streams}
-        basePath={basePath} owner={owner} blogEnabled={blogEnabled} canWrite={isOwner}
-        pluginRuntimes={pluginRuntimes} safeMode={safeMode} /> : <PortalModules
-        space={home}
-        modules={published.modules}
-        streams={streams}
-        basePath={basePath}
-        owner={owner}
-        blogEnabled={blogEnabled}
-        canWrite={isOwner}
-        pluginRuntimes={pluginRuntimes}
-        safeMode={safeMode}
-      />}
+      <div className="hc-portal-align-body">
+        {layouts ? (
+          <PortalGrid
+            space={home}
+            modules={modules}
+            layouts={layouts}
+            streams={streams}
+            basePath={basePath}
+            owner={owner}
+            blogEnabled={blogEnabled}
+            canWrite={isOwner}
+            pluginRuntimes={pluginRuntimes}
+            safeMode={safeMode}
+            centered={centered}
+          />
+        ) : (
+          <PortalModules
+            space={home}
+            modules={published.modules}
+            streams={streams}
+            basePath={basePath}
+            owner={owner}
+            blogEnabled={blogEnabled}
+            canWrite={isOwner}
+            pluginRuntimes={pluginRuntimes}
+            safeMode={safeMode}
+          />
+        )}
+      </div>
     </section>
   )
 }

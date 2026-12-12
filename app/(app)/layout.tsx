@@ -54,7 +54,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // The explore page is its own Space with its own colours; the shell cannot read the
   // pathname, so it receives the theme here and switches on `/explore` client-side.
   const exploreSpace = await getExploreSpace()
-  const selectedSpaceId = (await cookies()).get('hicomu_current_community')?.value ?? null
+  const cookieSpaceId = (await cookies()).get('hicomu_current_community')?.value ?? null
+  const selectedSpaceId =
+    (cookieSpaceId && communities.some((community) => community.id === cookieSpaceId)
+      ? cookieSpaceId
+      : communities[0]?.id) ?? null
   const unreadMessages = user
     ? (await listInbox(user.username)).reduce((sum, c) => (c.muted ? sum : sum + c.unread), 0)
     : 0
